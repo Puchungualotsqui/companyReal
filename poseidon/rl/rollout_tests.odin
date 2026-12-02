@@ -216,9 +216,9 @@ RolloutNormalizationAndRewardScaling :: proc(t: ^testing.T) {
 	initialAdvantages := [3]f32{1, 2, 3}
 	copy(backing.advantages[:3], initialAdvantages[:])
 	testing.expect(t, RolloutNormalizeAdvantages(&buffer))
-	testing.expect(t, RolloutTestNear(f64(backing.advantages[0]), -math.sqrt(1.5)))
+	testing.expect(t, RolloutTestNear(f64(backing.advantages[0]), -math.sqrt(f64(1.5))))
 	testing.expect(t, backing.advantages[1] == 0)
-	testing.expect(t, RolloutTestNear(f64(backing.advantages[2]), math.sqrt(1.5)))
+	testing.expect(t, RolloutTestNear(f64(backing.advantages[2]), math.sqrt(f64(1.5))))
 	testing.expect(t, RolloutScaleRewards(&buffer, 0.5))
 	testing.expect(t, backing.rewards[0] == 1 && backing.rewards[1] == 2 && backing.rewards[2] == 3)
 

@@ -187,8 +187,8 @@ PPOCheckpointInspectNormalizedPresenceAndNilAllocator :: proc(t: ^testing.T) {
 						target.observationMean == ([2]f64{2, 12}) && target.observationM2 == ([2]f64{2, 8}))
 					raw, transformed := [2]f32{3, 14}, [2]f32{}
 					transformedOk := data.RunningStandardizerTransform(&target.observation, raw[:], transformed[:])
-					testing.expect(t, transformedOk && math.abs(f64(transformed[0])-1/math.sqrt(1.02)) < 1e-6 &&
-						math.abs(f64(transformed[1])-2/math.sqrt(4.02)) < 1e-6)
+					testing.expect(t, transformedOk && math.abs(f64(transformed[0])-1/math.sqrt(f64(1.02))) < 1e-6 &&
+						math.abs(f64(transformed[1])-2/math.sqrt(f64(4.02))) < 1e-6)
 				}
 				if rewardWidth == 0 {
 					testing.expect(t, info.reward == (PPOCheckpointNormalizerInfo{}))

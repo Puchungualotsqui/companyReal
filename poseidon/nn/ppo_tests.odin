@@ -19,7 +19,7 @@ PPOPolicyClippingAndEntropy :: proc(t: ^testing.T) {
 	policyLoss, entropy, approximateKL, clipFraction, ok := PPOPolicyObjective(
 		core.Tensor{shape[:], logits[:]}, actions[:], legal[:], oldLogProbabilities[:], positiveAdvantage[:], 0.2,
 	)
-	expectedEntropy := -(0.8*math.ln(0.8)+0.2*math.ln(0.2))
+	expectedEntropy := -(0.8*math.ln(f64(0.8))+0.2*math.ln(f64(0.2)))
 	testing.expect(t, ok && PPOTestNear(policyLoss, -1.2) && PPOTestNear(entropy, expectedEntropy))
 	testing.expect(t, PPOTestNear(approximateKL, -0.4700036292457356) && clipFraction == 1)
 
@@ -109,7 +109,7 @@ PPOCombinedObjectives :: proc(t: ^testing.T) {
 		core.Tensor{logitShape[:], logits[:]}, core.Tensor{valueShape[:], values[:]},
 		actions[:], legal[:], oldLogProbabilities[:], advantages[:], returns[:], config,
 	)
-	expectedEntropy := -(0.8*math.ln(0.8)+0.2*math.ln(0.2))
+	expectedEntropy := -(0.8*math.ln(f64(0.8))+0.2*math.ln(f64(0.2)))
 	testing.expect(t, ok && PPOTestNear(stats.policyLoss, -1.2) && PPOTestNear(stats.valueLoss, 1))
 	testing.expect(t, PPOTestNear(stats.entropy, expectedEntropy))
 	testing.expect(t, PPOTestNear(stats.totalLoss, -1.2+0.5-0.1*expectedEntropy))

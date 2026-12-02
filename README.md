@@ -1,3 +1,7 @@
+# Training the AI
+
+A headless Poseidon PPO training command is available in `cmd/train`. See [the trainer documentation](cmd/train/README.md) for setup, options, checkpoints, and current limitations. The exported policy is not yet connected to an in-game controller.
+
 # Things to do
 - RL AI implementation
 - Menu improvement, more similar to the civ VI menu
