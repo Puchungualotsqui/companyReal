@@ -24,8 +24,19 @@ GameResult :: enum {
 	OtherWinner,
 }
 
+AIPlayer :: struct {}
+RemotePlayer :: struct {}
+LocalPlayer :: struct {}
+
+PlayerSlot :: union {
+	AIPlayer,
+	RemotePlayer,
+	LocalPlayer,
+}
+
 NewGameConfig :: struct {
-	kingdomCount: int,
+	playerCount:  int,
+	slots:        [KINGDOMS_CAPACITY]PlayerSlot,
 	colorIndex:   int,
 	spectator:    bool,
 	mapSizeIndex: int,
@@ -43,7 +54,7 @@ APP_MAP_SIZES := [3]AppMapSize {
 	{"LARGE", 1024},
 }
 
-APP_MAX_KINGDOMS :: KINGDOMS_CAPACITY
+APP_MAX_PLAYERS :: KINGDOMS_CAPACITY
 
 App :: struct {
 	state:          AppState,
@@ -60,16 +71,20 @@ App :: struct {
 }
 
 AppInit :: proc() -> App {
-	return App{
+	app := App{
 		state = .MainMenu,
 		config = NewGameConfig{
-			kingdomCount = 4,
+			playerCount = 1,
 			colorIndex = 0,
-			spectator = false,
 			mapSizeIndex = 2,
 			seed = AppNewSeed(),
 		},
 	}
+	for index in 0 ..< KINGDOMS_CAPACITY {
+		app.config.slots[index] = AIPlayer{}
+	}
+	app.config.slots[0] = LocalPlayer{}
+	return app
 }
 
 AppNewSeed :: proc() -> u64 {
@@ -97,6 +112,7 @@ AppEndGame :: proc(app: ^App) {
 }
 
 AppStartGame :: proc(app: ^App) -> bool {
+	if app.config.playerCount < 2 do return false
 	AppEndGame(app)
 
 	settings := WorldGenerationSettingsDefault()
@@ -112,7 +128,7 @@ AppStartGame :: proc(app: ^App) -> bool {
 	settings.biomeSize = max(8, int(f32(settings.biomeSize)*scale))
 
 	world := new(World)
-	kingdomCount := clamp(app.config.kingdomCount, 2, APP_MAX_KINGDOMS)
+	kingdomCount := clamp(app.config.playerCount, 2, APP_MAX_PLAYERS)
 	if !WorldInit(world, uint(size), uint(size), uint(kingdomCount), settings) {
 		WorldDeinit(world)
 		free(world)
@@ -125,11 +141,18 @@ AppStartGame :: proc(app: ^App) -> bool {
 	localKingdom := app.config.spectator ? -1 : 0
 	humanKingdoms: bit_set[0..<KINGDOMS_CAPACITY]
 	if localKingdom >= 0 do humanKingdoms += {localKingdom}
+	for slot in 0..<kingdomCount {
+		if _, isRemote := app.config.slots[slot].(RemotePlayer); isRemote {
+			humanKingdoms += {slot}
+		}
+	}
 	localColor := KINGDOM_COLOR_PALETTE[
 		clamp(app.config.colorIndex, 0, len(KINGDOM_COLOR_PALETTE)-1)
 	]
 	AssignKingdomColors(localKingdom, localColor, &world.kingdomColors)
+	// Non-human kingdoms get a random AI brain from the match seed.
 	WorldConfigureGame(world, humanKingdoms, localKingdom, app.config.spectator)
+	WorldInstallLearnedBrains(world)
 	FogUpdate(world)
 	// Exchange this config with peers instead of regenerating the seed.
 	SessionLog(world)
@@ -251,23 +274,36 @@ AppSetupPanelRect :: proc() -> rl.Rectangle {
 	return rl.Rectangle{(screenWidth-width)*0.5, (screenHeight-height)*0.5, width, height}
 }
 
-AppSetupRowRect :: proc(panel: rl.Rectangle, row: int) -> rl.Rectangle {
-	return rl.Rectangle{panel.x+40, panel.y+104+f32(row)*66, panel.width-80, 54}
-}
-
-AppSetupOptionRect :: proc(panel: rl.Rectangle, row, index: int, width: f32 = 108) -> rl.Rectangle {
-	rowRect := AppSetupRowRect(panel, row)
-	return rl.Rectangle{rowRect.x+220+f32(index)*(width+10), rowRect.y+6, width, 42}
-}
-
-AppSetupColorRect :: proc(panel: rl.Rectangle, index: int) -> rl.Rectangle {
-	rowRect := AppSetupRowRect(panel, 3)
-	return rl.Rectangle{rowRect.x+220+f32(index)*46, rowRect.y+7, 40, 40}
+AppSetupMapRect :: proc(panel: rl.Rectangle, index: int) -> rl.Rectangle {
+	return rl.Rectangle{panel.x+40+f32(index)*128, panel.y+140, 118, 42}
 }
 
 AppSetupSeedButtonRect :: proc(panel: rl.Rectangle) -> rl.Rectangle {
-	rowRect := AppSetupRowRect(panel, 4)
-	return rl.Rectangle{rowRect.x+470, rowRect.y+8, 150, 38}
+	return rl.Rectangle{panel.x+260, panel.y+224, 150, 38}
+}
+
+AppSetupColorRect :: proc(panel: rl.Rectangle, index: int) -> rl.Rectangle {
+	return rl.Rectangle{panel.x+40+f32(index)*46, panel.y+312, 40, 40}
+}
+
+AppSetupSpectateRect :: proc(panel: rl.Rectangle) -> rl.Rectangle {
+	return rl.Rectangle{panel.x+40, panel.y+380, 150, 38}
+}
+
+AppSetupPlayerRowRect :: proc(panel: rl.Rectangle, index: int) -> rl.Rectangle {
+	return rl.Rectangle{panel.x+panel.width-500, panel.y+148+f32(index)*60, 460, 52}
+}
+
+AppSetupPlayerToggleRect :: proc(row: rl.Rectangle) -> rl.Rectangle {
+	return rl.Rectangle{row.x+250, row.y+9, 110, 34}
+}
+
+AppSetupPlayerRemoveRect :: proc(row: rl.Rectangle) -> rl.Rectangle {
+	return rl.Rectangle{row.x+row.width-44, row.y+9, 34, 34}
+}
+
+AppSetupAddRect :: proc(panel: rl.Rectangle) -> rl.Rectangle {
+	return rl.Rectangle{panel.x+panel.width-500, panel.y+448, 180, 40}
 }
 
 AppSetupStartRect :: proc(panel: rl.Rectangle) -> rl.Rectangle {
@@ -306,6 +342,30 @@ AppSpectatorPanelRect :: proc() -> rl.Rectangle {
 
 // --- menu input -------------------------------------------------------------
 
+AppSetupCanStart :: proc(config: NewGameConfig) -> bool {
+	return config.playerCount >= 2
+}
+
+AppSetupToggleSpectator :: proc(config: ^NewGameConfig) {
+	config.spectator = !config.spectator
+	if config.playerCount < 1 do config.playerCount = 1
+	if config.spectator {
+		if _, isLocal := config.slots[0].(LocalPlayer); isLocal {
+			config.slots[0] = AIPlayer{}
+		}
+	} else {
+		config.slots[0] = LocalPlayer{}
+	}
+}
+
+AppSetupRemoveSlot :: proc(config: ^NewGameConfig, index: int) {
+	if config.playerCount <= 1 || index < 0 || index >= config.playerCount do return
+	for slot := index; slot+1 < config.playerCount; slot += 1 {
+		config.slots[slot] = config.slots[slot+1]
+	}
+	config.playerCount -= 1
+}
+
 AppMenuUpdate :: proc(app: ^App) {
 	if app.state == .MainMenu {
 		newGame, quit := AppMainMenuButtonRects()
@@ -323,41 +383,51 @@ AppMenuUpdate :: proc(app: ^App) {
 	}
 
 	panel := AppSetupPanelRect()
-	for index in 0 ..< 4 {
-		rect := AppSetupOptionRect(panel, 0, index, 88)
-		if AppMenuClicked(rect, true) {
-			app.config.kingdomCount = index+2
-			return
-		}
-	}
 	for index in 0 ..< len(APP_MAP_SIZES) {
-		rect := AppSetupOptionRect(panel, 1, index, 118)
-		if AppMenuClicked(rect, true) {
+		if AppMenuClicked(AppSetupMapRect(panel, index), true) {
 			app.config.mapSizeIndex = index
 			return
-		}
-	}
-	for index in 0 ..< 2 {
-		rect := AppSetupOptionRect(panel, 2, index, 150)
-		if AppMenuClicked(rect, true) {
-			app.config.spectator = index == 1
-			return
-		}
-	}
-	if !app.config.spectator {
-		for index in 0 ..< len(KINGDOM_COLOR_PALETTE) {
-			rect := AppSetupColorRect(panel, index)
-			if AppMenuClicked(rect, true) {
-				app.config.colorIndex = index
-				return
-			}
 		}
 	}
 	if AppMenuClicked(AppSetupSeedButtonRect(panel), true) {
 		app.config.seed = AppNewSeed()
 		return
 	}
-	if AppMenuClicked(AppSetupStartRect(panel), true) {
+	if !app.config.spectator {
+		for index in 0 ..< len(KINGDOM_COLOR_PALETTE) {
+			if AppMenuClicked(AppSetupColorRect(panel, index), true) {
+				app.config.colorIndex = index
+				return
+			}
+		}
+	}
+	if AppMenuClicked(AppSetupSpectateRect(panel), true) {
+		AppSetupToggleSpectator(&app.config)
+		return
+	}
+	if AppMenuClicked(AppSetupAddRect(panel), app.config.playerCount < APP_MAX_PLAYERS) {
+		app.config.slots[app.config.playerCount] = AIPlayer{}
+		app.config.playerCount += 1
+		return
+	}
+	for index in 0 ..< app.config.playerCount {
+		row := AppSetupPlayerRowRect(panel, index)
+		localSlot := !app.config.spectator && index == 0
+		if localSlot do continue
+		if AppMenuClicked(AppSetupPlayerToggleRect(row), true) {
+			if _, isAI := app.config.slots[index].(AIPlayer); isAI {
+				app.config.slots[index] = RemotePlayer{}
+			} else {
+				app.config.slots[index] = AIPlayer{}
+			}
+			return
+		}
+		if AppMenuClicked(AppSetupPlayerRemoveRect(row), app.config.playerCount > 1) {
+			AppSetupRemoveSlot(&app.config, index)
+			return
+		}
+	}
+	if AppMenuClicked(AppSetupStartRect(panel), AppSetupCanStart(app.config)) {
 		_ = AppStartGame(app)
 		return
 	}
@@ -504,30 +574,12 @@ AppDrawSetup :: proc(app: ^App) {
 	)
 
 	UITitle("NEW GAME", panel.x+40, panel.y+18, UI_COLOR_GOLD)
-	UIText(
-		"Choose the shape of the war you want to watch.",
-		panel.x+40,
-		panel.y+56,
-		UI_COLOR_DIM,
-	)
+	UIText("Shape the war and choose who fights it.", panel.x+40, panel.y+56, UI_COLOR_DIM)
 
-	AppSetupLabel(panel, 0, "KINGDOMS")
-	for index in 0 ..< 4 {
-		rect := AppSetupOptionRect(panel, 0, index, 88)
-		AppDrawMenuButton(
-			rect,
-			fmt.ctprintf("%d", index+2),
-			true,
-			app.config.kingdomCount == index+2,
-			false,
-		)
-	}
-
-	AppSetupLabel(panel, 1, "MAP")
+	UIText("MAP", panel.x+40, panel.y+112, UI_COLOR_GOLD)
 	for index in 0 ..< len(APP_MAP_SIZES) {
-		rect := AppSetupOptionRect(panel, 1, index, 118)
 		AppDrawMenuButton(
-			rect,
+			AppSetupMapRect(panel, index),
 			fmt.ctprintf("%s  %d", APP_MAP_SIZES[index].label, APP_MAP_SIZES[index].tiles),
 			true,
 			app.config.mapSizeIndex == index,
@@ -535,26 +587,18 @@ AppDrawSetup :: proc(app: ^App) {
 		)
 	}
 
-	AppSetupLabel(panel, 2, "ROLE")
-	AppDrawMenuButton(
-		AppSetupOptionRect(panel, 2, 0, 150),
-		"PLAY",
-		true,
-		!app.config.spectator,
-		false,
+	UIText("SEED", panel.x+40, panel.y+206, UI_COLOR_GOLD)
+	UIText(
+		fmt.ctprintf("%08X", u32(app.config.seed & 0xFFFFFFFF)),
+		panel.x+40,
+		panel.y+234,
+		UI_COLOR_TEXT,
 	)
-	AppDrawMenuButton(
-		AppSetupOptionRect(panel, 2, 1, 150),
-		"SPECTATE",
-		true,
-		app.config.spectator,
-		false,
-	)
+	AppDrawMenuButton(AppSetupSeedButtonRect(panel), "NEW SEED", true, false, false)
 
-	AppSetupLabel(panel, 3, "YOUR COLOUR")
+	UIText("YOUR COLOUR", panel.x+40, panel.y+282, UI_COLOR_GOLD)
 	if app.config.spectator {
-		rowRect := AppSetupRowRect(panel, 3)
-		UIText("Observer mode: every kingdom is AI.", rowRect.x+220, rowRect.y+16, UI_COLOR_DIM)
+		UIText("Observer mode: no local colour.", panel.x+40, panel.y+316, UI_COLOR_DIM)
 	} else {
 		for color, index in KINGDOM_COLOR_PALETTE {
 			rect := AppSetupColorRect(panel, index)
@@ -571,31 +615,24 @@ AppDrawSetup :: proc(app: ^App) {
 		}
 	}
 
-	AppSetupLabel(panel, 4, "SEED")
-	rowRect := AppSetupRowRect(panel, 4)
-	UIText(
-		fmt.ctprintf("%08X", u32(app.config.seed & 0xFFFFFFFF)),
-		rowRect.x+220,
-		rowRect.y+16,
-		UI_COLOR_TEXT,
+	AppDrawMenuButton(
+		AppSetupSpectateRect(panel),
+		app.config.spectator ? "SPECTATING" : "SPECTATE",
+		true,
+		app.config.spectator,
+		false,
 	)
-	AppDrawMenuButton(AppSetupSeedButtonRect(panel), "NEW SEED", true, false, false)
+	UIText("AI brains are random at match start.", panel.x+40, panel.y+438, UI_COLOR_DIM)
 
-	AppDrawRoster(app, panel)
+	AppDrawSetupPlayers(app, panel)
 
-	AppDrawMenuButton(AppSetupStartRect(panel), "START GAME", true, false, true)
+	AppDrawMenuButton(AppSetupStartRect(panel), "START GAME", AppSetupCanStart(app.config), false, true)
 	AppDrawMenuButton(AppSetupBackRect(panel), "BACK", true, false, false)
 }
 
-AppSetupLabel :: proc(panel: rl.Rectangle, row: int, label: cstring) {
-	rowRect := AppSetupRowRect(panel, row)
-	UIText(label, rowRect.x, rowRect.y+14, UI_COLOR_GOLD)
-}
-
-AppDrawRoster :: proc(app: ^App, panel: rl.Rectangle) {
-	x := panel.x+680
-	y := panel.y+112
-	UIText("CONTROLLERS", x, y, UI_COLOR_GOLD)
+AppDrawSetupPlayers :: proc(app: ^App, panel: rl.Rectangle) {
+	x := panel.x+panel.width-500
+	UIText("PLAYERS", x, panel.y+112, UI_COLOR_GOLD)
 
 	colors: [KINGDOMS_CAPACITY]rl.Color
 	local := app.config.spectator ? -1 : 0
@@ -604,25 +641,57 @@ AppDrawRoster :: proc(app: ^App, panel: rl.Rectangle) {
 	]
 	AssignKingdomColors(local, localColor, &colors)
 
-	count := clamp(app.config.kingdomCount, 2, APP_MAX_KINGDOMS)
-	for kingdom in 0 ..< count {
-		rowY := y+34+f32(kingdom)*52
-		rect := rl.Rectangle{x, rowY, 22, 22}
-		rl.DrawRectangleRec(rect, colors[kingdom])
-		rl.DrawRectangleLinesEx(rect, 1, UI_COLOR_BORDER)
+	humans, ai := 0, 0
+	for index in 0 ..< app.config.playerCount {
+		row := AppSetupPlayerRowRect(panel, index)
+		rl.DrawRectangleRec(row, UI_COLOR_BUTTON_OFF)
+		rl.DrawRectangleLinesEx(row, 1, UI_COLOR_BORDER)
+
+		swatch := rl.Rectangle{row.x+12, row.y+14, 24, 24}
+		rl.DrawRectangleRec(swatch, colors[index])
+		rl.DrawRectangleLinesEx(swatch, 1, UI_COLOR_BORDER)
+
+		localSlot := !app.config.spectator && index == 0
+		label := fmt.ctprintf("PLAYER %d", index+1)
+		if localSlot do label = "YOU"
+		UIText(label, row.x+48, row.y+16, localSlot ? UI_COLOR_GOLD : UI_COLOR_TEXT)
+
 		role: cstring = "AI"
-		isLocal := kingdom == local
-		if isLocal do role = "YOU"
-		UIText(fmt.ctprintf("Kingdom %d", kingdom+1), x+34, rowY, UI_COLOR_TEXT)
-		UIText(role, x+34, rowY+20, isLocal ? UI_COLOR_GOLD : UI_COLOR_DIM)
+		switch _ in app.config.slots[index] {
+		case AIPlayer:
+			ai += 1
+		case RemotePlayer:
+			role = "REMOTE"
+			humans += 1
+		case LocalPlayer:
+			role = "LOCAL"
+			humans += 1
+		}
+		AppDrawMenuButton(AppSetupPlayerToggleRect(row), role, !localSlot, false, false)
+		if !localSlot {
+			AppDrawMenuButton(
+				AppSetupPlayerRemoveRect(row),
+				"X",
+				app.config.playerCount > 1,
+				false,
+				false,
+			)
+		}
 	}
 
-	total := fmt.ctprintf(
-		"%d human  +  %d AI",
-		local >= 0 ? 1 : 0,
-		count-(local >= 0 ? 1 : 0),
+	AppDrawMenuButton(
+		AppSetupAddRect(panel),
+		"ADD PLAYER",
+		app.config.playerCount < APP_MAX_PLAYERS,
+		false,
+		true,
 	)
-	UIText(total, x, panel.y+panel.height-64, UI_COLOR_DIM)
+	if app.config.playerCount < 2 {
+		UIText("Add at least one more player to start.", x, panel.y+500, UI_COLOR_ATTACK)
+	} else {
+		UIText("AI brains are assigned at match start.", x, panel.y+500, UI_COLOR_DIM)
+	}
+	UIText(fmt.ctprintf("%d human  +  %d AI", humans, ai), x, panel.y+528, UI_COLOR_DIM)
 }
 
 AppDrawMenuButton :: proc(

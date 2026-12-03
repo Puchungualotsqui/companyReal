@@ -28,7 +28,7 @@ main :: proc() {
 	if crazyWorld {
 		app.crazyWorld = true
 		app.config.seed = CRAZY_WORLD_SEED
-		app.config.kingdomCount = APP_MAX_KINGDOMS
+		app.config.playerCount = APP_MAX_PLAYERS
 		app.config.mapSizeIndex = len(APP_MAP_SIZES)-1
 		app.config.spectator = false
 		_ = AppStartGame(&app)

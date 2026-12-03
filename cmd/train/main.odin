@@ -7,9 +7,14 @@ import nn "../../poseidon/nn"
 import game "../.."
 
 
-TRAIN_HIDDEN_WIDTH :: 32
-TRAIN_BATCH_CAPACITY :: 16
-TRAIN_MODEL_WIDTH :: max(TRAIN_HIDDEN_WIDTH, max(TRAIN_OBSERVATION_WIDTH, TRAIN_ACTION_COUNT))
+TRAIN_HIDDEN_WIDTH :: game.RL_HIDDEN_WIDTH
+TRAIN_BATCH_CAPACITY :: game.RL_MODEL_BATCH_CAPACITY
+TRAIN_MODEL_WIDTH :: game.RL_MODEL_WIDTH
+TRAIN_OBSERVATION_WIDTH :: game.RL_OBSERVATION_WIDTH
+TRAIN_ACTION_COUNT :: game.RL_ACTION_COUNT
+TrainingAction :: game.RLAction
+TrainingProfile :: game.RLProfile
+TRAINING_PROFILES :: game.RL_PROFILES
 TRAIN_CHECKPOINT_LIMIT :: 16 * 1024 * 1024
 TRAIN_POLICY_LIMIT :: 64 * 1024 * 1024
 
@@ -29,6 +34,8 @@ TrainerConfig :: struct {
 	profile: TrainingProfile,
 	evalMode: bool,
 	evalEpisodes: int,
+	duelMode: bool,
+	opponentPolicyPath: string,
 }
 
 TrainerUsage :: proc() {
@@ -47,6 +54,8 @@ TrainerUsage :: proc() {
                     (default balanced)
   --eval            Evaluate --policy instead of training
   --eval-episodes N Episodes per evaluation run (1..100000; default 10)
+  --duel            Run a two-policy headless duel instead of training
+  --opponent-policy PATH Second policy for --duel
   -h, --help        Show this help
 
 Options also accept --name=value. Paths are relative to the current directory.`)
@@ -112,6 +121,11 @@ TrainerParseArgs :: proc(args: []string) -> (config: TrainerConfig, run, ok: boo
 			index += 1
 			continue
 		}
+		if argument == "--duel" {
+			config.duelMode = true
+			index += 1
+			continue
+		}
 		name := argument
 		value: string
 		separator := strings.index(argument, "=")
@@ -162,8 +176,10 @@ TrainerParseArgs :: proc(args: []string) -> (config: TrainerConfig, run, ok: boo
 			config.checkpointPath = value
 		case "--resume":
 			config.resumePath = value
+		case "--opponent-policy":
+			config.opponentPolicyPath = value
 		case "--profile":
-			profile, profileOk := TrainingProfileFind(value)
+			profile, profileOk := game.RLProfileFind(value)
 			if !profileOk {
 				fmt.eprintf("error: unknown profile %q (choose balanced, aggressive, economic or defensive)\n", value)
 				return config, false, false
@@ -178,6 +194,14 @@ TrainerParseArgs :: proc(args: []string) -> (config: TrainerConfig, run, ok: boo
 	policyAbsolute, policyPathOk := TrainerAbsolutePath(config.policyPath)
 	if !policyPathOk do return config, false, false
 	defer delete(policyAbsolute)
+	if config.duelMode && config.evalMode {
+		fmt.eprintln("error: --duel and --eval are mutually exclusive")
+		return config, false, false
+	}
+	if config.duelMode && config.opponentPolicyPath == "" {
+		fmt.eprintln("error: --duel requires --opponent-policy")
+		return config, false, false
+	}
 	for path in ([2]string{config.checkpointPath, config.resumePath}) {
 		if path == "" do continue
 		absolute, pathOk := TrainerAbsolutePath(path)
@@ -456,15 +480,15 @@ TrainerEvaluate :: proc(config: TrainerConfig) -> (status: int) {
 		for !terminated && !truncated {
 			observation: [TRAIN_OBSERVATION_WIDTH]f32
 			legal: [TRAIN_ACTION_COUNT]bool
-			TrainingObserve(&environment, &observation)
-			TrainingLegalActions(&environment, &legal)
+			game.RLObserve(environment.world, TRAIN_KINGDOM, TRAIN_OPPONENT, &observation, environment.maxTicks)
+			game.RLLegalActions(environment.world, TRAIN_KINGDOM, TRAIN_OPPONENT, &legal)
 			action, _, actionError := nn.PolicyRuntimeAction(&runtime, observation[:], legal[:], .Greedy)
 			if actionError != .None {
 				fmt.eprintf("error: action selection failed in episode %d at tick %d: %v\n",
 					episode+1, game.WorldCurrentTick(environment.world), actionError)
 				return 1
 			}
-			reward, stepTerminated, stepTruncated := TrainingStep(&environment, action)
+			reward, stepTerminated, stepTruncated := TrainingStep(&environment, action, TRAIN_KINGDOM, TRAIN_OPPONENT)
 			episodeReturn += f64(reward)
 			episodeSteps += 1
 			actionCounts[action] += 1
@@ -575,18 +599,18 @@ TrainerRun :: proc(config: TrainerConfig) -> (status: int) {
 			}
 			observation: [TRAIN_OBSERVATION_WIDTH]f32
 			legal: [TRAIN_ACTION_COUNT]bool
-			TrainingObserve(&environment, &observation)
-			TrainingLegalActions(&environment, &legal)
+			game.RLObserve(environment.world, TRAIN_KINGDOM, TRAIN_OPPONENT, &observation, environment.maxTicks)
+			game.RLLegalActions(environment.world, TRAIN_KINGDOM, TRAIN_OPPONENT, &legal)
 			action := nn.PPOAgentAct(&agent, observation[:], legal[:], .Stochastic)
 			if action.error != .None {
 				fmt.eprintf("error: selecting an action at transition %d failed: %v\n", transitions+1, action.error)
 				return 1
 			}
-			reward, terminated, truncated := TrainingStep(&environment, action.action)
+			reward, terminated, truncated := TrainingStep(&environment, action.action, TRAIN_KINGDOM, TRAIN_OPPONENT)
 			nextObservation: [TRAIN_OBSERVATION_WIDTH]f32
 			next: []f32
 			if !terminated {
-				TrainingObserve(&environment, &nextObservation)
+				game.RLObserve(environment.world, TRAIN_KINGDOM, TRAIN_OPPONENT, &nextObservation, environment.maxTicks)
 				next = nextObservation[:]
 			}
 			observeError := nn.PPOAgentObserve(&agent, reward, terminated, truncated, next)
@@ -643,7 +667,9 @@ main :: proc() {
 	}
 	if !run do return
 	status: int
-	if config.evalMode {
+	if config.duelMode {
+		status = TrainerDuel(config)
+	} else if config.evalMode {
 		status = TrainerEvaluate(config)
 	} else {
 		status = TrainerRun(config)

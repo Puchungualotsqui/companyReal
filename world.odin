@@ -199,6 +199,7 @@ WorldInit :: proc(w: ^World, maxX, maxY, kingdoms: uint, settings: WorldGenerati
 }
 
 WorldDeinit :: proc(w: ^World) {
+	WorldControllersDeinit(w)
 	for i in 0..<UNIT_CAPACITY {
 		if w.unitUsed[i] {
 			UnitDespawn(w, i)

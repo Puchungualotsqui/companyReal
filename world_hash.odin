@@ -407,7 +407,11 @@ WorldStateHash :: proc(w: ^World) -> u64 {
 	WorldHashValue(&hash, w.scarTiles)
 	WorldHashValue(&hash, w.terrainChunkRevisions)
 	for slot in 0..<KINGDOMS_CAPACITY {
-		switch controller in w.controllers[slot] {
+		if w.controllers[slot] == nil {
+			WorldHashValue(&hash, i64(-1))
+			continue
+		}
+		switch &controller in w.controllers[slot] {
 		case Human:
 			WorldHashValue(&hash, i64(0))
 		case AIBrain:
@@ -421,6 +425,20 @@ WorldStateHash :: proc(w: ^World) -> u64 {
 			WorldHashValue(&hash, controller.warCommitUntilTick)
 			WorldHashValue(&hash, controller.truceUntilTick)
 			WorldHashValue(&hash, controller.truceKingdom)
+		case LearnedBrain:
+			WorldHashValue(&hash, i64(2))
+			WorldHashValue(&hash, controller.modelTag)
+			WorldHashValue(&hash, controller.ready)
+			WorldHashValue(&hash, controller.runtime.randomState)
+			WorldHashValue(&hash, controller.brain.decisionTimer)
+			WorldHashValue(&hash, controller.brain.orderTimer)
+			WorldHashValue(&hash, controller.brain.diplomacyTimer)
+			WorldHashValue(&hash, controller.brain.expandTimer)
+			WorldHashValue(&hash, controller.brain.aggression)
+			WorldHashValue(&hash, controller.brain.expansion)
+			WorldHashValue(&hash, controller.brain.warCommitUntilTick)
+			WorldHashValue(&hash, controller.brain.truceUntilTick)
+			WorldHashValue(&hash, controller.brain.truceKingdom)
 		}
 	}
 	for slot in 0..<UNIT_CAPACITY {

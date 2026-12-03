@@ -10,6 +10,7 @@ import "d32"
 Controller :: union {
 	Human,
 	AIBrain,
+	LearnedBrain,
 }
 
 Human :: struct {}
@@ -443,6 +444,19 @@ KingdomIssueCommand :: proc(
 	return result
 }
 
+WorldControllersDeinit :: proc(w: ^World) {
+	if w == nil do return
+	for kingdom in 0..<KINGDOMS_CAPACITY {
+		if w.controllers[kingdom] == nil do continue
+		switch &controller in w.controllers[kingdom] {
+		case LearnedBrain:
+			LearnedBrainDestroy(&controller)
+		case Human, AIBrain:
+		}
+		w.controllers[kingdom] = {}
+	}
+}
+
 // Configures who drives each kingdom. `humanKingdoms` is shared by every peer;
 // `localKingdom` and `spectator` only describe this screen.
 WorldConfigureGame :: proc(
@@ -451,6 +465,7 @@ WorldConfigureGame :: proc(
 	localKingdom: int,
 	spectator: bool,
 ) {
+	WorldControllersDeinit(w)
 	w.gameOver = false
 	w.winnerKingdom = -1
 	w.playerKingdom = -1
@@ -477,13 +492,8 @@ WorldConfigureGame :: proc(
 
 WorldKingdomHuman :: proc(w: ^World, kingdom: int) -> bool {
 	if kingdom < 0 || kingdom >= KINGDOMS_CAPACITY || !w.kingdomUsed[kingdom] { return false }
-	switch _ in w.controllers[kingdom] {
-	case Human:
-		return true
-	case AIBrain:
-		return false
-	}
-	return false
+	_, human := w.controllers[kingdom].(Human)
+	return human
 }
 
 // The local kingdom the UI is allowed to command. Spectators and eliminated
@@ -504,6 +514,11 @@ WorldEnterSpectator :: proc(w: ^World) {
 	local := w.playerKingdom
 	if local >= 0 && local < KINGDOMS_CAPACITY {
 		w.humanKingdoms -= {local}
+		switch &controller in w.controllers[local] {
+		case LearnedBrain:
+			LearnedBrainDestroy(&controller)
+		case Human, AIBrain:
+		}
 		w.controllers[local] = AIBrain{}
 		if w.kingdomUsed[local] do AIStateInit(w, local)
 	}
@@ -521,6 +536,8 @@ WorldControllersUpdate :: proc(w: ^World, deltaTime: f32) {
 			// Local input is translated into KingdomCommands by the UI.
 		case AIBrain:
 			AIControllerUpdate(w, kingdom, deltaTime, &controller)
+		case LearnedBrain:
+			LearnedControllerUpdate(w, kingdom, deltaTime, &controller)
 		}
 	}
 }

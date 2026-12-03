@@ -65,7 +65,9 @@ AIRandom :: proc(w: ^World, kingdom, salt: int) -> d32.Value {
 	return d32.FromRatio(i32(AIRandomQ(w, kingdom, salt)), i32(AI_RANDOM_Q))
 }
 
-AIControllerUpdate :: proc(w: ^World, kingdom: int, deltaTime: f32, brain: ^AIBrain) {
+AIBrainTimersUpdate :: proc(w: ^World, kingdom: int, deltaTime: f32, brain: ^AIBrain) -> (
+	decide, orders, diplomacy, expand: bool,
+) {
 	if brain == nil do return
 
 	step := PositionFromF32(deltaTime)
@@ -79,29 +81,38 @@ AIControllerUpdate :: proc(w: ^World, kingdom: int, deltaTime: f32, brain: ^AIBr
 			AI_DECISION_MIN,
 			d32.Mul(AIRandom(w, kingdom, 31), d32.Sub(AI_DECISION_MAX, AI_DECISION_MIN)),
 		)
-		AIDecide(w, kingdom, brain)
+		decide = true
 	}
 	if brain.orderTimer <= d32.ZERO {
 		brain.orderTimer = d32.Add(
 			AI_ORDER_MIN,
 			d32.Mul(AIRandom(w, kingdom, 43), d32.Sub(AI_ORDER_MAX, AI_ORDER_MIN)),
 		)
-		AIUseOrders(w, kingdom)
+		orders = true
 	}
 	if brain.diplomacyTimer <= d32.ZERO {
 		brain.diplomacyTimer = d32.Add(
 			AI_DIPLOMACY_MIN,
 			d32.Mul(AIRandom(w, kingdom, 37), d32.Sub(AI_DIPLOMACY_MAX, AI_DIPLOMACY_MIN)),
 		)
-		AIDiplomacy(w, kingdom, brain)
+		diplomacy = true
 	}
 	if brain.expandTimer <= d32.ZERO {
 		brain.expandTimer = d32.Add(
 			AI_EXPAND_MIN,
 			d32.Mul(AIRandom(w, kingdom, 41), d32.Sub(AI_EXPAND_MAX, AI_EXPAND_MIN)),
 		)
-		AIExpand(w, kingdom, brain)
+		expand = true
 	}
+	return
+}
+
+AIControllerUpdate :: proc(w: ^World, kingdom: int, deltaTime: f32, brain: ^AIBrain) {
+	decide, orders, diplomacy, expand := AIBrainTimersUpdate(w, kingdom, deltaTime, brain)
+	if decide do AIDecide(w, kingdom, brain)
+	if orders do AIUseOrders(w, kingdom)
+	if diplomacy do AIDiplomacy(w, kingdom, brain)
+	if expand do AIExpand(w, kingdom, brain)
 }
 
 AIDecide :: proc(w: ^World, kingdom: int, brain: ^AIBrain) {

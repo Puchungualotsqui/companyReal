@@ -1,0 +1,434 @@
+package main
+
+// Shared observation/action contract for PPO training and in-game inference.
+// Action indices are stable. Attack actions select the nearest currently visible,
+// unordered town of the indicated faction; cancellation uses an existing order.
+RLAction :: enum {
+	Wait,
+	TrainBuilder,
+	TrainFarmer,
+	TrainWaterCollector,
+	TrainKnight,
+	TrainExplorer,
+	RecallBuilder,
+	RecallFarmer,
+	RecallWaterCollector,
+	RecallKnight,
+	RecallExplorer,
+	MilestoneFirst,
+	MilestoneSecond,
+	DeclareWar,
+	MakePeace,
+	AttackOpponent,
+	AttackIndependent,
+	CancelOpponentAttack,
+	CancelIndependentAttack,
+	Count,
+}
+
+RL_ACTION_COUNT :: int(RLAction.Count)
+RL_DECISION_TICKS :: 16
+
+// Counts and resources are clipped to [0, 1]; target offsets are in [-1, 1].
+// Enemy town features describe visible, not merely remembered, attack candidates.
+RLFeature :: enum {
+	Elapsed,
+	CapitalAlive,
+	Population,
+	Villagers,
+	Builders,
+	Farmers,
+	WaterCollectors,
+	Knights,
+	Explorers,
+	OtherWarriors,
+	Wood,
+	Homes,
+	Farmlands,
+	FoodShortage,
+	WaterShortage,
+	GrowthSpeed,
+	MilestonesEarned,
+	MilestonesChosen,
+	PendingFromVillager,
+	PendingToVillager,
+	HallHealth,
+	Alarm,
+	Contact,
+	AtWar,
+	OpponentTarget,
+	OpponentDX,
+	OpponentDY,
+	IndependentTarget,
+	IndependentDX,
+	IndependentDY,
+	TownCount,
+	MilestonePending,
+	AttackingOpponent,
+	AttackingIndependent,
+	Count,
+}
+
+RL_OBSERVATION_WIDTH :: int(RLFeature.Count)
+
+// The exported policy's compile-time capacities. The trainer uses the same
+// values, so an exported policy loads into the in-game runtime unchanged.
+RL_HIDDEN_WIDTH :: 32
+RL_MODEL_LAYERS :: 3
+RL_MODEL_BATCH_CAPACITY :: 16
+RL_MODEL_WIDTH :: max(RL_HIDDEN_WIDTH, max(RL_OBSERVATION_WIDTH, RL_ACTION_COUNT))
+
+// A profile changes reward shaping and learner hyperparameters, not the
+// observation/action contract. Policies trained with different profiles stay
+// compatible with the same runtime.
+RLProfile :: struct {
+	name: string,
+	population, military, food, water, hall, milestones: f32,
+	war, attack: f32, // Signed shaping for AtWar and active attacks.
+	gamma, lambda, learningRate, entropy: f32,
+}
+
+RL_PROFILES :: [?]RLProfile{
+	{
+		name = "balanced",
+		population = 0.25, military = 0.10, food = 0.05, water = 0.05,
+		hall = 0.05, milestones = 0.05, war = 0, attack = 0,
+		gamma = 0.99, lambda = 0.95, learningRate = 0.001, entropy = 0.01,
+	},
+	{
+		name = "aggressive",
+		population = 0.15, military = 0.25, food = 0.02, water = 0.02,
+		hall = 0.03, milestones = 0.03, war = 0.05, attack = 0.08,
+		gamma = 0.95, lambda = 0.90, learningRate = 0.001, entropy = 0.02,
+	},
+	{
+		name = "economic",
+		population = 0.35, military = 0.05, food = 0.12, water = 0.12,
+		hall = 0.03, milestones = 0.10, war = -0.03, attack = -0.03,
+		gamma = 0.995, lambda = 0.97, learningRate = 0.001, entropy = 0.01,
+	},
+	{
+		name = "defensive",
+		population = 0.20, military = 0.15, food = 0.10, water = 0.10,
+		hall = 0.15, milestones = 0.05, war = -0.05, attack = -0.02,
+		gamma = 0.99, lambda = 0.95, learningRate = 0.001, entropy = 0.01,
+	},
+}
+
+RLProfileFind :: proc(name: string) -> (profile: RLProfile, ok: bool) {
+	for candidate in RL_PROFILES {
+		if candidate.name == name do return candidate, true
+	}
+	return {}, false
+}
+
+RLTarget :: struct {
+	town: int,
+	dx, dy: int,
+}
+
+RLSnapshot :: struct {
+	kingdom, opponentKingdom: int,
+	capital: int,
+	counts, available: [UnitKind]int,
+	pendingFromVillager, pendingToVillager: int,
+	opponentTarget, independentTarget: RLTarget,
+	opponentOrder, independentOrder: int,
+}
+
+RLWrappedDelta :: proc(from, to, size: int) -> int {
+	delta := to-from
+	if delta > size/2 do delta -= size
+	if delta < -size/2 do delta += size
+	return delta
+}
+
+RLVisibleTarget :: proc(w: ^World, kingdom, targetKingdom, capital: int) -> RLTarget {
+	best := RLTarget{town = -1}
+	if kingdom < 0 || kingdom >= KINGDOMS_CAPACITY ||
+		targetKingdom < 0 || targetKingdom >= KINGDOM_SLOTS {
+		return best
+	}
+	if !w.kingdomUsed[kingdom] || !w.kingdomUsed[targetKingdom] do return best
+	if targetKingdom != NEUTRAL_KINGDOM && !KingdomsMet(w, kingdom, targetKingdom) {
+		return best
+	}
+	own := &w.kingdoms[kingdom].towns[capital]
+	bestDistance: i64
+	for townSlot in 0..<TOWN_CAPACITY {
+		if !w.kingdoms[targetKingdom].townUsed[townSlot] || own.attackOrders[targetKingdom][townSlot] do continue
+		if !FogTownVisible(w, targetKingdom, townSlot) do continue
+		target := &w.kingdoms[targetKingdom].towns[townSlot]
+		dx := RLWrappedDelta(own.x, target.x, int(w.maxX))
+		dy := RLWrappedDelta(own.y, target.y, int(w.maxY))
+		distance := i64(dx)*i64(dx)+i64(dy)*i64(dy)
+		if best.town < 0 || distance < bestDistance {
+			best = {town = townSlot, dx = dx, dy = dy}
+			bestDistance = distance
+		}
+	}
+	return best
+}
+
+RLFirstAttackOrder :: proc(w: ^World, kingdom, targetKingdom, capital: int) -> int {
+	if kingdom < 0 || kingdom >= KINGDOMS_CAPACITY ||
+		targetKingdom < 0 || targetKingdom >= KINGDOM_SLOTS {
+		return -1
+	}
+	for townSlot in 0..<TOWN_CAPACITY {
+		if w.kingdoms[kingdom].towns[capital].attackOrders[targetKingdom][townSlot] do return townSlot
+	}
+	return -1
+}
+
+RLCollect :: proc(w: ^World, kingdom, opponentKingdom: int) -> RLSnapshot {
+	snapshot := RLSnapshot{
+		kingdom = kingdom, opponentKingdom = opponentKingdom, capital = -1,
+		opponentTarget = {town = -1}, independentTarget = {town = -1},
+		opponentOrder = -1, independentOrder = -1,
+	}
+	if w == nil || kingdom < 0 || kingdom >= KINGDOMS_CAPACITY || !w.kingdomUsed[kingdom] {
+		return snapshot
+	}
+	capital := w.kingdoms[kingdom].capitalSlot
+	if !WorldTownExists(w, kingdom, capital) do return snapshot
+	snapshot.capital = capital
+	for unitSlot in 0..<UNIT_CAPACITY {
+		if !w.unitUsed[unitSlot] || w.units.type[unitSlot] == nil do continue
+		if w.units.kingdome[unitSlot] != kingdom || w.units.town[unitSlot] != capital do continue
+		kind := UnitKindOf(w.units.type[unitSlot])
+		snapshot.counts[kind] += 1
+	}
+	snapshot.available = snapshot.counts
+	town := &w.kingdoms[kingdom].towns[capital]
+	for index in 0..<town.conversionCount {
+		job := town.conversions[index]
+		snapshot.available[job.from] -= job.remaining
+		if job.from == .Villager do snapshot.pendingFromVillager += job.remaining
+		if job.to == .Villager do snapshot.pendingToVillager += job.remaining
+	}
+	snapshot.opponentTarget = RLVisibleTarget(w, kingdom, opponentKingdom, capital)
+	snapshot.independentTarget = RLVisibleTarget(w, kingdom, NEUTRAL_KINGDOM, capital)
+	snapshot.opponentOrder = RLFirstAttackOrder(w, kingdom, opponentKingdom, capital)
+	snapshot.independentOrder = RLFirstAttackOrder(w, kingdom, NEUTRAL_KINGDOM, capital)
+	return snapshot
+}
+
+RLConversion :: struct {
+	action: RLAction,
+	from, to: UnitKind,
+}
+
+RL_CONVERSIONS := [10]RLConversion{
+	{.TrainBuilder, .Villager, .Builder},
+	{.TrainFarmer, .Villager, .Farmer},
+	{.TrainWaterCollector, .Villager, .WaterCollector},
+	{.TrainKnight, .Villager, .Knight},
+	{.TrainExplorer, .Villager, .Explorer},
+	{.RecallBuilder, .Builder, .Villager},
+	{.RecallFarmer, .Farmer, .Villager},
+	{.RecallWaterCollector, .WaterCollector, .Villager},
+	{.RecallKnight, .Knight, .Villager},
+	{.RecallExplorer, .Explorer, .Villager},
+}
+
+RLCanConvert :: proc(w: ^World, kingdom: int, snapshot: ^RLSnapshot, from, to: UnitKind) -> bool {
+	if snapshot.capital < 0 || snapshot.available[from] <= 0 do return false
+	if !TownUnitAvailable(w, kingdom, snapshot.capital, to) do return false
+	town := &w.kingdoms[kingdom].towns[snapshot.capital]
+	if town.conversionCount < MAX_CONVERSION_JOBS do return true
+	for index in 0..<town.conversionCount {
+		job := town.conversions[index]
+		if job.from == from && job.to == to do return true
+	}
+	return false
+}
+
+// The same candidate construction is used for the mask and for dispatch, so a
+// policy index never becomes an unchecked target or enum value.
+RLCandidates :: proc(w: ^World, kingdom, opponentKingdom: int, snapshot: ^RLSnapshot) -> (
+	legal: [RL_ACTION_COUNT]bool, commands: [RL_ACTION_COUNT]KingdomCommand,
+) {
+	legal[int(RLAction.Wait)] = true
+	if w == nil || snapshot == nil || snapshot.capital < 0 do return
+	capital := snapshot.capital
+	for conversion in RL_CONVERSIONS {
+		if !RLCanConvert(w, kingdom, snapshot, conversion.from, conversion.to) do continue
+		index := int(conversion.action)
+		legal[index] = true
+		commands[index] = CommandQueueConversion{
+			town = capital, from = conversion.from, to = conversion.to, count = 1,
+		}
+	}
+	town := &w.kingdoms[kingdom].towns[capital]
+	if town.milestonesChosen < TOWN_MILESTONE_TIER_COUNT && town.milestonesChosen < town.milestonesEarned {
+		legal[int(RLAction.MilestoneFirst)] = true
+		legal[int(RLAction.MilestoneSecond)] = true
+		commands[int(RLAction.MilestoneFirst)] = CommandChooseMilestone{town = capital, option = 0}
+		commands[int(RLAction.MilestoneSecond)] = CommandChooseMilestone{town = capital, option = 1}
+	}
+	if KingdomCanDeclareWar(w, kingdom, opponentKingdom) {
+		legal[int(RLAction.DeclareWar)] = true
+		commands[int(RLAction.DeclareWar)] = CommandDeclareWar{other = opponentKingdom}
+	}
+	if KingdomAtWar(w, kingdom, opponentKingdom) {
+		legal[int(RLAction.MakePeace)] = true
+		commands[int(RLAction.MakePeace)] = CommandMakePeace{other = opponentKingdom}
+	}
+	if snapshot.opponentTarget.town >= 0 {
+		legal[int(RLAction.AttackOpponent)] = true
+		commands[int(RLAction.AttackOpponent)] = CommandAttackTown{
+			town = capital, targetKingdom = opponentKingdom, targetTown = snapshot.opponentTarget.town,
+		}
+	}
+	if snapshot.independentTarget.town >= 0 {
+		legal[int(RLAction.AttackIndependent)] = true
+		commands[int(RLAction.AttackIndependent)] = CommandAttackTown{
+			town = capital, targetKingdom = NEUTRAL_KINGDOM, targetTown = snapshot.independentTarget.town,
+		}
+	}
+	if snapshot.opponentOrder >= 0 {
+		legal[int(RLAction.CancelOpponentAttack)] = true
+		commands[int(RLAction.CancelOpponentAttack)] = CommandStopAttack{
+			town = capital, targetKingdom = opponentKingdom, targetTown = snapshot.opponentOrder,
+		}
+	}
+	if snapshot.independentOrder >= 0 {
+		legal[int(RLAction.CancelIndependentAttack)] = true
+		commands[int(RLAction.CancelIndependentAttack)] = CommandStopAttack{
+			town = capital, targetKingdom = NEUTRAL_KINGDOM, targetTown = snapshot.independentOrder,
+		}
+	}
+	return
+}
+
+RLScale :: proc(value, scale: f32) -> f32 {
+	return clamp(value/scale, 0, 1)
+}
+
+RLFlag :: proc(value: bool) -> f32 {
+	return value ? 1 : 0
+}
+
+RLEncode :: proc(w: ^World, snapshot: ^RLSnapshot, observation: ^[RL_OBSERVATION_WIDTH]f32, maxTicks: int) {
+	observation^ = {}
+	if w == nil do return
+	horizon := max(maxTicks, 1)
+	observation[int(RLFeature.Elapsed)] = RLScale(f32(WorldCurrentTick(w)), f32(horizon))
+	if snapshot.capital < 0 do return
+	capital := snapshot.capital
+	town := &w.kingdoms[snapshot.kingdom].towns[capital]
+	observation[int(RLFeature.CapitalAlive)] = 1
+	observation[int(RLFeature.Population)] = RLScale(f32(town.citizens), 100)
+	observation[int(RLFeature.Villagers)] = RLScale(f32(snapshot.counts[.Villager]), 100)
+	observation[int(RLFeature.Builders)] = RLScale(f32(snapshot.counts[.Builder]), 20)
+	observation[int(RLFeature.Farmers)] = RLScale(f32(snapshot.counts[.Farmer]), 20)
+	observation[int(RLFeature.WaterCollectors)] = RLScale(f32(snapshot.counts[.WaterCollector]), 20)
+	observation[int(RLFeature.Knights)] = RLScale(f32(snapshot.counts[.Knight]), 20)
+	observation[int(RLFeature.Explorers)] = RLScale(f32(snapshot.counts[.Explorer]), 10)
+	otherWarriors := 0
+	for kind in ALL_UNIT_KINDS {
+		if kind != .Knight && AIKindIsWarrior(kind) do otherWarriors += snapshot.counts[kind]
+	}
+	observation[int(RLFeature.OtherWarriors)] = RLScale(f32(otherWarriors), 20)
+	observation[int(RLFeature.Wood)] = RLScale(PositionToF32(town.wood), 250)
+	observation[int(RLFeature.Homes)] = RLScale(f32(town.homes), 30)
+	observation[int(RLFeature.Farmlands)] = RLScale(f32(town.farmlands), 30)
+	observation[int(RLFeature.FoodShortage)] = RLScale(PositionToF32(town.foodShortage), 1)
+	observation[int(RLFeature.WaterShortage)] = RLScale(PositionToF32(town.waterShortage), 1)
+	observation[int(RLFeature.GrowthSpeed)] = RLScale(PositionToF32(town.growthSpeed), 2)
+	observation[int(RLFeature.MilestonesEarned)] = RLScale(f32(town.milestonesEarned), f32(TOWN_MILESTONE_TIER_COUNT))
+	observation[int(RLFeature.MilestonesChosen)] = RLScale(f32(town.milestonesChosen), f32(TOWN_MILESTONE_TIER_COUNT))
+	observation[int(RLFeature.PendingFromVillager)] = RLScale(f32(snapshot.pendingFromVillager), 20)
+	observation[int(RLFeature.PendingToVillager)] = RLScale(f32(snapshot.pendingToVillager), 20)
+	hall := TownHallSlot(w, snapshot.kingdom, capital)
+	if hall >= 0 {
+		maximum := PositionToF32(BuildingMaxHealth(w, hall))
+		if maximum > 0 {
+			observation[int(RLFeature.HallHealth)] = RLScale(PositionToF32(w.buildings.health[hall]), maximum)
+		}
+	}
+	observation[int(RLFeature.Alarm)] = RLFlag(town.alarmActive)
+	observation[int(RLFeature.Contact)] = RLFlag(KingdomsMet(w, snapshot.kingdom, snapshot.opponentKingdom))
+	observation[int(RLFeature.AtWar)] = RLFlag(KingdomAtWar(w, snapshot.kingdom, snapshot.opponentKingdom))
+	if snapshot.opponentTarget.town >= 0 {
+		observation[int(RLFeature.OpponentTarget)] = 1
+		observation[int(RLFeature.OpponentDX)] = clamp(2*f32(snapshot.opponentTarget.dx)/f32(w.maxX), -1, 1)
+		observation[int(RLFeature.OpponentDY)] = clamp(2*f32(snapshot.opponentTarget.dy)/f32(w.maxY), -1, 1)
+	}
+	if snapshot.independentTarget.town >= 0 {
+		observation[int(RLFeature.IndependentTarget)] = 1
+		observation[int(RLFeature.IndependentDX)] = clamp(2*f32(snapshot.independentTarget.dx)/f32(w.maxX), -1, 1)
+		observation[int(RLFeature.IndependentDY)] = clamp(2*f32(snapshot.independentTarget.dy)/f32(w.maxY), -1, 1)
+	}
+	observation[int(RLFeature.TownCount)] = RLScale(f32(KingdomTownCount(w, snapshot.kingdom)), 10)
+	observation[int(RLFeature.MilestonePending)] = RLFlag(town.milestonePending)
+	observation[int(RLFeature.AttackingOpponent)] = RLFlag(snapshot.opponentOrder >= 0)
+	observation[int(RLFeature.AttackingIndependent)] = RLFlag(snapshot.independentOrder >= 0)
+}
+
+RLObserve :: proc(w: ^World, kingdom, opponentKingdom: int, observation: ^[RL_OBSERVATION_WIDTH]f32, maxTicks: int) {
+	if observation == nil do return
+	observation^ = {}
+	if w == nil do return
+	snapshot := RLCollect(w, kingdom, opponentKingdom)
+	RLEncode(w, &snapshot, observation, maxTicks)
+}
+
+RLLegalActions :: proc(w: ^World, kingdom, opponentKingdom: int, legal: ^[RL_ACTION_COUNT]bool) {
+	if legal == nil do return
+	legal^ = {}
+	legal[int(RLAction.Wait)] = true
+	if w == nil do return
+	snapshot := RLCollect(w, kingdom, opponentKingdom)
+	legal^, _ = RLCandidates(w, kingdom, opponentKingdom, &snapshot)
+}
+
+// Potential differences reward actual changes, not the acceptance or completion
+// of an order. Terminal victory/defeat remains the dominant outcome reward.
+RLPotential :: proc(observation: ^[RL_OBSERVATION_WIDTH]f32, profile: RLProfile) -> f32 {
+	if observation[int(RLFeature.CapitalAlive)] == 0 do return 0
+	military := min(1, observation[int(RLFeature.Knights)]+observation[int(RLFeature.OtherWarriors)])
+	war := observation[int(RLFeature.AtWar)]
+	attack := 0.5*(observation[int(RLFeature.AttackingOpponent)]+
+		observation[int(RLFeature.AttackingIndependent)])
+	return profile.population*observation[int(RLFeature.Population)]+
+		profile.military*military+
+		profile.food*(1-observation[int(RLFeature.FoodShortage)])+
+		profile.water*(1-observation[int(RLFeature.WaterShortage)])+
+		profile.hall*observation[int(RLFeature.HallHealth)]+
+		profile.milestones*observation[int(RLFeature.MilestonesChosen)]+
+		profile.war*war+profile.attack*attack
+}
+
+// Nearest other playable kingdom, used as the single-opponent feature source.
+RLNearestOpponent :: proc(w: ^World, kingdom: int) -> int {
+	if w == nil || kingdom < 0 || kingdom >= KINGDOMS_CAPACITY || !w.kingdomUsed[kingdom] {
+		return -1
+	}
+	own := &w.kingdoms[kingdom]
+	if own.capitalSlot < 0 || !own.townUsed[own.capitalSlot] do return -1
+	ownTown := &own.towns[own.capitalSlot]
+	best := -1
+	bestDistance: i64
+	for other in 0..<KINGDOMS_CAPACITY {
+		if other == kingdom || !w.kingdomUsed[other] do continue
+		otherTownSlot := -1
+		for townSlot in 0..<TOWN_CAPACITY {
+			if w.kingdoms[other].townUsed[townSlot] {
+				otherTownSlot = townSlot
+				break
+			}
+		}
+		if otherTownSlot < 0 do continue
+		otherTown := &w.kingdoms[other].towns[otherTownSlot]
+		dx := RLWrappedDelta(ownTown.x, otherTown.x, int(w.maxX))
+		dy := RLWrappedDelta(ownTown.y, otherTown.y, int(w.maxY))
+		distance := i64(dx)*i64(dx)+i64(dy)*i64(dy)
+		if best < 0 || distance < bestDistance {
+			best = other
+			bestDistance = distance
+		}
+	}
+	return best
+}
