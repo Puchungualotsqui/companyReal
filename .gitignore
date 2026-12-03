@@ -18,3 +18,4 @@ companyReal.o
 *.exe
 profiler.log
 *.obj
+training.policy

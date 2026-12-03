@@ -76,10 +76,55 @@ TrainingFeature :: enum {
 
 TRAIN_OBSERVATION_WIDTH :: int(TrainingFeature.Count)
 
+// A profile changes reward shaping and learner hyperparameters, not the
+// observation/action contract. Policies trained with different profiles stay
+// compatible with the same runtime.
+TrainingProfile :: struct {
+	name: string,
+	population, military, food, water, hall, milestones: f32,
+	war, attack: f32, // Signed shaping for AtWar and active attacks.
+	gamma, lambda, learningRate, entropy: f32,
+}
+
+TRAINING_PROFILES := [?]TrainingProfile{
+	{
+		name = "balanced",
+		population = 0.25, military = 0.10, food = 0.05, water = 0.05,
+		hall = 0.05, milestones = 0.05, war = 0, attack = 0,
+		gamma = 0.99, lambda = 0.95, learningRate = 0.001, entropy = 0.01,
+	},
+	{
+		name = "aggressive",
+		population = 0.15, military = 0.25, food = 0.02, water = 0.02,
+		hall = 0.03, milestones = 0.03, war = 0.05, attack = 0.08,
+		gamma = 0.95, lambda = 0.90, learningRate = 0.001, entropy = 0.02,
+	},
+	{
+		name = "economic",
+		population = 0.35, military = 0.05, food = 0.12, water = 0.12,
+		hall = 0.03, milestones = 0.10, war = -0.03, attack = -0.03,
+		gamma = 0.995, lambda = 0.97, learningRate = 0.001, entropy = 0.01,
+	},
+	{
+		name = "defensive",
+		population = 0.20, military = 0.15, food = 0.10, water = 0.10,
+		hall = 0.15, milestones = 0.05, war = -0.05, attack = -0.02,
+		gamma = 0.99, lambda = 0.95, learningRate = 0.001, entropy = 0.01,
+	},
+}
+
+TrainingProfileFind :: proc(name: string) -> (profile: TrainingProfile, ok: bool) {
+	for candidate in TRAINING_PROFILES {
+		if candidate.name == name do return candidate, true
+	}
+	return {}, false
+}
+
 TrainingEnvironment :: struct {
 	world: ^game.World,
 	mapSize, maxTicks: int,
 	seed: u64,
+	profile: TrainingProfile,
 	terminated, truncated: bool,
 	lastAction: int,
 	// A queued command can fail or never reach its application tick.
@@ -101,7 +146,7 @@ TrainingSnapshot :: struct {
 
 // env must initially be zero-valued. A successful init owns one world and does
 // not start the game's worker pool. Failed initialization releases its world.
-TrainingEnvironmentInit :: proc(env: ^TrainingEnvironment, seed: u64, mapSize, maxTicks: int) -> bool {
+TrainingEnvironmentInit :: proc(env: ^TrainingEnvironment, seed: u64, mapSize, maxTicks: int, profile: TrainingProfile) -> bool {
 	if env == nil || mapSize <= 0 || mapSize > game.WORLD_MAX_DIMENSION || maxTicks <= 0 {
 		return false
 	}
@@ -111,6 +156,7 @@ TrainingEnvironmentInit :: proc(env: ^TrainingEnvironment, seed: u64, mapSize, m
 	TrainingEnvironmentDeinit(env)
 	env.mapSize = mapSize
 	env.maxTicks = maxTicks
+	env.profile = profile
 	if !TrainingEnvironmentReset(env, seed) {
 		TrainingEnvironmentDeinit(env)
 		return false
@@ -405,14 +451,19 @@ TrainingLegalActions :: proc(env: ^TrainingEnvironment, legal: ^[TRAIN_ACTION_CO
 
 // Potential differences reward actual changes, not the acceptance or completion
 // of an order. Terminal victory/defeat remains the dominant outcome reward.
-TrainingPotential :: proc(observation: ^[TRAIN_OBSERVATION_WIDTH]f32) -> f32 {
+TrainingPotential :: proc(observation: ^[TRAIN_OBSERVATION_WIDTH]f32, profile: TrainingProfile) -> f32 {
 	if observation[int(TrainingFeature.CapitalAlive)] == 0 do return 0
 	military := min(1, observation[int(TrainingFeature.Knights)]+observation[int(TrainingFeature.OtherWarriors)])
-	return 0.25*observation[int(TrainingFeature.Population)]+0.10*military+
-		0.05*(1-observation[int(TrainingFeature.FoodShortage)])+
-		0.05*(1-observation[int(TrainingFeature.WaterShortage)])+
-		0.05*observation[int(TrainingFeature.HallHealth)]+
-		0.05*observation[int(TrainingFeature.MilestonesChosen)]
+	war := observation[int(TrainingFeature.AtWar)]
+	attack := 0.5*(observation[int(TrainingFeature.AttackingOpponent)]+
+		observation[int(TrainingFeature.AttackingIndependent)])
+	return profile.population*observation[int(TrainingFeature.Population)]+
+		profile.military*military+
+		profile.food*(1-observation[int(TrainingFeature.FoodShortage)])+
+		profile.water*(1-observation[int(TrainingFeature.WaterShortage)])+
+		profile.hall*observation[int(TrainingFeature.HallHealth)]+
+		profile.milestones*observation[int(TrainingFeature.MilestonesChosen)]+
+		profile.war*war+profile.attack*attack
 }
 
 TrainingStep :: proc(env: ^TrainingEnvironment, action: int) -> (reward: f32, terminated, truncated: bool) {
@@ -422,7 +473,7 @@ TrainingStep :: proc(env: ^TrainingEnvironment, action: int) -> (reward: f32, te
 	before := TrainingCollect(w)
 	observation: [TRAIN_OBSERVATION_WIDTH]f32
 	TrainingEncode(env, &before, &observation)
-	potentialBefore := TrainingPotential(&observation)
+	potentialBefore := TrainingPotential(&observation, env.profile)
 	legal, commands := TrainingCandidates(env, &before)
 	env.lastAction = action
 	env.lastCommandQueued = false
@@ -466,6 +517,6 @@ TrainingStep :: proc(env: ^TrainingEnvironment, action: int) -> (reward: f32, te
 	}
 	after := TrainingCollect(w)
 	TrainingEncode(env, &after, &observation)
-	reward += TrainingPotential(&observation)-potentialBefore
+	reward += TrainingPotential(&observation, env.profile)-potentialBefore
 	return reward, env.terminated, env.truncated
 }

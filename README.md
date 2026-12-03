@@ -1,6 +1,6 @@
 # Training the AI
 
-A headless Poseidon PPO training command is available in `cmd/train`. See [the trainer documentation](cmd/train/README.md) for setup, options, checkpoints, and current limitations. The exported policy is not yet connected to an in-game controller.
+A headless Poseidon PPO training command is available in `cmd/train`. See [the trainer documentation](cmd/train/README.md) for setup, options, checkpoints, and current limitations. Training profiles produce distinct policy variants, and `--eval` benchmarks an exported policy through the same inference runtime the game will use. The exported policy is not yet connected to an in-game controller; see [the model directory](models/README.md) for the intended naming and next integration step.
 
 # Things to do
 - RL AI implementation

@@ -31,9 +31,12 @@ Options accept either `--name value` or `--name=value`. Numeric values must be d
 | `--map-size N` | `128` | Width and height of the square generated map, 64–1024. Generation can still fail for particular settings or seeds. |
 | `--seed N` | `1` | Unsigned 64-bit decimal base seed for the first world and learner RNG initialization. |
 | `--steps N` | unlimited | Maximum **policy transitions** in this run, 1–1000000000. Collection stops at this limit even if fewer than `--updates` fits have run; the final nonempty partial rollout is fitted. |
-| `--policy PATH` | `training.policy` | Inference-only policy export written after the last successful fit. |
+| `--policy PATH` | `training.policy` | Inference-only policy export written after the last successful fit. In `--eval` mode this is the policy to load. |
 | `--checkpoint PATH` | none | Also write a resumable PPO checkpoint after the last successful fit. |
 | `--resume PATH` | none | Restore the learner from a checkpoint before collecting new transitions. |
+| `--profile NAME` | `balanced` | Reward-shaping and learner preset: `balanced`, `aggressive`, `economic`, or `defensive`. |
+| `--eval` | off | Load `--policy` through `nn.PolicyRuntime` and benchmark it instead of training. |
+| `--eval-episodes N` | `10` | Number of evaluation episodes, 1–100000. |
 | `-h`, `--help` | | Print usage and exit. |
 
 A one-transition rollout has zero normalized advantage, so its policy update comes only from the entropy bonus; use longer rollouts for reward-driven policy learning.
@@ -50,6 +53,36 @@ To continue training, use a different policy path and optionally replace the che
 odin run cmd/train -- --updates 4 --rollout 8 --seed 42 --resume trainer.ckpt --checkpoint trainer.ckpt --policy policy-next.bin
 ```
 
+### Training different models
+
+Profiles change reward shaping and learner hyperparameters while keeping the same observation and action contract, so every exported policy is loadable by the same runtime. Train each variant into its own file:
+
+```sh
+odin run cmd/train -- --updates 20000 --rollout 2048 --profile aggressive --policy models/aggressive.policy --checkpoint models/aggressive.ckpt
+odin run cmd/train -- --updates 20000 --rollout 2048 --profile economic --policy models/economic.policy --checkpoint models/economic.ckpt
+odin run cmd/train -- --updates 20000 --rollout 2048 --profile defensive --policy models/defensive.policy --checkpoint models/defensive.ckpt
+```
+
+Each profile is a different training signal, not a different architecture. Use different `--seed` values as well if you want independently initialized variants of the same profile. A model file carries no profile metadata; pass the matching `--profile` to `--eval` when you want returns computed with the same shaping.
+
+Benchmark a model headlessly with the inference path the game will use:
+
+```sh
+odin run cmd/train -- --eval --profile aggressive --policy models/aggressive.policy --eval-episodes 20 --max-ticks 2000
+```
+
+`--eval` selects greedy actions every 16 simulation ticks, resets the world between episodes, and reports win/loss/truncation rates, mean return, mean length, and an action histogram. Use held-out `--seed` values and a longer `--max-ticks` than the smoke defaults; the 128-tick default mostly measures the opening build order.
+
+### Deployment parity checklist
+
+A successful `--eval` run is necessary but not sufficient for an in-game controller:
+
+- **Time horizon.** `Elapsed` is `WorldCurrentTick / maxTicks`. A controller playing an endless game must either use a fixed scenario horizon, retrain without this feature, or supply the same `maxTicks` the policy saw.
+- **Command path.** The trainer queues commands through `WorldQueueCommand` (local-input path, `SESSION_INPUT_DELAY_TICKS`, source `.Human`). The scripted AI calls `KingdomIssueCommand` immediately with source `.AI`. Pick one convention for the learned controller and match it during training; `.AI` is the natural choice for deterministic multiplayer.
+- **Action coverage.** The current contract manages the capital's unit conversions, milestones, diplomacy, and attacks only. Expansion, building, technology, and orders remain scripted. A learned port is a hybrid controller until the contract grows.
+- **Opponent model.** Features assume one scripted opponent (`TRAIN_OPPONENT`) plus the independent faction. A multi-kingdom game needs a nearest-opponent rule or a larger observation schema.
+- **Determinism.** Greedy inference is deterministic for identical policy bytes and platform. Stochastic inference needs a deterministic per-kingdom/per-tick seed. Keep one runtime per controller; never share one across kingdoms or threads.
+
 Output files may replace existing files. The trainer writes each artifact to a temporary file in the destination directory, syncs and closes it, then renames it into place; rename atomicity and crash durability depend on the OS and filesystem. Policy output must be a different path from the checkpoint and resume paths. The check normalizes paths lexically, but does not resolve symlinks or hard links; do not use aliases for the same file. Nonzero exit status indicates a CLI, environment, training, allocation, or file-I/O failure. A failed late PPO fit may already have applied some minibatches; the trainer stops rather than retrying or exporting that fit.
 
 ## Environment and training semantics
@@ -62,6 +95,6 @@ The first world uses `--seed`; subsequent episode seeds are the base seed XOR th
 
 ## Evaluation and deployment
 
-There is currently no evaluation CLI, held-out-seed benchmark, or learned controller connected to the game. A successful export only proves that a policy artifact was written; it does not establish playing strength or multiplayer determinism.
+The `--eval` mode is a headless benchmark, not a strength guarantee. It uses `nn.PolicyRuntime`, the same inference facade intended for the game controller, and reports aggregate outcomes plus an action histogram. A policy can still fail in-game if its decision cadence, observation ordering, legal-action mapping, or block/truncation semantics differ from `environment.odin`.
 
 The policy file is Poseidon's inference-only export, not a resumable checkpoint. The actor and critic each have a 32-unit tanh hidden layer; the actor ends in raw action logits and the critic in one value. The policy's compiled capacities are `3` layers, `max(32, TRAIN_OBSERVATION_WIDTH, TRAIN_ACTION_COUNT)` maximum width, and batch capacity `16`. A future controller can load it using a matching `nn.PolicyRuntime` and `nn.PolicyRuntimeInit`, then choose actions with `nn.PolicyRuntimeAction`, but it must also use the same observation ordering, legal-mask/action mapping, and decision cadence. This trainer does not export an observation normalizer or history. Use a separate runtime per controller because inference mutates runtime scratch. See `poseidon/README.md` and `poseidon/example/ppo_agent/ppo_agent_navigation.odin` for the Poseidon APIs.

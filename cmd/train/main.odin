@@ -4,14 +4,17 @@ import "core:fmt"
 import "core:os"
 import "core:strings"
 import nn "../../poseidon/nn"
+import game "../.."
 
 
 TRAIN_HIDDEN_WIDTH :: 32
 TRAIN_BATCH_CAPACITY :: 16
 TRAIN_MODEL_WIDTH :: max(TRAIN_HIDDEN_WIDTH, max(TRAIN_OBSERVATION_WIDTH, TRAIN_ACTION_COUNT))
 TRAIN_CHECKPOINT_LIMIT :: 16 * 1024 * 1024
+TRAIN_POLICY_LIMIT :: 64 * 1024 * 1024
 
 TrainerAgent :: nn.PPOAgent(3, TRAIN_MODEL_WIDTH, TRAIN_BATCH_CAPACITY, 3, TRAIN_MODEL_WIDTH, TRAIN_BATCH_CAPACITY)
+TrainerRuntime :: nn.PolicyRuntime(3, TRAIN_MODEL_WIDTH, TRAIN_BATCH_CAPACITY)
 
 TrainerConfig :: struct {
 	updates:    int,
@@ -23,6 +26,9 @@ TrainerConfig :: struct {
 	policyPath: string,
 	checkpointPath: string,
 	resumePath: string,
+	profile: TrainingProfile,
+	evalMode: bool,
+	evalEpisodes: int,
 }
 
 TrainerUsage :: proc() {
@@ -37,6 +43,10 @@ TrainerUsage :: proc() {
   --policy PATH     Policy export path (default training.policy)
   --checkpoint PATH Write a resumable PPO checkpoint after training
   --resume PATH     Restore a PPO checkpoint before training
+  --profile NAME    Reward/learner preset: balanced, aggressive, economic, defensive
+                    (default balanced)
+  --eval            Evaluate --policy instead of training
+  --eval-episodes N Episodes per evaluation run (1..100000; default 10)
   -h, --help        Show this help
 
 Options also accept --name=value. Paths are relative to the current directory.`)
@@ -87,7 +97,8 @@ TrainerAbsolutePath :: proc(path: string) -> (string, bool) {
 TrainerParseArgs :: proc(args: []string) -> (config: TrainerConfig, run, ok: bool) {
 	config = {
 		updates = 1, rollout = 8, maxTicks = 128, mapSize = 128,
-		seed = 1, policyPath = "training.policy",
+		seed = 1, policyPath = "training.policy", profile = TRAINING_PROFILES[0],
+		evalEpisodes = 10,
 	}
 	index := 0
 	for index < len(args) {
@@ -95,6 +106,11 @@ TrainerParseArgs :: proc(args: []string) -> (config: TrainerConfig, run, ok: boo
 		if argument == "--help" || argument == "-h" {
 			TrainerUsage()
 			return config, false, true
+		}
+		if argument == "--eval" {
+			config.evalMode = true
+			index += 1
+			continue
 		}
 		name := argument
 		value: string
@@ -114,16 +130,17 @@ TrainerParseArgs :: proc(args: []string) -> (config: TrainerConfig, run, ok: boo
 			return config, false, false
 		}
 		switch name {
-		case "--updates", "--rollout", "--max-ticks", "--map-size", "--seed", "--steps":
+		case "--updates", "--rollout", "--max-ticks", "--map-size", "--seed", "--steps", "--eval-episodes":
 			limit := max(u64)
 			minimum: u64 = 1
 			switch name {
-			case "--updates":   limit = 100_000
-			case "--rollout":   limit = 65_536
-			case "--max-ticks": limit = 1_000_000
-			case "--map-size":  minimum, limit = 64, 1_024
-			case "--seed":      minimum = 0
-			case "--steps":     limit = 1_000_000_000
+			case "--updates":       limit = 100_000
+			case "--rollout":       limit = 65_536
+			case "--max-ticks":     limit = 1_000_000
+			case "--map-size":      minimum, limit = 64, 1_024
+			case "--seed":          minimum = 0
+			case "--steps":         limit = 1_000_000_000
+			case "--eval-episodes": limit = 100_000
 			}
 			number, valid := TrainerParseUnsigned(value, limit)
 			if !valid || number < minimum {
@@ -131,12 +148,13 @@ TrainerParseArgs :: proc(args: []string) -> (config: TrainerConfig, run, ok: boo
 				return config, false, false
 			}
 			switch name {
-			case "--updates":   config.updates = int(number)
-			case "--rollout":   config.rollout = int(number)
-			case "--max-ticks": config.maxTicks = int(number)
-			case "--map-size":  config.mapSize = int(number)
-			case "--seed":      config.seed = number
-			case "--steps":     config.maxSteps = number
+			case "--updates":       config.updates = int(number)
+			case "--rollout":       config.rollout = int(number)
+			case "--max-ticks":     config.maxTicks = int(number)
+			case "--map-size":      config.mapSize = int(number)
+			case "--seed":          config.seed = number
+			case "--steps":         config.maxSteps = number
+			case "--eval-episodes": config.evalEpisodes = int(number)
 			}
 		case "--policy":
 			config.policyPath = value
@@ -144,6 +162,13 @@ TrainerParseArgs :: proc(args: []string) -> (config: TrainerConfig, run, ok: boo
 			config.checkpointPath = value
 		case "--resume":
 			config.resumePath = value
+		case "--profile":
+			profile, profileOk := TrainingProfileFind(value)
+			if !profileOk {
+				fmt.eprintf("error: unknown profile %q (choose balanced, aggressive, economic or defensive)\n", value)
+				return config, false, false
+			}
+			config.profile = profile
 		case:
 			fmt.eprintf("error: unknown option %q\n", name)
 			return config, false, false
@@ -330,6 +355,154 @@ TrainerLoadCheckpoint :: proc(agent: ^TrainerAgent, path: string) -> bool {
 	return true
 }
 
+TrainerReadFile :: proc(path: string, limit: int) -> (bytes: []u8, ok: bool) {
+	file, openError := os.open(path)
+	if openError != nil {
+		fmt.eprintf("error: cannot open %q: %v\n", path, openError)
+		return nil, false
+	}
+	defer if file != nil { _ = os.close(file) }
+	fileSize, sizeError := os.file_size(file)
+	if sizeError != nil || fileSize <= 0 || fileSize > i64(limit) {
+		fmt.eprintf("error: %q has invalid size %d (limit %d): %v\n", path, fileSize, limit, sizeError)
+		return nil, false
+	}
+	data, allocationError := make([]u8, int(fileSize))
+	if allocationError != nil {
+		fmt.eprintf("error: allocating input for %q failed: %v\n", path, allocationError)
+		return nil, false
+	}
+	count, readError := os.read_full(file, data)
+	if readError != nil || count != len(data) {
+		delete(data)
+		fmt.eprintf("error: reading %q failed (%d/%d bytes): %v\n", path, count, len(data), readError)
+		return nil, false
+	}
+	probe: [1]u8
+	extra, endError := os.read(file, probe[:])
+	if extra != 0 || endError != .EOF {
+		delete(data)
+		fmt.eprintf("error: %q changed while being read or could not be read to EOF: %v\n", path, endError)
+		return nil, false
+	}
+	closeError := os.close(file)
+	file = nil
+	if closeError != nil {
+		delete(data)
+		fmt.eprintf("error: closing %q failed: %v\n", path, closeError)
+		return nil, false
+	}
+	return data, true
+}
+
+// Loads an inference-only policy through PolicyRuntime, the same facade the game
+// controller will use. Evaluation is greedy and starts each episode on a fresh
+// world seed derived from --seed.
+TrainerEvaluate :: proc(config: TrainerConfig) -> (status: int) {
+	bytes, readOk := TrainerReadFile(config.policyPath, TRAIN_POLICY_LIMIT)
+	if !readOk do return 1
+	defer delete(bytes)
+
+	runtime: TrainerRuntime
+	options := nn.PolicyRuntimeOptionsDefault(TRAIN_OBSERVATION_WIDTH)
+	options.randomSeed = config.seed ~ u64(0x9e3779b97f4a7c15)
+	if options.randomSeed == 0 do options.randomSeed = 1
+	runtimeError := nn.PolicyRuntimeInit(&runtime, bytes, options)
+	if runtimeError != .None {
+		fmt.eprintf("error: loading policy %q failed: %v\n", config.policyPath, runtimeError)
+		return 1
+	}
+	defer {
+		if destroyError := nn.PolicyRuntimeDestroy(&runtime); destroyError != .None {
+			fmt.eprintf("error: destroying policy runtime failed: %v\n", destroyError)
+			status = 1
+		}
+	}
+	if nn.PolicyRuntimeActionCount(&runtime) != TRAIN_ACTION_COUNT {
+		fmt.eprintf("error: policy %q has %d actions, expected %d\n",
+			config.policyPath, nn.PolicyRuntimeActionCount(&runtime), TRAIN_ACTION_COUNT)
+		return 1
+	}
+
+	environment: TrainingEnvironment
+	if !TrainingEnvironmentInit(&environment, config.seed, config.mapSize, config.maxTicks, config.profile) {
+		fmt.eprintf("error: environment initialization failed (seed=%d, map-size=%d, max-ticks=%d, profile=%s)\n",
+			config.seed, config.mapSize, config.maxTicks, config.profile.name)
+		return 1
+	}
+	defer TrainingEnvironmentDeinit(&environment)
+
+	fmt.printf("Evaluation: policy=%s profile=%s episodes=%d max-ticks=%d map-size=%d seed=%d\n",
+		config.policyPath, config.profile.name, config.evalEpisodes, config.maxTicks, config.mapSize, config.seed)
+	wins, losses, truncations := 0, 0, 0
+	totalReturn: f64
+	totalSteps: int
+	actionCounts: [TRAIN_ACTION_COUNT]int
+	for episode in 0..<config.evalEpisodes {
+		if episode > 0 {
+			episodeSeed := config.seed ~ u64(episode)
+			if !TrainingEnvironmentReset(&environment, episodeSeed) {
+				fmt.eprintf("error: resetting environment for episode %d (seed=%d) failed\n", episode+1, episodeSeed)
+				return 1
+			}
+		}
+		if !nn.PolicyRuntimeResetEpisode(&runtime) {
+			fmt.eprintf("error: resetting policy runtime for episode %d failed\n", episode+1)
+			return 1
+		}
+		episodeReturn: f64
+		episodeSteps := 0
+		terminated, truncated := false, false
+		for !terminated && !truncated {
+			observation: [TRAIN_OBSERVATION_WIDTH]f32
+			legal: [TRAIN_ACTION_COUNT]bool
+			TrainingObserve(&environment, &observation)
+			TrainingLegalActions(&environment, &legal)
+			action, _, actionError := nn.PolicyRuntimeAction(&runtime, observation[:], legal[:], .Greedy)
+			if actionError != .None {
+				fmt.eprintf("error: action selection failed in episode %d at tick %d: %v\n",
+					episode+1, game.WorldCurrentTick(environment.world), actionError)
+				return 1
+			}
+			reward, stepTerminated, stepTruncated := TrainingStep(&environment, action)
+			episodeReturn += f64(reward)
+			episodeSteps += 1
+			actionCounts[action] += 1
+			terminated, truncated = stepTerminated, stepTruncated
+		}
+		outcome := "truncated"
+		if terminated {
+			if !environment.world.kingdomUsed[TRAIN_OPPONENT] {
+				outcome = "win"
+				wins += 1
+			} else {
+				outcome = "loss"
+				losses += 1
+			}
+		} else if truncated {
+			truncations += 1
+		}
+		totalReturn += episodeReturn
+		totalSteps += episodeSteps
+		fmt.printf("Episode %d/%d: outcome=%s return=%.5f steps=%d tick=%d\n",
+			episode+1, config.evalEpisodes, outcome, episodeReturn, episodeSteps,
+			game.WorldCurrentTick(environment.world))
+	}
+	if config.evalEpisodes > 0 {
+		episodes := f64(config.evalEpisodes)
+		fmt.printf("Summary: win-rate=%.2f loss-rate=%.2f truncated-rate=%.2f mean-return=%.5f mean-steps=%.1f\n",
+			f64(wins)/episodes, f64(losses)/episodes, f64(truncations)/episodes,
+			totalReturn/episodes, f64(totalSteps)/episodes)
+	}
+	fmt.printf("Actions:")
+	for count, index in actionCounts {
+		if count == 0 do continue
+		fmt.printf(" %v=%d", TrainingAction(index), count)
+	}
+	fmt.println()
+	return status
+}
+
 TrainerRun :: proc(config: TrainerConfig) -> (status: int) {
 	policySpecs := []nn.SequentialLayerSpec{
 		nn.SequentialDenseSpec{TRAIN_HIDDEN_WIDTH}, nn.SequentialActivationSpec{.Tanh},
@@ -345,6 +518,10 @@ TrainerRun :: proc(config: TrainerConfig) -> (status: int) {
 	options.trainer.policySeed = config.seed ~ u64(0x9e3779b97f4a7c15)
 	if options.trainer.policySeed == 0 do options.trainer.policySeed = 1
 	options.trainer.shuffleSeed = config.seed ~ u64(0xbf58476d1ce4e5b9)
+	options.gamma = config.profile.gamma
+	options.lambda = config.profile.lambda
+	options.trainer.learningRate = config.profile.learningRate
+	options.trainer.objective.entropyCoefficient = config.profile.entropy
 
 	agent: TrainerAgent
 	defer {
@@ -361,9 +538,9 @@ TrainerRun :: proc(config: TrainerConfig) -> (status: int) {
 	if config.resumePath != "" && !TrainerLoadCheckpoint(&agent, config.resumePath) do return 1
 
 	environment: TrainingEnvironment
-	if !TrainingEnvironmentInit(&environment, config.seed, config.mapSize, config.maxTicks) {
-		fmt.eprintf("error: environment initialization failed (seed=%d, map-size=%d, max-ticks=%d)\n",
-			config.seed, config.mapSize, config.maxTicks)
+	if !TrainingEnvironmentInit(&environment, config.seed, config.mapSize, config.maxTicks, config.profile) {
+		fmt.eprintf("error: environment initialization failed (seed=%d, map-size=%d, max-ticks=%d, profile=%s)\n",
+			config.seed, config.mapSize, config.maxTicks, config.profile.name)
 		return 1
 	}
 	defer TrainingEnvironmentDeinit(&environment)
@@ -373,8 +550,9 @@ TrainerRun :: proc(config: TrainerConfig) -> (status: int) {
 		fmt.eprintln("error: PPO rollout is unavailable")
 		return 1
 	}
-	fmt.printf("Training: updates=%d rollout=%d max-ticks=%d map-size=%d seed=%d steps-limit=%d\n",
-		config.updates, config.rollout, config.maxTicks, config.mapSize, config.seed, config.maxSteps)
+	fmt.printf("Training: updates=%d rollout=%d max-ticks=%d map-size=%d seed=%d profile=%s steps-limit=%d\n",
+		config.updates, config.rollout, config.maxTicks, config.mapSize, config.seed,
+		config.profile.name, config.maxSteps)
 
 	transitions: u64
 	episodeIndex: u64
@@ -464,6 +642,11 @@ main :: proc() {
 		os.exit(2)
 	}
 	if !run do return
-	status := TrainerRun(config)
+	status: int
+	if config.evalMode {
+		status = TrainerEvaluate(config)
+	} else {
+		status = TrainerRun(config)
+	}
 	if status != 0 do os.exit(status)
 }
