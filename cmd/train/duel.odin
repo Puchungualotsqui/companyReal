@@ -14,6 +14,10 @@ TrainingDuelStep :: proc(env: ^TrainingEnvironment, action0, action1: int) -> (
 	w := env.world
 	before0 := game.RLCollect(w, TRAIN_KINGDOM, TRAIN_OPPONENT)
 	before1 := game.RLCollect(w, TRAIN_OPPONENT, TRAIN_KINGDOM)
+	game.AITechUpdate(w, TRAIN_KINGDOM)
+	game.AITechUpdate(w, TRAIN_OPPONENT)
+	if before0.capital >= 0 do game.AITryCombatBuilding(w, TRAIN_KINGDOM, before0.capital, &before0.counts)
+	if before1.capital >= 0 do game.AITryCombatBuilding(w, TRAIN_OPPONENT, before1.capital, &before1.counts)
 	observation0, observation1: [TRAIN_OBSERVATION_WIDTH]f32
 	game.RLEncode(w, &before0, &observation0, env.maxTicks)
 	game.RLEncode(w, &before1, &observation1, env.maxTicks)
@@ -57,8 +61,10 @@ TrainingDuelStep :: proc(env: ^TrainingEnvironment, action0, action1: int) -> (
 	after1 := game.RLCollect(w, TRAIN_OPPONENT, TRAIN_KINGDOM)
 	game.RLEncode(w, &after0, &observation0, env.maxTicks)
 	game.RLEncode(w, &after1, &observation1, env.maxTicks)
-	reward0 += game.RLPotential(&observation0, env.profile)-potential0Before
-	reward1 += game.RLPotential(&observation1, env.profile)-potential1Before
+	potential0After := game.RLPotential(&observation0, env.profile)
+	potential1After := game.RLPotential(&observation1, env.profile)
+	reward0 += (potential0After-potential0Before)+env.profile.opponent*(potential1Before-potential1After)
+	reward1 += (potential1After-potential1Before)+env.profile.opponent*(potential0Before-potential0After)
 	return reward0, reward1, env.terminated, env.truncated
 }
 
@@ -103,7 +109,7 @@ TrainerDuel :: proc(config: TrainerConfig) -> (status: int) {
 	}
 
 	environment: TrainingEnvironment
-	if !TrainingEnvironmentInit(&environment, config.seed, config.mapSize, config.maxTicks, config.profile) {
+	if !TrainingEnvironmentInit(&environment, config.seed, config.mapSize, config.maxTicks, config.profile, config.developedStart) {
 		fmt.eprintf("error: environment initialization failed (seed=%d, map-size=%d, max-ticks=%d, profile=%s)\n",
 			config.seed, config.mapSize, config.maxTicks, config.profile.name)
 		return 1

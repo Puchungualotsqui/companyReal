@@ -39,6 +39,9 @@ Options accept either `--name value` or `--name=value`. Numeric values must be d
 | `--eval-episodes N` | `10` | Number of evaluation or duel episodes, 1–100000. |
 | `--duel` | off | Run a two-policy headless duel instead of training. Requires `--opponent-policy`. |
 | `--opponent-policy PATH` | none | Second policy for `--duel`. |
+| `--benchmark` | off | Evaluate every `*.policy` in `--benchmark-dir` plus a scripted-AI baseline across `--eval-episodes` seeded episodes. |
+| `--benchmark-dir PATH` | `models` | Directory scanned by `--benchmark`. |
+| `--developed-start` | off | Trainer-only curriculum: start every episode with developed towns, all buildings and units unlocked, extra resources, and a short scripted pre-roll. |
 | `-h`, `--help` | | Print usage and exit. |
 
 A one-transition rollout has zero normalized advantage, so its policy update comes only from the entropy bonus; use longer rollouts for reward-driven policy learning.
@@ -65,13 +68,26 @@ odin run cmd/train -- --updates 20000 --rollout 2048 --profile economic --policy
 odin run cmd/train -- --updates 20000 --rollout 2048 --profile defensive --policy models/defensive.policy --checkpoint models/defensive.ckpt
 ```
 
-Each profile is a different training signal, not a different architecture. Use different `--seed` values as well if you want independently initialized variants of the same profile. A model file carries no profile metadata; pass the matching `--profile` to `--eval` when you want returns computed with the same shaping.
+Each profile is a different training signal, not a different architecture. Profiles also set an `opponent` weight for denying enemy potential and a `towns` weight for expansion. Use different `--seed` values as well if you want independently initialized variants of the same profile. A model file carries no profile metadata; pass the matching `--profile` to `--eval`/`--benchmark` when you want returns computed with the same shaping.
 
 Benchmark a model headlessly with the inference path the game will use:
 
 ```sh
 odin run cmd/train -- --eval --profile aggressive --policy models/aggressive.policy --eval-episodes 20 --max-ticks 2000
 ```
+
+### Developed-start curriculum
+
+A full-size generated map at `--map-size 128` has enough islands, rivers, and lakes that an undeveloped kingdom reaches only a handful of citizens within a 4096-tick episode. Advanced actions (advanced unit conversions, milestone choices, declared wars) never become legal, so a policy trained from scratch on that start sees almost no signal for them. `--developed-start` is a trainer-only curriculum that fixes the starting point:
+
+- Every used kingdom gets max insight and 500 wood in every town.
+- All towns unlock every `BuildingKind` and `UnitKind`, and all milestone tiers are already earned.
+- The capital is seeded with builders, villagers, archers, a mage, giant, turtle, catapult, rogue, and combat builders.
+- A short pre-roll (up to 256 ticks, a quarter of `--max-ticks`) runs the scripted AI for both kingdoms, so placed buildings and combat buildings exist when the first decision is made.
+
+The pre-roll drives the RL kingdom with the scripted AI and only then hands it back, so the opponent gets no free development head start. `--developed-start` applies to training, `--eval`, `--duel`, and `--benchmark`; use it consistently when training and evaluating. It makes advanced actions reachable, but it is **not** the in-game start: models trained this way see a developed world at tick 0 and can behave poorly on a normal undeveloped start. Benchmark both with and without the flag before trusting a deployment.
+
+`TrainingScriptedStart` is the other half of the scripted baseline: `WorldInit` makes kingdom 0 the local `Human` observer, so without it a scripted baseline episode would have a passive player kingdom. `TrainingScriptedStart` swaps that controller to `game.AIBrain` and calls `game.AIStateInit`, exactly like an AI kingdom in the game. `TrainingScriptedStep` then advances the world in `RL_DECISION_TICKS` slices and computes the same shaped reward as `TrainingStep`, but issues no RL commands.
 
 ### Headless two-policy duels
 
@@ -84,6 +100,17 @@ odin run cmd/train -- --duel --policy models/aggressive.policy \
 
 Output includes the winner, both returns, and separate action histograms. The duel reuses `--eval-episodes`, `--seed`, `--max-ticks`, `--map-size`, and `--profile`.
 
+### Benchmark the model pool
+
+`--benchmark` evaluates every `.policy` file in `--benchmark-dir` (default `models`) on the same set of episode seeds. It first runs the scripted AI as a baseline on those same seeds, then prints one summary line per policy:
+
+```sh
+odin run cmd/train -- --benchmark --benchmark-dir models \
+  --eval-episodes 20 --seed 1000 --max-ticks 4096 --profile balanced
+```
+
+The first line is always `scripted: win=… loss=… trunc=… return=… steps=…`, followed by one line per policy with `win-delta` (model win rate minus scripted win rate). A positive delta means the model wins more often than the scripted AI on the same seeds; `+0.00` with mostly truncations means neither side converts. Win/loss/truncation rates and mean steps are directly comparable across policies. Mean return depends on the selected `--profile` shaping, so use one profile for the whole comparison table. A policy that fails to load is reported and skipped; the command exits nonzero if any policy failed. Keep `--benchmark-dir` clean: unrelated or outdated `.policy` files in the directory (for example `/tmp`) will fail the shape check or distort the table.
+
 `--eval` selects greedy actions every 16 simulation ticks, resets the world between episodes, and reports win/loss/truncation rates, mean return, mean length, and an action histogram. Use held-out `--seed` values and a longer `--max-ticks` than the smoke defaults; the 128-tick default mostly measures the opening build order.
 
 `--duel` uses the same cadence and resets but drives both kingdoms with `PolicyRuntime`. It reports both action histograms so you can see whether two policies actually diverge.
@@ -93,8 +120,9 @@ Output includes the winner, both returns, and separate action histograms. The du
 A successful `--eval` run is necessary but not sufficient for an in-game controller:
 
 - **Time horizon.** `Elapsed` is `WorldCurrentTick / maxTicks`. The in-game controller uses `RL_DEPLOY_MAX_TICKS` (4096), so train in-game models with `--max-ticks 4096` or retrain without this feature.
+- **Starting state.** `--developed-start` is a curriculum, not the in-game start. In-game matches begin undeveloped, so a curriculum-trained model must also be benchmarked without `--developed-start`; expect the advanced-unit and expansion behaviour to transfer poorly until it has been fine-tuned on undeveloped starts.
 - **Command path.** The trainer queues commands through `WorldQueueCommand` (local-input path, `SESSION_INPUT_DELAY_TICKS`, source `.Human`). The in-game learned controller issues commands immediately with source `.AI`. The two-tick delay remains the main timing difference.
-- **Action coverage.** The in-game controller is a hybrid: the learned policy handles capital conversions, milestones, diplomacy, and attacks; the scripted brain keeps expansion, technology, orders, and non-capital town economy. The policy does not observe non-capital towns, and advanced unit conversions are not in its action set.
+- **Action coverage.** The in-game controller is a hybrid: the learned policy handles capital conversions (including advanced units), milestones, diplomacy, attacks, and expansion; the scripted brain keeps technology, orders, and non-capital town economy. The policy does not observe non-capital towns, and general building/tech actions remain scripted.
 - **Opponent model.** The in-game controller uses `RLNearestOpponent` to pick the nearest other kingdom as the single-opponent feature source. A larger observation schema would be needed to model several opponents at once.
 - **Determinism.** Greedy inference is deterministic for identical policy bytes and platform. The in-game assignment is derived from the match seed and sorted model paths. Keep one runtime per controller; never share one across kingdoms or threads.
 
@@ -104,7 +132,7 @@ Output files may replace existing files. The trainer writes each artifact to a t
 
 `rl_contract.odin` defines the shared observation/action contract used by both training and the in-game controller. `environment.odin` owns the headless world and stepping. It exposes fixed-width `RL_OBSERVATION_WIDTH` features, including the controlled capital's economy, population, military, contact and currently visible targets, and an `RL_ACTION_COUNT` legal-action mask. Actions include waiting, selected unit conversions, milestone choices, diplomacy and limited attack/cancel commands. `Wait` remains legal. The selected action is mapped to a game command where applicable; a queued command may later be rejected or remain unapplied at a boundary.
 
-`TrainingStep` returns a reward and separate `terminated` and `truncated` flags. In the current environment, victory/defeat contributes +1/-1, and changes in a bounded economy/military/health potential shape the reward; an illegal action receives a small penalty. Command acceptance is not itself rewarded. The trainer records the **final observation before reset** for a time-limit truncation so the critic can bootstrap; true termination does not bootstrap. Episodes can end inside a rollout, and an unfinished episode can continue across fits. The `episodes`, `terminated`, `truncated`, and mean completed-episode return in progress output are training-collection statistics for that fit, not evaluation results. `minibatches` counts optimizer updates inside the fit.
+`TrainingStep` returns a reward and separate `terminated` and `truncated` flags. In the current environment, victory/defeat contributes +1/-1. Changes in a bounded economy/military/health potential shape the reward, including a symmetric opponent term: `profile.opponent * (enemy potential before - after)`. That rewards denying enemy economy, military, and hall health instead of only holding an attack order. An illegal action receives a small penalty. Command acceptance is not itself rewarded. The trainer records the **final observation before reset** for a time-limit truncation so the critic can bootstrap; true termination does not bootstrap. Episodes can end inside a rollout, and an unfinished episode can continue across fits. The `episodes`, `terminated`, `truncated`, and mean completed-episode return in progress output are training-collection statistics for that fit, not evaluation results. `minibatches` counts optimizer updates inside the fit.
 
 The first world uses `--seed`; subsequent episode seeds are the base seed XOR the zero-based episode index. Policy-sampling and minibatch-shuffle seeds are deterministically derived from the base seed. A checkpoint restores the policy, critic, Adam state, PPO fit configuration, counters, and learner RNG streams. It does **not** save the world, pending rollout, episode index, or game RNG/state: resume starts a fresh world from `--seed`, so it is not an exact continuation of an interrupted episode or of the original environment-seed sequence. Checkpoints must have compatible model capacities and observation/action widths; the format cannot verify that feature or action meanings are unchanged. Resume input is limited to 16 MiB.
 
@@ -112,6 +140,6 @@ The first world uses `--seed`; subsequent episode seeds are the base seed XOR th
 
 The `--eval` mode is a headless benchmark, not a strength guarantee. It uses `nn.PolicyRuntime`, the same inference facade as the in-game `LearnedBrain`, and reports aggregate outcomes plus an action histogram. A policy can still fail in-game if its decision cadence, observation ordering, legal-action mapping, or block/truncation semantics differ from `rl_contract.odin`.
 
-At match start the game scans `models/` for `*.policy` files, sorts them, and deterministically assigns a model to each AI kingdom from the match seed. Incompatible models are skipped and the kingdom keeps its scripted `AIBrain` if none load. The learned controller is a hybrid: it covers the capital's conversions, milestones, diplomacy, and attacks, while the scripted brain keeps expansion, technology, orders, and combat-building placement. Train in-game models with `--max-ticks 4096` so `Elapsed` matches `RL_DEPLOY_MAX_TICKS`.
+At match start the game scans `models/` for `*.policy` files, sorts them, and deterministically assigns a model to each AI kingdom from the match seed. The pool is the scripted AI at index 0 followed by the sorted models, so a kingdom assigned index 0 plays the scripted AI even when models exist; incompatible models are skipped and the kingdom falls back to its scripted `AIBrain`. The learned controller is a hybrid: it covers the capital's conversions (including advanced units), milestones, diplomacy, attacks, and expansion, while the scripted brain keeps technology, orders, and non-capital town economy. Train in-game models with `--max-ticks 4096` so `Elapsed` matches `RL_DEPLOY_MAX_TICKS`.
 
 The policy file is Poseidon's inference-only export, not a resumable checkpoint. The actor and critic each have a 32-unit tanh hidden layer; the actor ends in raw action logits and the critic in one value. The policy's compiled capacities are `3` layers, `RL_MODEL_WIDTH` maximum width, and batch capacity `16`. The in-game controller loads it with a matching `nn.PolicyRuntime` and `nn.PolicyRuntimeInit`, then chooses greedy actions with `nn.PolicyRuntimeAction`. Use a separate runtime per controller because inference mutates runtime scratch. See `poseidon/README.md` and `poseidon/example/ppo_agent/ppo_agent_navigation.odin` for the Poseidon APIs.

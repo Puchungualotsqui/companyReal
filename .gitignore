@@ -19,3 +19,6 @@ companyReal.o
 profiler.log
 *.obj
 training.policy
+
+# Resumable training checkpoints; deployable models are models/*.policy
+models/*.ckpt

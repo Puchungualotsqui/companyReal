@@ -86,22 +86,27 @@ LearnedModelPathsDestroy :: proc(paths: ^[dynamic]string) {
 	paths^ = nil
 }
 
-// Installs a learned brain on every AI kingdom. Selection is deterministic from
-// the match seed so all peers choose the same model; incompatible files are
-// skipped and the kingdom keeps its scripted brain.
+// Installs a learned brain or keeps the scripted AI. The pool contains the
+// scripted AI plus every valid model; selection is deterministic from the match
+// seed so all peers choose the same controller. Incompatible files are skipped.
 WorldInstallLearnedBrains :: proc(w: ^World) {
 	if w == nil do return
-	paths, ok := LearnedModelPaths(RL_POLICY_DIR)
+	paths, _ := LearnedModelPaths(RL_POLICY_DIR)
 	defer LearnedModelPathsDestroy(&paths)
-	if !ok do return
+	poolCount := len(paths)+1
 	for kingdom in 0..<KINGDOMS_CAPACITY {
 		if !w.kingdomUsed[kingdom] do continue
 		switch &controller in w.controllers[kingdom] {
 		case AIBrain:
 			brain := controller
-			start := int(WorldNoiseHashInt(kingdom, 73, w.seed) % u32(len(paths)))
-			for attempt in 0..<len(paths) {
-				path := paths[(start+attempt)%len(paths)]
+			start := int(WorldNoiseHashInt(kingdom, 73, w.seed) % u32(poolCount))
+			for attempt in 0..<poolCount {
+				index := (start+attempt)%poolCount
+				if index == 0 {
+					fmt.printf("AI kingdom %d uses scripted AI\n", kingdom)
+					break
+				}
+				path := paths[index-1]
 				w.controllers[kingdom] = LearnedBrain{brain = brain}
 				installed := false
 				switch &learned in w.controllers[kingdom] {
@@ -152,9 +157,8 @@ LearnedControllerUpdate :: proc(w: ^World, kingdom: int, deltaTime: f32, learned
 		AIControllerUpdate(w, kingdom, deltaTime, &learned.brain)
 		return
 	}
-	_, orders, _, expand := AIBrainTimersUpdate(w, kingdom, deltaTime, &learned.brain)
+	_, orders, _, _ := AIBrainTimersUpdate(w, kingdom, deltaTime, &learned.brain)
 	if orders do AIUseOrders(w, kingdom)
-	if expand do AIExpand(w, kingdom, &learned.brain)
 	if WorldCurrentTick(w)%u64(RL_DECISION_TICKS) != 0 do return
 	AITechUpdate(w, kingdom)
 	capital := w.kingdoms[kingdom].capitalSlot

@@ -1,5 +1,7 @@
 package main
 
+import "d32"
+
 // Shared observation/action contract for PPO training and in-game inference.
 // Action indices are stable. Attack actions select the nearest currently visible,
 // unordered town of the indicated faction; cancellation uses an existing order.
@@ -10,11 +12,19 @@ RLAction :: enum {
 	TrainWaterCollector,
 	TrainKnight,
 	TrainExplorer,
+	TrainCombatBuilder,
+	TrainArcher,
+	TrainMage,
+	TrainGiant,
+	TrainTurtle,
+	TrainCatapult,
+	TrainRogue,
 	RecallBuilder,
 	RecallFarmer,
 	RecallWaterCollector,
 	RecallKnight,
 	RecallExplorer,
+	FoundTown,
 	MilestoneFirst,
 	MilestoneSecond,
 	DeclareWar,
@@ -42,6 +52,13 @@ RLFeature :: enum {
 	Knights,
 	Explorers,
 	OtherWarriors,
+	CombatBuilders,
+	Archers,
+	Mages,
+	Giants,
+	Turtles,
+	Catapults,
+	Rogues,
 	Wood,
 	Homes,
 	Farmlands,
@@ -84,6 +101,8 @@ RL_MODEL_WIDTH :: max(RL_HIDDEN_WIDTH, max(RL_OBSERVATION_WIDTH, RL_ACTION_COUNT
 RLProfile :: struct {
 	name: string,
 	population, military, food, water, hall, milestones: f32,
+	opponent: f32, // Weight for denying enemy potential.
+	towns: f32, // Weight for controlled town count.
 	war, attack: f32, // Signed shaping for AtWar and active attacks.
 	gamma, lambda, learningRate, entropy: f32,
 }
@@ -92,25 +111,25 @@ RL_PROFILES :: [?]RLProfile{
 	{
 		name = "balanced",
 		population = 0.25, military = 0.10, food = 0.05, water = 0.05,
-		hall = 0.05, milestones = 0.05, war = 0, attack = 0,
+		hall = 0.05, milestones = 0.05, opponent = 0.5, towns = 0.05, war = 0, attack = 0,
 		gamma = 0.99, lambda = 0.95, learningRate = 0.001, entropy = 0.01,
 	},
 	{
 		name = "aggressive",
 		population = 0.15, military = 0.25, food = 0.02, water = 0.02,
-		hall = 0.03, milestones = 0.03, war = 0.05, attack = 0.08,
+		hall = 0.03, milestones = 0.03, opponent = 1.5, towns = 0.05, war = 0.05, attack = 0.08,
 		gamma = 0.95, lambda = 0.90, learningRate = 0.001, entropy = 0.02,
 	},
 	{
 		name = "economic",
 		population = 0.35, military = 0.05, food = 0.12, water = 0.12,
-		hall = 0.03, milestones = 0.10, war = -0.03, attack = -0.03,
+		hall = 0.03, milestones = 0.10, opponent = 0.25, towns = 0.20, war = -0.03, attack = -0.03,
 		gamma = 0.995, lambda = 0.97, learningRate = 0.001, entropy = 0.01,
 	},
 	{
 		name = "defensive",
 		population = 0.20, military = 0.15, food = 0.10, water = 0.10,
-		hall = 0.15, milestones = 0.05, war = -0.05, attack = -0.02,
+		hall = 0.15, milestones = 0.05, opponent = 1.0, towns = 0.05, war = -0.05, attack = -0.02,
 		gamma = 0.99, lambda = 0.95, learningRate = 0.001, entropy = 0.01,
 	},
 }
@@ -219,12 +238,19 @@ RLConversion :: struct {
 	from, to: UnitKind,
 }
 
-RL_CONVERSIONS := [10]RLConversion{
+RL_CONVERSIONS := [17]RLConversion{
 	{.TrainBuilder, .Villager, .Builder},
 	{.TrainFarmer, .Villager, .Farmer},
 	{.TrainWaterCollector, .Villager, .WaterCollector},
 	{.TrainKnight, .Villager, .Knight},
 	{.TrainExplorer, .Villager, .Explorer},
+	{.TrainCombatBuilder, .Villager, .CombatBuilder},
+	{.TrainArcher, .Villager, .Archer},
+	{.TrainMage, .Villager, .Mage},
+	{.TrainGiant, .Villager, .Giant},
+	{.TrainTurtle, .Villager, .Turtle},
+	{.TrainCatapult, .Villager, .Catapult},
+	{.TrainRogue, .Villager, .Rogue},
 	{.RecallBuilder, .Builder, .Villager},
 	{.RecallFarmer, .Farmer, .Villager},
 	{.RecallWaterCollector, .WaterCollector, .Villager},
@@ -244,6 +270,44 @@ RLCanConvert :: proc(w: ^World, kingdom: int, snapshot: ^RLSnapshot, from, to: U
 	return false
 }
 
+// Deterministic target search for the single FoundTown action. It mirrors the
+// scripted founding checks and returns the first reachable site.
+RLFoundTownAt :: proc(w: ^World, kingdom, townSlot: int) -> (x, y: int, ok: bool) {
+	if w == nil || !WorldTownExists(w, kingdom, townSlot) do return 0, 0, false
+	town := &w.kingdoms[kingdom].towns[townSlot]
+	if town.citizens < TOWN_FOUNDING_MIN_CITIZENS do return 0, 0, false
+	if town.wood < TownFoundingWoodCost(w, kingdom) do return 0, 0, false
+	if TownUnitCount(w, kingdom, townSlot, .Villager) < TownFoundingSettlers(w, kingdom) {
+		return 0, 0, false
+	}
+	if TownUnitCount(w, kingdom, townSlot, .Builder) <= 0 do return 0, 0, false
+	if TownConstructionKindCount(w, kingdom, townSlot, .TownHall) > 0 do return 0, 0, false
+	if KingdomFreeTownSlot(w, kingdom) < 0 do return 0, 0, false
+	if TownConstructionFreeSlot(w, kingdom, townSlot) < 0 do return 0, 0, false
+	for attempt in 0..<32 {
+		angle := d32.FromRatio(i32(WorldNoiseHashInt(kingdom*31+townSlot, attempt, w.seed+0xF0D)), AI_RANDOM_Q)
+		distance := d32.Add(d32.FromInt(TOWN_FOUNDING_MIN_DISTANCE+2), d32.FromRatio(i32(WorldNoiseHashInt(attempt, kingdom, w.seed+0xF0E))*28, AI_RANDOM_Q))
+		sine, cosine := d32.SinCos(angle)
+		candidateX := WorldWrapCoordinate(int((i64(town.x+2)*d32.SCALE+i64(d32.Raw(d32.Mul(cosine, distance))))/d32.SCALE)-2, int(w.maxX))
+		candidateY := WorldWrapCoordinate(int((i64(town.y+2)*d32.SCALE+i64(d32.Raw(d32.Mul(sine, distance))))/d32.SCALE)-2, int(w.maxY))
+		if TownFoundingFailure(w, kingdom, townSlot, candidateX, candidateY) != .None do continue
+		width, height := BuildingTileSize(TownHall{})
+		if WorldScarInRect(w, candidateX, candidateY, width, height, {.Scorched, .Volcanic, .Cleft}) do continue
+		if !TownFoundingReachable(w, kingdom, townSlot, candidateX, candidateY) do continue
+		return candidateX, candidateY, true
+	}
+	return 0, 0, false
+}
+
+RLFoundTownTarget :: proc(w: ^World, kingdom: int) -> (townSlot, x, y: int, ok: bool) {
+	for slot in 0..<TOWN_CAPACITY {
+		if !w.kingdoms[kingdom].townUsed[slot] do continue
+		foundX, foundY, foundOk := RLFoundTownAt(w, kingdom, slot)
+		if foundOk do return slot, foundX, foundY, true
+	}
+	return -1, 0, 0, false
+}
+
 // The same candidate construction is used for the mask and for dispatch, so a
 // policy index never becomes an unchecked target or enum value.
 RLCandidates :: proc(w: ^World, kingdom, opponentKingdom: int, snapshot: ^RLSnapshot) -> (
@@ -259,6 +323,11 @@ RLCandidates :: proc(w: ^World, kingdom, opponentKingdom: int, snapshot: ^RLSnap
 		commands[index] = CommandQueueConversion{
 			town = capital, from = conversion.from, to = conversion.to, count = 1,
 		}
+	}
+	foundTown, foundX, foundY, foundOk := RLFoundTownTarget(w, kingdom)
+	if foundOk {
+		legal[int(RLAction.FoundTown)] = true
+		commands[int(RLAction.FoundTown)] = CommandFoundTown{town = foundTown, x = foundX, y = foundY}
 	}
 	town := &w.kingdoms[kingdom].towns[capital]
 	if town.milestonesChosen < TOWN_MILESTONE_TIER_COUNT && town.milestonesChosen < town.milestonesEarned {
@@ -331,6 +400,13 @@ RLEncode :: proc(w: ^World, snapshot: ^RLSnapshot, observation: ^[RL_OBSERVATION
 		if kind != .Knight && AIKindIsWarrior(kind) do otherWarriors += snapshot.counts[kind]
 	}
 	observation[int(RLFeature.OtherWarriors)] = RLScale(f32(otherWarriors), 20)
+	observation[int(RLFeature.CombatBuilders)] = RLScale(f32(snapshot.counts[.CombatBuilder]), 10)
+	observation[int(RLFeature.Archers)] = RLScale(f32(snapshot.counts[.Archer]), 20)
+	observation[int(RLFeature.Mages)] = RLScale(f32(snapshot.counts[.Mage]), 20)
+	observation[int(RLFeature.Giants)] = RLScale(f32(snapshot.counts[.Giant]), 20)
+	observation[int(RLFeature.Turtles)] = RLScale(f32(snapshot.counts[.Turtle]), 20)
+	observation[int(RLFeature.Catapults)] = RLScale(f32(snapshot.counts[.Catapult]), 20)
+	observation[int(RLFeature.Rogues)] = RLScale(f32(snapshot.counts[.Rogue]), 20)
 	observation[int(RLFeature.Wood)] = RLScale(PositionToF32(town.wood), 250)
 	observation[int(RLFeature.Homes)] = RLScale(f32(town.homes), 30)
 	observation[int(RLFeature.Farmlands)] = RLScale(f32(town.farmlands), 30)
@@ -398,6 +474,7 @@ RLPotential :: proc(observation: ^[RL_OBSERVATION_WIDTH]f32, profile: RLProfile)
 		profile.water*(1-observation[int(RLFeature.WaterShortage)])+
 		profile.hall*observation[int(RLFeature.HallHealth)]+
 		profile.milestones*observation[int(RLFeature.MilestonesChosen)]+
+		profile.towns*observation[int(RLFeature.TownCount)]+
 		profile.war*war+profile.attack*attack
 }
 

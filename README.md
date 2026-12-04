@@ -1,9 +1,5 @@
-# Training the AI
-
-A headless Poseidon PPO training command is available in `cmd/train`. See [the trainer documentation](cmd/train/README.md) for setup, options, checkpoints, and current limitations. Training profiles produce distinct policy variants, `--eval` benchmarks an exported policy through the same inference runtime the game uses, and `--duel` pits two policies against each other headlessly. At match start the game scans `models/*.policy`, deterministically assigns a model to each AI kingdom, and falls back to the scripted AI when none load. The in-game learned controller currently overrides the capital's conversions, milestones, diplomacy, and attacks while the scripted AI keeps handling expansion, technology, orders, and non-capital town economy. See [the model directory](models/README.md).
-
 # Things to do
-- RL AI: shared contract, in-game `LearnedBrain`, deterministic model-pool assignment, and hybrid scripted fallback are implemented; expand action coverage (expansion, buildings, technology, orders) next
+- RL AI: shared contract, in-game `LearnedBrain`, deterministic model-pool assignment, advanced units, expansion, and hybrid scripted fallback are implemented; expand action coverage (buildings, technology, orders) next
 - Menu: Civilization-style player slots with add/remove and AI/Remote toggles are implemented; network transport for Remote slots is still TODO
 - save and load
 - Multiplayer, ENet could be used

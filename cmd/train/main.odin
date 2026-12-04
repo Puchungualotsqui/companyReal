@@ -36,6 +36,9 @@ TrainerConfig :: struct {
 	evalEpisodes: int,
 	duelMode: bool,
 	opponentPolicyPath: string,
+	benchmarkMode: bool,
+	benchmarkDir: string,
+	developedStart: bool,
 }
 
 TrainerUsage :: proc() {
@@ -56,6 +59,9 @@ TrainerUsage :: proc() {
   --eval-episodes N Episodes per evaluation run (1..100000; default 10)
   --duel            Run a two-policy headless duel instead of training
   --opponent-policy PATH Second policy for --duel
+  --benchmark       Evaluate every .policy in --benchmark-dir plus a scripted baseline
+  --benchmark-dir PATH Directory scanned by --benchmark (default models)
+  --developed-start Start episodes with developed towns and all units unlocked
   -h, --help        Show this help
 
 Options also accept --name=value. Paths are relative to the current directory.`)
@@ -107,7 +113,7 @@ TrainerParseArgs :: proc(args: []string) -> (config: TrainerConfig, run, ok: boo
 	config = {
 		updates = 1, rollout = 8, maxTicks = 128, mapSize = 128,
 		seed = 1, policyPath = "training.policy", profile = TRAINING_PROFILES[0],
-		evalEpisodes = 10,
+		evalEpisodes = 10, benchmarkDir = "models",
 	}
 	index := 0
 	for index < len(args) {
@@ -123,6 +129,16 @@ TrainerParseArgs :: proc(args: []string) -> (config: TrainerConfig, run, ok: boo
 		}
 		if argument == "--duel" {
 			config.duelMode = true
+			index += 1
+			continue
+		}
+		if argument == "--benchmark" {
+			config.benchmarkMode = true
+			index += 1
+			continue
+		}
+		if argument == "--developed-start" {
+			config.developedStart = true
 			index += 1
 			continue
 		}
@@ -178,6 +194,8 @@ TrainerParseArgs :: proc(args: []string) -> (config: TrainerConfig, run, ok: boo
 			config.resumePath = value
 		case "--opponent-policy":
 			config.opponentPolicyPath = value
+		case "--benchmark-dir":
+			config.benchmarkDir = value
 		case "--profile":
 			profile, profileOk := game.RLProfileFind(value)
 			if !profileOk {
@@ -196,6 +214,10 @@ TrainerParseArgs :: proc(args: []string) -> (config: TrainerConfig, run, ok: boo
 	defer delete(policyAbsolute)
 	if config.duelMode && config.evalMode {
 		fmt.eprintln("error: --duel and --eval are mutually exclusive")
+		return config, false, false
+	}
+	if config.benchmarkMode && (config.duelMode || config.evalMode) {
+		fmt.eprintln("error: --benchmark is mutually exclusive with --duel and --eval")
 		return config, false, false
 	}
 	if config.duelMode && config.opponentPolicyPath == "" {
@@ -419,12 +441,105 @@ TrainerReadFile :: proc(path: string, limit: int) -> (bytes: []u8, ok: bool) {
 	return data, true
 }
 
+TrainerEvalStats :: struct {
+	episodes, wins, losses, truncations: int,
+	totalReturn: f64,
+	totalSteps: int,
+	actionCounts: [TRAIN_ACTION_COUNT]int,
+}
+
+TrainerPrintEvalSummary :: proc(stats: ^TrainerEvalStats) {
+	if stats.episodes > 0 {
+		episodes := f64(stats.episodes)
+		fmt.printf("Summary: win-rate=%.2f loss-rate=%.2f truncated-rate=%.2f mean-return=%.5f mean-steps=%.1f\n",
+			f64(stats.wins)/episodes, f64(stats.losses)/episodes, f64(stats.truncations)/episodes,
+			stats.totalReturn/episodes, f64(stats.totalSteps)/episodes)
+	}
+	fmt.printf("Actions:")
+	for count, index in stats.actionCounts {
+		if count == 0 do continue
+		fmt.printf(" %v=%d", TrainingAction(index), count)
+	}
+	fmt.println()
+}
+
+// Runs seeded episodes against the scripted opponent. With a runtime, kingdom 0
+// is policy-driven; without one both kingdoms are scripted, which is the
+// benchmark baseline. Evaluation is greedy and uses fresh worlds per episode.
+TrainerEvaluateEpisodes :: proc(config: TrainerConfig, environment: ^TrainingEnvironment, runtime: ^TrainerRuntime, stats: ^TrainerEvalStats, verbose: bool) -> (ok: bool) {
+	ok = true
+	stats^ = {}
+	for episode in 0..<config.evalEpisodes {
+		if episode > 0 {
+			episodeSeed := config.seed ~ u64(episode)
+			if !TrainingEnvironmentReset(environment, episodeSeed) {
+				fmt.eprintf("error: resetting environment for episode %d (seed=%d) failed\n", episode+1, episodeSeed)
+				return false
+			}
+		}
+		if runtime == nil {
+			TrainingScriptedStart(environment)
+		} else if !nn.PolicyRuntimeResetEpisode(runtime) {
+			fmt.eprintf("error: resetting policy runtime for episode %d failed\n", episode+1)
+			return false
+		}
+		episodeReturn: f64
+		episodeSteps := 0
+		terminated, truncated := false, false
+		for !terminated && !truncated {
+			if runtime == nil {
+				reward, stepTerminated, stepTruncated := TrainingScriptedStep(environment)
+				episodeReturn += f64(reward)
+				episodeSteps += 1
+				terminated, truncated = stepTerminated, stepTruncated
+				continue
+			}
+			observation: [TRAIN_OBSERVATION_WIDTH]f32
+			legal: [TRAIN_ACTION_COUNT]bool
+			game.RLObserve(environment.world, TRAIN_KINGDOM, TRAIN_OPPONENT, &observation, environment.maxTicks)
+			game.RLLegalActions(environment.world, TRAIN_KINGDOM, TRAIN_OPPONENT, &legal)
+			action, _, actionError := nn.PolicyRuntimeAction(runtime, observation[:], legal[:], .Greedy)
+			if actionError != .None {
+				fmt.eprintf("error: action selection failed in episode %d at tick %d: %v\n",
+					episode+1, game.WorldCurrentTick(environment.world), actionError)
+				return false
+			}
+			reward, stepTerminated, stepTruncated := TrainingStep(environment, action, TRAIN_KINGDOM, TRAIN_OPPONENT)
+			episodeReturn += f64(reward)
+			episodeSteps += 1
+			stats.actionCounts[action] += 1
+			terminated, truncated = stepTerminated, stepTruncated
+		}
+		stats.episodes += 1
+		outcome := "truncated"
+		if terminated {
+			if !environment.world.kingdomUsed[TRAIN_OPPONENT] {
+				outcome = "win"
+				stats.wins += 1
+			} else {
+				outcome = "loss"
+				stats.losses += 1
+			}
+		} else if truncated {
+			stats.truncations += 1
+		}
+		stats.totalReturn += episodeReturn
+		stats.totalSteps += episodeSteps
+		if verbose {
+			fmt.printf("Episode %d/%d: outcome=%s return=%.5f steps=%d tick=%d\n",
+				episode+1, config.evalEpisodes, outcome, episodeReturn, episodeSteps,
+				game.WorldCurrentTick(environment.world))
+		}
+	}
+	return
+}
+
 // Loads an inference-only policy through PolicyRuntime, the same facade the game
-// controller will use. Evaluation is greedy and starts each episode on a fresh
-// world seed derived from --seed.
-TrainerEvaluate :: proc(config: TrainerConfig) -> (status: int) {
-	bytes, readOk := TrainerReadFile(config.policyPath, TRAIN_POLICY_LIMIT)
-	if !readOk do return 1
+// controller uses.
+TrainerEvaluatePolicy :: proc(config: TrainerConfig, policyPath: string, stats: ^TrainerEvalStats, verbose: bool) -> (ok: bool) {
+	ok = true
+	bytes, readOk := TrainerReadFile(policyPath, TRAIN_POLICY_LIMIT)
+	if !readOk do return false
 	defer delete(bytes)
 
 	runtime: TrainerRuntime
@@ -433,98 +548,92 @@ TrainerEvaluate :: proc(config: TrainerConfig) -> (status: int) {
 	if options.randomSeed == 0 do options.randomSeed = 1
 	runtimeError := nn.PolicyRuntimeInit(&runtime, bytes, options)
 	if runtimeError != .None {
-		fmt.eprintf("error: loading policy %q failed: %v\n", config.policyPath, runtimeError)
-		return 1
+		fmt.eprintf("error: loading policy %q failed: %v\n", policyPath, runtimeError)
+		return false
 	}
 	defer {
 		if destroyError := nn.PolicyRuntimeDestroy(&runtime); destroyError != .None {
-			fmt.eprintf("error: destroying policy runtime failed: %v\n", destroyError)
-			status = 1
+			fmt.eprintf("error: destroying policy runtime %q failed: %v\n", policyPath, destroyError)
+			ok = false
 		}
 	}
 	if nn.PolicyRuntimeActionCount(&runtime) != TRAIN_ACTION_COUNT {
 		fmt.eprintf("error: policy %q has %d actions, expected %d\n",
-			config.policyPath, nn.PolicyRuntimeActionCount(&runtime), TRAIN_ACTION_COUNT)
-		return 1
+			policyPath, nn.PolicyRuntimeActionCount(&runtime), TRAIN_ACTION_COUNT)
+		return false
 	}
 
 	environment: TrainingEnvironment
-	if !TrainingEnvironmentInit(&environment, config.seed, config.mapSize, config.maxTicks, config.profile) {
+	if !TrainingEnvironmentInit(&environment, config.seed, config.mapSize, config.maxTicks, config.profile, config.developedStart) {
 		fmt.eprintf("error: environment initialization failed (seed=%d, map-size=%d, max-ticks=%d, profile=%s)\n",
 			config.seed, config.mapSize, config.maxTicks, config.profile.name)
-		return 1
+		return false
 	}
 	defer TrainingEnvironmentDeinit(&environment)
+	return TrainerEvaluateEpisodes(config, &environment, &runtime, stats, verbose)
+}
 
+TrainerEvaluateScripted :: proc(config: TrainerConfig, stats: ^TrainerEvalStats, verbose: bool) -> (ok: bool) {
+	environment: TrainingEnvironment
+	if !TrainingEnvironmentInit(&environment, config.seed, config.mapSize, config.maxTicks, config.profile, config.developedStart) {
+		fmt.eprintf("error: environment initialization failed (seed=%d, map-size=%d, max-ticks=%d, profile=%s)\n",
+			config.seed, config.mapSize, config.maxTicks, config.profile.name)
+		return false
+	}
+	defer TrainingEnvironmentDeinit(&environment)
+	return TrainerEvaluateEpisodes(config, &environment, nil, stats, verbose)
+}
+
+TrainerEvaluate :: proc(config: TrainerConfig) -> (status: int) {
 	fmt.printf("Evaluation: policy=%s profile=%s episodes=%d max-ticks=%d map-size=%d seed=%d\n",
 		config.policyPath, config.profile.name, config.evalEpisodes, config.maxTicks, config.mapSize, config.seed)
-	wins, losses, truncations := 0, 0, 0
-	totalReturn: f64
-	totalSteps: int
-	actionCounts: [TRAIN_ACTION_COUNT]int
-	for episode in 0..<config.evalEpisodes {
-		if episode > 0 {
-			episodeSeed := config.seed ~ u64(episode)
-			if !TrainingEnvironmentReset(&environment, episodeSeed) {
-				fmt.eprintf("error: resetting environment for episode %d (seed=%d) failed\n", episode+1, episodeSeed)
-				return 1
-			}
-		}
-		if !nn.PolicyRuntimeResetEpisode(&runtime) {
-			fmt.eprintf("error: resetting policy runtime for episode %d failed\n", episode+1)
-			return 1
-		}
-		episodeReturn: f64
-		episodeSteps := 0
-		terminated, truncated := false, false
-		for !terminated && !truncated {
-			observation: [TRAIN_OBSERVATION_WIDTH]f32
-			legal: [TRAIN_ACTION_COUNT]bool
-			game.RLObserve(environment.world, TRAIN_KINGDOM, TRAIN_OPPONENT, &observation, environment.maxTicks)
-			game.RLLegalActions(environment.world, TRAIN_KINGDOM, TRAIN_OPPONENT, &legal)
-			action, _, actionError := nn.PolicyRuntimeAction(&runtime, observation[:], legal[:], .Greedy)
-			if actionError != .None {
-				fmt.eprintf("error: action selection failed in episode %d at tick %d: %v\n",
-					episode+1, game.WorldCurrentTick(environment.world), actionError)
-				return 1
-			}
-			reward, stepTerminated, stepTruncated := TrainingStep(&environment, action, TRAIN_KINGDOM, TRAIN_OPPONENT)
-			episodeReturn += f64(reward)
-			episodeSteps += 1
-			actionCounts[action] += 1
-			terminated, truncated = stepTerminated, stepTruncated
-		}
-		outcome := "truncated"
-		if terminated {
-			if !environment.world.kingdomUsed[TRAIN_OPPONENT] {
-				outcome = "win"
-				wins += 1
-			} else {
-				outcome = "loss"
-				losses += 1
-			}
-		} else if truncated {
-			truncations += 1
-		}
-		totalReturn += episodeReturn
-		totalSteps += episodeSteps
-		fmt.printf("Episode %d/%d: outcome=%s return=%.5f steps=%d tick=%d\n",
-			episode+1, config.evalEpisodes, outcome, episodeReturn, episodeSteps,
-			game.WorldCurrentTick(environment.world))
+	stats: TrainerEvalStats
+	if !TrainerEvaluatePolicy(config, config.policyPath, &stats, true) do return 1
+	TrainerPrintEvalSummary(&stats)
+	return 0
+}
+
+TrainerBenchmark :: proc(config: TrainerConfig) -> (status: int) {
+	paths, ok := game.LearnedModelPaths(config.benchmarkDir)
+	defer game.LearnedModelPathsDestroy(&paths)
+	if !ok {
+		fmt.eprintf("error: no .policy files found in %q\n", config.benchmarkDir)
+		return 1
 	}
-	if config.evalEpisodes > 0 {
-		episodes := f64(config.evalEpisodes)
-		fmt.printf("Summary: win-rate=%.2f loss-rate=%.2f truncated-rate=%.2f mean-return=%.5f mean-steps=%.1f\n",
-			f64(wins)/episodes, f64(losses)/episodes, f64(truncations)/episodes,
-			totalReturn/episodes, f64(totalSteps)/episodes)
+	fmt.printf("Benchmark: dir=%s policies=%d episodes=%d max-ticks=%d map-size=%d seed=%d profile=%s developed-start=%v\n",
+		config.benchmarkDir, len(paths), config.evalEpisodes, config.maxTicks, config.mapSize,
+		config.seed, config.profile.name, config.developedStart)
+	baseline: TrainerEvalStats
+	if !TrainerEvaluateScripted(config, &baseline, false) {
+		fmt.eprintln("error: scripted baseline evaluation failed")
+		return 1
 	}
-	fmt.printf("Actions:")
-	for count, index in actionCounts {
-		if count == 0 do continue
-		fmt.printf(" %v=%d", TrainingAction(index), count)
+	if baseline.episodes <= 0 do return 1
+	baselineEpisodes := f64(baseline.episodes)
+	baselineWinRate := f64(baseline.wins)/baselineEpisodes
+	fmt.printf("scripted: win=%.2f loss=%.2f trunc=%.2f return=%.5f steps=%.1f\n",
+		baselineWinRate, f64(baseline.losses)/baselineEpisodes, f64(baseline.truncations)/baselineEpisodes,
+		baseline.totalReturn/baselineEpisodes, f64(baseline.totalSteps)/baselineEpisodes)
+	failures := 0
+	for path in paths {
+		stats: TrainerEvalStats
+		if !TrainerEvaluatePolicy(config, path, &stats, false) {
+			failures += 1
+			continue
+		}
+		if stats.episodes <= 0 do continue
+		episodes := f64(stats.episodes)
+		_, name := os.split_path(path)
+		fmt.printf("%s: win=%.2f loss=%.2f trunc=%.2f return=%.5f steps=%.1f win-delta=%+.2f\n",
+			name, f64(stats.wins)/episodes, f64(stats.losses)/episodes, f64(stats.truncations)/episodes,
+			stats.totalReturn/episodes, f64(stats.totalSteps)/episodes,
+			f64(stats.wins)/episodes-baselineWinRate)
 	}
-	fmt.println()
-	return status
+	if failures > 0 {
+		fmt.eprintf("error: %d policy file(s) failed to load or evaluate\n", failures)
+		return 1
+	}
+	return 0
 }
 
 TrainerRun :: proc(config: TrainerConfig) -> (status: int) {
@@ -562,7 +671,7 @@ TrainerRun :: proc(config: TrainerConfig) -> (status: int) {
 	if config.resumePath != "" && !TrainerLoadCheckpoint(&agent, config.resumePath) do return 1
 
 	environment: TrainingEnvironment
-	if !TrainingEnvironmentInit(&environment, config.seed, config.mapSize, config.maxTicks, config.profile) {
+	if !TrainingEnvironmentInit(&environment, config.seed, config.mapSize, config.maxTicks, config.profile, config.developedStart) {
 		fmt.eprintf("error: environment initialization failed (seed=%d, map-size=%d, max-ticks=%d, profile=%s)\n",
 			config.seed, config.mapSize, config.maxTicks, config.profile.name)
 		return 1
@@ -574,9 +683,9 @@ TrainerRun :: proc(config: TrainerConfig) -> (status: int) {
 		fmt.eprintln("error: PPO rollout is unavailable")
 		return 1
 	}
-	fmt.printf("Training: updates=%d rollout=%d max-ticks=%d map-size=%d seed=%d profile=%s steps-limit=%d\n",
+	fmt.printf("Training: updates=%d rollout=%d max-ticks=%d map-size=%d seed=%d profile=%s developed-start=%v steps-limit=%d\n",
 		config.updates, config.rollout, config.maxTicks, config.mapSize, config.seed,
-		config.profile.name, config.maxSteps)
+		config.profile.name, config.developedStart, config.maxSteps)
 
 	transitions: u64
 	episodeIndex: u64
@@ -667,7 +776,9 @@ main :: proc() {
 	}
 	if !run do return
 	status: int
-	if config.duelMode {
+	if config.benchmarkMode {
+		status = TrainerBenchmark(config)
+	} else if config.duelMode {
 		status = TrainerDuel(config)
 	} else if config.evalMode {
 		status = TrainerEvaluate(config)
