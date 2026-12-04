@@ -345,7 +345,7 @@ UnitUpdateBuilder :: proc(w: ^World, unitSlot: int, deltaTime: f32) {
 		)
 		if reached {
 			ParallelQueueConstruction(
-				unitSlot, kingdomSlot, townSlot, -1,
+				w, unitSlot, kingdomSlot, townSlot, -1,
 				0, .Wood,
 				d32.Mul(builder.carriedResource, KingdomTechWoodMultiplier(w, kingdomSlot)),
 			)
@@ -405,7 +405,7 @@ UnitUpdateBuilder :: proc(w: ^World, unitSlot: int, deltaTime: f32) {
 		}
 		// Work is applied after the unit loop; a finished site is noticed on the
 		// builder's next update.
-		ParallelQueueConstruction(unitSlot, kingdomSlot, townSlot, builder.constructionSite, step, .Work)
+		ParallelQueueConstruction(w, unitSlot, kingdomSlot, townSlot, builder.constructionSite, step, .Work)
 	case .GoingHome, .Sleeping, .Hiding, .Fleeing:
 		}
 }

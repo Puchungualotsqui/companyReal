@@ -691,14 +691,14 @@ ConstructionProgress :: enum {
 }
 
 TownConstructionMerge :: proc(w: ^World) {
-	for wordIndex in 0..<len(pendingConstructionMask) {
-		bits := pendingConstructionMask[wordIndex]
-		pendingConstructionMask[wordIndex] = 0
+	for wordIndex in 0..<len(w.constructionPendingMask) {
+		bits := w.constructionPendingMask[wordIndex]
+		w.constructionPendingMask[wordIndex] = 0
 		for bits != 0 {
 			unitSlot := wordIndex*CONSTRUCTION_MASK_BITS+int(intrinsics.count_trailing_zeros(bits))
 			bits &= bits-1
-			entry := pendingConstruction[unitSlot]
-			pendingConstruction[unitSlot] = {}
+			entry := w.constructionPending[unitSlot]
+			w.constructionPending[unitSlot] = {}
 			switch entry.kind {
 			case .None:
 			case .Work:

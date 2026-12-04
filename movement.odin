@@ -77,14 +77,20 @@ FlowField :: struct {
 // Step cost per terrain, computed once instead of rounding per neighbour.
 tileStepCost: [TileType]int
 
+// Idempotent package initialization: independent worlds must not race on this
+// table when they are created on different threads.
+@(init)
+TileStepCostInit :: proc "contextless" () {
+	for def, tile in TILE_DEFS {
+		// Round PLAIN_STEP_COST*moveCost once in Q16.16 instead of f32.
+		stepRaw := i64(transmute(i32)def.moveCost)*i64(PLAIN_STEP_COST)
+		tileStepCost[tile] = max(1, int((stepRaw+d32.SCALE/2)/d32.SCALE))
+	}
+}
+
 WorldNavigationInit :: proc(w: ^World) -> bool {
 	nodeCount := int(w.maxX)*int(w.maxY)
 	if nodeCount <= 0 do return false
-	for def, tile in TILE_DEFS {
-		// Round PLAIN_STEP_COST*moveCost once in Q16.16 instead of f32.
-		stepRaw := i64(d32.Raw(def.moveCost))*i64(PLAIN_STEP_COST)
-		tileStepCost[tile] = max(1, int((stepRaw+d32.SCALE/2)/d32.SCALE))
-	}
 	w.tileConstructionBlocked = make([]bool, nodeCount)
 	w.tileSiteBlocked = make([]u8, nodeCount)
 	w.constructionBlockedTiles = make([dynamic]int, 0, COMBAT_SITE_CAPACITY*16)

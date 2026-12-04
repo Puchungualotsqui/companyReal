@@ -145,6 +145,15 @@ ParallelAvailable :: proc() -> bool {
 	return parallelReady
 }
 
+// Binds the calling thread to its own navigation and A* scratch. Threads that
+// step independent worlds outside the game's job pool must each claim a
+// distinct slot before touching a world; the caller thread owns slot 0.
+ParallelWorkerBind :: proc(slot: int) -> bool {
+	if slot < 0 || slot >= PARALLEL_MAX_THREADS do return false
+	parallelThreadSlot = slot
+	return true
+}
+
 // Recursive lock for the shared unit state. Sections are short, so it spins
 // briefly and then sleeps with a growing backoff: a pure spin from a dozen
 // workers saturates the bus, and the OS recursive mutex can lose a wakeup.
@@ -241,16 +250,18 @@ PendingConstruction :: struct {
 }
 
 CONSTRUCTION_MASK_BITS :: 64
-pendingConstruction: [UNIT_CAPACITY]PendingConstruction
-pendingConstructionMask: [(UNIT_CAPACITY+CONSTRUCTION_MASK_BITS-1)/CONSTRUCTION_MASK_BITS]u64
 
+// Stages one construction contribution for the merge that runs after the unit
+// pass. The staging belongs to the world, so independent worlds can run on
+// different threads without mixing each other's unit slots.
 ParallelQueueConstruction :: proc(
+	w: ^World,
 	unitSlot, kingdom, town, site: int,
 	amount: d32.Value,
 	kind: PendingConstructionKind,
 	wood: d32.Value = d32.ZERO,
 ) {
-	pendingConstruction[unitSlot] = PendingConstruction {
+	w.constructionPending[unitSlot] = PendingConstruction {
 		kind = kind,
 		kingdom = kingdom,
 		town = town,
@@ -258,7 +269,7 @@ ParallelQueueConstruction :: proc(
 		amount = amount,
 		wood = wood,
 	}
-	pendingConstructionMask[unitSlot/CONSTRUCTION_MASK_BITS] |= u64(1) << uint(unitSlot%CONSTRUCTION_MASK_BITS)
+	w.constructionPendingMask[unitSlot/CONSTRUCTION_MASK_BITS] |= u64(1) << uint(unitSlot%CONSTRUCTION_MASK_BITS)
 }
 
 parallelRunJob :: proc(task: thread.Task) {

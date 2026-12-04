@@ -26,9 +26,12 @@ and ignore the checkpoints.
 ## Train a variant
 
 ```sh
-odin run cmd/train -- --updates 20000 --rollout 2048 --profile aggressive \
+odin run cmd/train -- --envs 12 --updates 20000 --rollout 2048 --profile aggressive \
   --max-ticks 4096 --policy models/aggressive.policy --checkpoint models/aggressive.ckpt
 ```
+
+`--envs 12` steps twelve independent worlds in parallel instead of one. Use roughly
+one world per free core; each costs about as much memory as a normal episode.
 
 Use a different `--seed` to get an independently initialized model of the same
 profile, and a different `--profile` to change reward shaping and learner

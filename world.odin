@@ -29,6 +29,10 @@ World :: struct {
 	fireMutex:    RecursiveLock, // Live fire list
 	deferDespawn: bool, // Despawn requests are queued during the unit loop
 	pendingDespawns: [dynamic]int,
+	// Construction work staged by the unit pass, merged by TownConstructionMerge.
+	// Owned by the world so separate worlds can tick on separate threads.
+	constructionPending: [UNIT_CAPACITY]PendingConstruction,
+	constructionPendingMask: [(UNIT_CAPACITY+CONSTRUCTION_MASK_BITS-1)/CONSTRUCTION_MASK_BITS]u64,
 	buildings: #soa [BUILDING_CAPACITY]Building,
 	buildingUsed: [BUILDING_CAPACITY]bool,
 	buildingFreeHint: int, // First slot likely to be free

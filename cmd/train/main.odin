@@ -39,6 +39,7 @@ TrainerConfig :: struct {
 	benchmarkMode: bool,
 	benchmarkDir: string,
 	developedStart: bool,
+	envs: int, // Parallel collection worlds; 1 keeps the single-world loop.
 }
 
 TrainerUsage :: proc() {
@@ -46,6 +47,7 @@ TrainerUsage :: proc() {
 
   --updates N       Maximum PPO fits (1..100000; default 1)
   --rollout N       Transitions per fit (1..65536; default 8)
+  --envs N          Worlds stepped in parallel while training (1..33; default 1)
   --max-ticks N     Episode time limit in simulation ticks (1..1000000; default 128)
   --map-size N      Square map dimension (64..1024; default 128)
   --seed N          Unsigned decimal world and learner seed (default 1)
@@ -113,7 +115,7 @@ TrainerParseArgs :: proc(args: []string) -> (config: TrainerConfig, run, ok: boo
 	config = {
 		updates = 1, rollout = 8, maxTicks = 128, mapSize = 128,
 		seed = 1, policyPath = "training.policy", profile = TRAINING_PROFILES[0],
-		evalEpisodes = 10, benchmarkDir = "models",
+		evalEpisodes = 10, benchmarkDir = "models", envs = 1,
 	}
 	index := 0
 	for index < len(args) {
@@ -160,7 +162,7 @@ TrainerParseArgs :: proc(args: []string) -> (config: TrainerConfig, run, ok: boo
 			return config, false, false
 		}
 		switch name {
-		case "--updates", "--rollout", "--max-ticks", "--map-size", "--seed", "--steps", "--eval-episodes":
+		case "--updates", "--rollout", "--max-ticks", "--map-size", "--seed", "--steps", "--eval-episodes", "--envs":
 			limit := max(u64)
 			minimum: u64 = 1
 			switch name {
@@ -171,6 +173,7 @@ TrainerParseArgs :: proc(args: []string) -> (config: TrainerConfig, run, ok: boo
 			case "--seed":          minimum = 0
 			case "--steps":         limit = 1_000_000_000
 			case "--eval-episodes": limit = 100_000
+			case "--envs":          limit = TRAIN_VECTOR_ENVS_MAX
 			}
 			number, valid := TrainerParseUnsigned(value, limit)
 			if !valid || number < minimum {
@@ -185,6 +188,7 @@ TrainerParseArgs :: proc(args: []string) -> (config: TrainerConfig, run, ok: boo
 			case "--seed":          config.seed = number
 			case "--steps":         config.maxSteps = number
 			case "--eval-episodes": config.evalEpisodes = int(number)
+			case "--envs":          config.envs = int(number)
 			}
 		case "--policy":
 			config.policyPath = value
@@ -223,6 +227,16 @@ TrainerParseArgs :: proc(args: []string) -> (config: TrainerConfig, run, ok: boo
 	if config.duelMode && config.opponentPolicyPath == "" {
 		fmt.eprintln("error: --duel requires --opponent-policy")
 		return config, false, false
+	}
+	if config.envs > 1 {
+		if config.evalMode || config.duelMode || config.benchmarkMode {
+			fmt.eprintln("error: --envs is only valid while training")
+			return config, false, false
+		}
+		if config.envs > config.rollout {
+			fmt.eprintln("error: --envs cannot exceed --rollout")
+			return config, false, false
+		}
 	}
 	for path in ([2]string{config.checkpointPath, config.resumePath}) {
 		if path == "" do continue
@@ -669,6 +683,7 @@ TrainerRun :: proc(config: TrainerConfig) -> (status: int) {
 		return 1
 	}
 	if config.resumePath != "" && !TrainerLoadCheckpoint(&agent, config.resumePath) do return 1
+	if config.envs > 1 do return TrainerVectorCollect(config, &agent)
 
 	environment: TrainingEnvironment
 	if !TrainingEnvironmentInit(&environment, config.seed, config.mapSize, config.maxTicks, config.profile, config.developedStart) {

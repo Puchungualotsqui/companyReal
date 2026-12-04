@@ -27,6 +27,7 @@ Options accept either `--name value` or `--name=value`. Numeric values must be d
 | --- | --- | --- |
 | `--updates N` | `1` | Maximum PPO fits, 1–100000. |
 | `--rollout N` | `8` | Maximum transitions collected per fit, 1–65536. A rollout can cross episode boundaries. |
+| `--envs N` | `1` | Worlds stepped in parallel while training, 2–33. `1` uses the single-world collector. Must not exceed `--rollout`; rejected with `--eval`, `--duel`, and `--benchmark`. |
 | `--max-ticks N` | `128` | Episode time limit in **simulation ticks**, 1–1000000. One policy decision advances up to 16 ticks, stopping earlier at an episode boundary. |
 | `--map-size N` | `128` | Width and height of the square generated map, 64–1024. Generation can still fail for particular settings or seeds. |
 | `--seed N` | `1` | Unsigned 64-bit decimal base seed for the first world and learner RNG initialization. |
@@ -74,6 +75,23 @@ Benchmark a model headlessly with the inference path the game will use:
 
 ```sh
 odin run cmd/train -- --eval --profile aggressive --policy models/aggressive.policy --eval-episodes 20 --max-ticks 2000
+```
+
+### Parallel collection
+
+Simulation, not the network, is the cost of a training step: one decision advances 16 ticks, and a fit of 2048 transitions is ~32,000 ticks. One world per process leaves most cores idle, so `--envs N` runs N independent worlds on N threads:
+
+- The learner samples every action first, then all worlds step in parallel, then the learner appends the N transitions in environment order to a `BatchedRolloutBuffer` and computes per-environment GAE. Actions are sampled serially, so the RNG stream and the resulting policy bytes are reproducible run to run.
+- Each world gets its own seed derived from the base `--seed`, environment index, and episode index, so the worlds diverge instead of replaying one trajectory.
+- Environment 0 runs on the learner thread; workers claim navigation/A* scratch slots through `game.ParallelWorkerBind`. Construction work is staged per world, so threads cannot mix unit slots.
+- Samples per fit are `rounds × N`, so a `--rollout` that is not a multiple of `--envs` leaves a few slots unused. `--steps` stops on a round boundary.
+- Each world costs about as much memory as a normal episode (~130 MB at `--map-size 128`); budget `N × that` when choosing `--envs`.
+- Scaling is limited by the slowest world in each round and by memory bandwidth. On a 16-core machine, 8 worlds measured ~3.7× and 12 worlds ~4× the single-world throughput for the same transitions, including world generation.
+
+```sh
+odin run cmd/train -- --developed-start --envs 12 --updates 100 --rollout 2048 \
+  --max-ticks 4096 --map-size 128 --profile balanced \
+  --policy models/balanced.policy --checkpoint models/balanced.ckpt
 ```
 
 ### Developed-start curriculum
