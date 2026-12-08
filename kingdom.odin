@@ -61,9 +61,9 @@ GrowthEra :: struct {
 }
 
 TOWN_ERAS := [6]GrowthEra{
-	{threshold = 0, batch = 1, interval = 24},
-	{threshold = 18, batch = 5, interval = 60},
-	{threshold = 45, batch = 20, interval = 120},
+	{threshold = 0, batch = 1, interval = 18},
+	{threshold = 18, batch = 5, interval = 45},
+	{threshold = 45, batch = 20, interval = 100},
 	{threshold = 100, batch = 60, interval = 210},
 	{threshold = 200, batch = 150, interval = 300},
 	{threshold = 380, batch = 300, interval = 360},
@@ -1078,8 +1078,8 @@ TownRemoveConversion :: proc(w: ^World, kingdomSlot, townSlot: int, from, to: Un
 			if UnitKindOf(unit.type) != from do continue
 			state, converting := unit.state.(StateConverting)
 			if !converting || state.to != to do continue
+			// The cancel already removes the worker from the job's size.
 			UnitConversionCancel(w, unitSlot)
-			job.remaining -= 1
 			removed += 1
 		}
 		if job.remaining <= 0 {

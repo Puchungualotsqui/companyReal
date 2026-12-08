@@ -425,6 +425,9 @@ WorldStateHash :: proc(w: ^World) -> u64 {
 			WorldHashValue(&hash, controller.warCommitUntilTick)
 			WorldHashValue(&hash, controller.truceUntilTick)
 			WorldHashValue(&hash, controller.truceKingdom)
+			WorldHashValue(&hash, controller.landRouteTick)
+			WorldHashValue(&hash, controller.landRouteValid)
+			WorldHashValue(&hash, controller.landRouteOpen)
 		case LearnedBrain:
 			WorldHashValue(&hash, i64(2))
 			WorldHashValue(&hash, controller.modelTag)

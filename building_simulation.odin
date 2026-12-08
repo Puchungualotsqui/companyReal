@@ -370,8 +370,19 @@ TownBuilderConstruct :: proc(w: ^World, kingdomSlot, townSlot: int, canGrow: boo
 		}
 
 		pendingHomes := TownConstructionKindCount(w, kingdomSlot, townSlot, .Home)
-		if town.homes+pendingHomes < town.citizens ||
-			(canGrow && town.homes+pendingHomes == town.citizens) {
+		housingTarget := town.citizens
+		// A realm with room for another charter saves its planks for the charter:
+		// a second hall is what turns a settlement into a kingdom, while extra
+		// houses are comfort. Before this rule the town spent every plank on a
+		// house per citizen and never reached the cost of a second town, so the
+		// realms stayed alone on their islands.
+		if KingdomFreeTownSlot(w, kingdomSlot) >= 0 &&
+			town.wood < TownFoundingWoodCost(w, kingdomSlot) {
+			housingTarget = town.citizens/3
+		}
+		if housingTarget > 0 &&
+			(town.homes+pendingHomes < housingTarget ||
+				(canGrow && town.homes+pendingHomes == housingTarget)) {
 			if TownBuilderStartBuilding(w, kingdomSlot, townSlot, Home{}) {
 				startedAny = true
 				continue

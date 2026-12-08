@@ -172,7 +172,7 @@ LearnedAssistDecision :: proc(
 	counts: ^[UnitKind]int,
 ) {
 	if w == nil || brain == nil do return
-	AITechUpdate(w, kingdom)
+	AITechUpdate(w, kingdom, brain)
 	LearnedManageOtherTowns(w, kingdom, capital, brain)
 	if capital >= 0 && counts != nil do AITryCombatBuilding(w, kingdom, capital, counts)
 }

@@ -5,6 +5,12 @@ import "d32"
 CROWN_INSIGHT_PER_MILESTONE :: 1
 CROWN_INSIGHT_PER_TOWN :: 1
 CROWN_INSIGHT_PER_FUSION :: 1
+// A realm's first hall already counts as a holding, so every kingdom opens with
+// one Crown Insight. Milestones need 18 citizens, which an island with no room
+// for farmland may take a long time to reach, and without a first insight such
+// a realm can never buy the boats that would let it leave. The starting insight
+// also gives the player an immediate first technology choice.
+CROWN_INSIGHT_START :: 1
 
 CrownBranch :: enum {
 	Seafaring,
@@ -57,8 +63,10 @@ CrownTechDef :: struct {
 CROWN_TECH_DEFS := [CrownTech]CrownTechDef{
 	.CoastalBoats = {.Seafaring, 1, 1, "Coastal Boats", "Civilians and explorers learn the water's road, and may cross open water."},
 	.FishingFlotillas = {.Seafaring, 2, 1, "Fishing Flotillas", "Patient nets return full: coastal food +20%, water +15%."},
-	.Harbor = {.Seafaring, 3, 2, "Harbor", "A harbor opens the coast: wood, far sight and cheaper charters."},
-	.SeaPower = {.Seafaring, 4, 2, "Sea Power", "War learns to swim; military units may cross water."},
+	// Sea Power comes before Harbor: a realm that starts on its own island has
+	// to be able to reach its neighbours before it can profit from a coast.
+	.SeaPower = {.Seafaring, 3, 2, "Sea Power", "War learns to swim; military units may cross water."},
+	.Harbor = {.Seafaring, 4, 2, "Harbor", "A harbor opens the coast: wood, far sight and cheaper charters."},
 	.Blockade = {.Seafaring, 5, 3, "Blockade", "Harbors can close a rival coast and starve it into silence."},
 
 	.CropRotation = {.Provisioning, 1, 1, "Crop Rotation", "The field is taught to rest. Farmland yields +20%."},
@@ -87,7 +95,7 @@ CROWN_TECH_DEFS := [CrownTech]CrownTechDef{
 }
 
 CROWN_BRANCH_TECHS := [CrownBranch][5]CrownTech{
-	.Seafaring = {.CoastalBoats, .FishingFlotillas, .Harbor, .SeaPower, .Blockade},
+	.Seafaring = {.CoastalBoats, .FishingFlotillas, .SeaPower, .Harbor, .Blockade},
 	.Provisioning = {.CropRotation, .Irrigation, .Granary, .LandReclamation, .Metropolis},
 	.Industry = {.Carpentry, .Masonry, .Roadworks, .Bridgeworks, .BridgeProject},
 	.Statecraft = {.Charters, .Census, .Bureaucracy, .Surveyors, .HighCouncil},

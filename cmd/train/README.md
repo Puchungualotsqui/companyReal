@@ -166,6 +166,28 @@ The first line is always `scripted: win=… loss=… trunc=… return=… steps=
 
 `--duel` uses the same cadence and resets but drives both kingdoms with `PolicyRuntime`. It reports both action histograms so you can see whether two policies actually diverge.
 
+### Scripted opponent behaviour
+
+The scripted brain is not frozen, and benchmarks are only comparable within one build. Realm-level behaviour that changes how fast an AI opponent grows, expands or marches also changes what a benchmark measures. Recent changes worth knowing before comparing numbers:
+
+- The founding hall grants the first Crown Insight (`CROWN_INSIGHT_START`), so a coastal realm buys `Coastal Boats` within seconds instead of after its first milestone.
+- `AITechUpdate` puts Seafaring first when no rival can be reached on foot (`AIStranded`, cached and refreshed every 1200 ticks), and `Sea Power` is now the third Seafaring unlock instead of the fourth.
+- A realm that can cross water trains one explorer (`AI_EXPLORER_MIN_CITIZENS`), searches up to `AI_SEA_FOUNDING_SPAN` tiles for the next charter, and gives explorers a larger path budget at sea (`EXPLORER_SEA_PATH_EXPANSIONS`).
+- A kingdom with at least `AI_RAID_MIN_WARRIORS` and no war sends its army at the nearest independent town. That raid is the first thing that takes an AI army away from its capital, which is what makes contact between separated kingdoms possible.
+- Feeding the town comes before arming it: while the town has no farmer or no water collector the army stops at a token garrison.
+
+#### Balance pass after the island work
+
+The batch that follows these notes trains on a changed world, so numbers from earlier stages are not comparable:
+
+- Environment damage is proportional to maximum health (`EnvironmentDamageArea` takes a ratio, `FIRE_BURN_RATIO_PER_SECOND` for burning), and event severity is capped by the target realm's own era (`EnvironmentSeverityMinEra`), so early towns are no longer erased.
+- Growth continues at night at `GROWTH_NIGHT_SPEED_PERCENT` of its daytime speed, and the era intervals are shorter (18/45/100 s), so a match reaches its second and third era instead of stalling in the first.
+- Job reserves are a quarter of the town instead of half (`AITownEconomy`), farmers are not hired without a field, and housing is held back while the realm saves for a charter. The scripted realm now founds second and third towns, which is what finally puts two kingdoms in the same place.
+- Raiding independents stops once a rival has been met, the neutral quarry no longer counts as a war, and a standing raid order is dropped before a war march, so declared wars actually move armies.
+- `--start-mix` matters more than before: the real undeveloped start now reaches era 1 in a normal episode horizon, so both curricula are worth training on.
+
+`odin build cmd/diag` produces a headless probe (`--map-size`, `--kingdoms`, `--islands`, `--seed`, `--ticks`, `--every`) that reports capitals, land connectivity, contact, wars, technology, population and spawn/death counts, which is the fastest way to check these behaviours on a real map instead of inside a training loop.
+
 ### Deployment parity checklist
 
 A successful `--eval` run is necessary but not sufficient for an in-game controller:

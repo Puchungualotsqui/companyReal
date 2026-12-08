@@ -103,18 +103,34 @@ UnitUpdateVillager :: proc(w: ^World, unitSlot: int, deltaTime: f32) {
 	UnitUpdateRoaming(w, unitSlot, deltaTime)
 }
 
-EXPLORER_TRIPS_BEFORE_REST :: 3
-EXPLORER_REST_MIN :: 14
-EXPLORER_REST_MAX :: 24
+// Exploration has to cover ground in a match, not wander around the capital.
+// A realm learns of its neighbours only when one of its people stands in the
+// same stretch of country, so short hops in every direction never introduced
+// anybody. Longer legs, more of them, and shorter rests turn the explorer into
+// a real survey instead of a stroll.
+EXPLORER_TRIPS_BEFORE_REST :: 5
+EXPLORER_REST_MIN :: 8
+EXPLORER_REST_MAX :: 16
 EXPLORER_SEARCH_ATTEMPTS :: 96
-EXPLORER_SEARCH_SPAN :: 140
-EXPLORER_SEARCH_MIN_DISTANCE :: 14
+EXPLORER_SEARCH_SPAN :: 200
+EXPLORER_SEARCH_MIN_DISTANCE :: 40
 
 // The explorer is a civilian. It travels toward unexplored tiles, comes back
 // to rest at its town for a while, then leaves on another journey.
 // Exploration targets can be far away; cap the search so one unlucky
 // explorer cannot run a full-world A* every tick.
 EXPLORER_PATH_EXPANSIONS :: 2048
+// A sea voyage is a much longer path than a walk across a field. Without a
+// larger budget a boat-capable explorer refuses every target on the next
+// island, so a realm on its own island never finds its neighbours.
+EXPLORER_SEA_PATH_EXPANSIONS :: 16384
+
+ExplorerPathExpansions :: proc(w: ^World, unitSlot: int) -> int {
+	if UnitCanCrossWater(w, Explorer{}, w.units[unitSlot].kingdome) {
+		return EXPLORER_SEA_PATH_EXPANSIONS
+	}
+	return EXPLORER_PATH_EXPANSIONS
+}
 
 UnitUpdateExplorer :: proc(w: ^World, unitSlot: int, deltaTime: f32) {
 	kingdomSlot := w.units[unitSlot].kingdome
@@ -135,7 +151,7 @@ UnitUpdateExplorer :: proc(w: ^World, unitSlot: int, deltaTime: f32) {
 			unit.pathReady = false
 		}
 	case .Returning:
-		reached := UnitMoveToTarget(w, unitSlot, deltaTime, EXPLORER_PATH_EXPANSIONS)
+		reached := UnitMoveToTarget(w, unitSlot, deltaTime, ExplorerPathExpansions(w, unitSlot))
 		if reached || !unit.pathFound {
 			explorer.restTimer = d32.Add(
 				d32.FromInt(i32(EXPLORER_REST_MIN)),
@@ -172,7 +188,7 @@ UnitUpdateExplorer :: proc(w: ^World, unitSlot: int, deltaTime: f32) {
 			explorer.tripsLeft = 0
 		}
 	case .Traveling:
-		reached := UnitMoveToTarget(w, unitSlot, deltaTime, EXPLORER_PATH_EXPANSIONS)
+		reached := UnitMoveToTarget(w, unitSlot, deltaTime, ExplorerPathExpansions(w, unitSlot))
 		if reached {
 			state^ = .Roaming
 		} else if !unit.pathFound {
@@ -709,7 +725,19 @@ UnitConversionCancel :: proc(w: ^World, unitSlot: int) {
 		for jobIndex in 0..<town.conversionCount {
 			job := &town.conversions[jobIndex]
 			if job.from != from || job.to != state.to do continue
+			// The cancelled worker is lost to this job, not merely unassigned.
+			// Leaving `remaining` untouched made a dead trainee look like a job
+			// still under way: the AI saw a builder coming forever, hired no
+			// replacement, and a town that lost its last builder stayed without
+			// one, without wood and without new fields.
 			job.assigned = max(0, job.assigned-1)
+			job.remaining = max(0, job.remaining-1)
+			if job.remaining <= 0 {
+				for i in jobIndex..<town.conversionCount-1 {
+					town.conversions[i] = town.conversions[i+1]
+				}
+				town.conversionCount -= 1
+			}
 			break
 		}
 	}

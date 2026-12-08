@@ -25,6 +25,12 @@ AIBrain :: struct {
 	warCommitUntilTick: u64,
 	truceUntilTick:     u64,
 	truceKingdom:       int,
+	// Whether the capital can still walk to a rival. A search across the whole
+	// landmass is expensive, so the answer is cached and refreshed on a timer
+	// instead of being recomputed for every technology decision.
+	landRouteTick:  u64,
+	landRouteValid: bool,
+	landRouteOpen:  bool,
 }
 
 // All state-changing actions pass through this command layer. The UI emits

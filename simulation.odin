@@ -20,6 +20,9 @@ UNIT_UPDATE_SLICES :: 2
 TOWN_UPDATE_SLICES :: 2
 TOWN_ALARM_AREA_FACTOR :: d32.Value(125*d32.SCALE/100)
 WORLD_DAY_LENGTH_SECONDS :: 7*60.0
+// Measurement switch. A diagnostic build defines this to separate the effect of
+// world events from the rest of the economy; the shipped game never sets it.
+WORLD_EVENTS_DISABLED :: #config(WORLD_EVENTS_DISABLED, false)
 
 // --- weather ---------------------------------------------------------------
 
@@ -560,6 +563,38 @@ EnvironmentSeverityColor :: proc(severity: EventSeverity) -> rl.Color {
 	unreachable()
 }
 
+// A realm only meets the weather it can survive. The severity of an event is
+// bounded by the era of the realm it would land on, so a town that has not yet
+// chosen its first milestone cannot be erased by a cataclysm it had no way to
+// prepare for. Severity still rises through the game because towns grow.
+EnvironmentSeverityMinEra :: proc(severity: EventSeverity) -> int {
+	switch severity {
+	case .Minor:
+		return 0
+	case .Moderate:
+		return 1
+	case .Major:
+		return 2
+	case .Cataclysm:
+		return 3
+	}
+	return 0
+}
+
+EnvironmentSeverityBelow :: proc(severity: EventSeverity) -> EventSeverity {
+	switch severity {
+	case .Minor:
+		return .Minor
+	case .Moderate:
+		return .Minor
+	case .Major:
+		return .Moderate
+	case .Cataclysm:
+		return .Major
+	}
+	return .Minor
+}
+
 EnvironmentSeverityScale :: proc(severity: EventSeverity) -> d32.Value {
 	switch severity {
 	case .Minor:
@@ -695,6 +730,7 @@ EnvironmentPickTargetKingdom :: proc(w: ^World, severity: EventSeverity) -> int 
 	total := d32.ZERO
 	for kingdom in 0..<KINGDOMS_CAPACITY {
 		if kingdom == NEUTRAL_KINGDOM || !w.kingdomUsed[kingdom] do continue
+		if EnvironmentKingdomEra(w, kingdom) < EnvironmentSeverityMinEra(severity) do continue
 		weight := d32.Add(d32.ONE, w.eventDebt[kingdom])
 		if EnvironmentKingdomEra(w, kingdom) < maxEra {
 			weight = d32.Mul(weight, d32.FromRatio(55, 100))
@@ -855,10 +891,23 @@ EnvironmentEventRevealed :: proc(w: ^World) -> bool {
 	return false
 }
 
-EnvironmentEventStart :: proc(w: ^World, severity: EventSeverity) {
+EnvironmentEventStart :: proc(w: ^World, requested: EventSeverity) {
 	w.eventSequence += 1
-	kingdom := EnvironmentPickTargetKingdom(w, severity)
-	if kingdom < 0 do return
+	// The requested severity may be beyond what any realm can face yet. Fall
+	// back to the strongest weather somebody is actually ready for instead of
+	// dropping the event, so early pressure still exists.
+	kingdom := -1
+	severity := requested
+	for {
+		kingdom = EnvironmentPickTargetKingdom(w, severity)
+		if kingdom >= 0 do break
+		if severity == .Minor {
+			// No realm is used yet; try again later rather than spinning.
+			w.eventGap = max(w.eventGap, d32.FromInt(30))
+			return
+		}
+		severity = EnvironmentSeverityBelow(severity)
+	}
 
 	kind := EnvironmentPickKind(w, severity, kingdom)
 	town := EnvironmentPickTown(w, kingdom, kind)
@@ -951,6 +1000,7 @@ EnvironmentEventStart :: proc(w: ^World, severity: EventSeverity) {
 
 WorldEnvironmentUpdate :: proc(w: ^World, deltaTime: f32) {
 	if deltaTime <= 0 do return
+	if WORLD_EVENTS_DISABLED do return
 	step := PositionFromF32(deltaTime)
 	maxEra := EnvironmentMaxEra(w)
 	for kingdom in 0..<KINGDOMS_CAPACITY {
@@ -1053,8 +1103,8 @@ EnvironmentEventActivate :: proc(w: ^World) {
 			centerX,
 			centerY,
 			radius,
-			d32.Mul(d32.FromInt(8), scaleValue),
-			d32.Mul(d32.FromInt(30), scaleValue),
+			d32.Mul(d32.FromRatio(6, 100), scaleValue),
+			d32.Mul(d32.FromInt(15), scaleValue),
 			.Area,
 		)
 	case .Earthquake:
@@ -1063,8 +1113,8 @@ EnvironmentEventActivate :: proc(w: ^World) {
 			centerX,
 			centerY,
 			radius,
-			d32.Mul(d32.FromInt(10), scaleValue),
-			d32.Mul(d32.FromInt(70), scaleValue),
+			d32.Mul(d32.FromRatio(6, 100), scaleValue),
+			d32.Mul(d32.FromInt(35), scaleValue),
 			.Area,
 		)
 		DecorationBlastBurst(
@@ -1080,8 +1130,8 @@ EnvironmentEventActivate :: proc(w: ^World) {
 			centerX,
 			centerY,
 			radius,
-			d32.Mul(d32.FromInt(18), scaleValue),
-			d32.Mul(d32.FromInt(110), scaleValue),
+			d32.Mul(d32.FromRatio(8, 100), scaleValue),
+			d32.Mul(d32.FromInt(60), scaleValue),
 			.Fire,
 		)
 		EnvironmentFireBurst(w, centerX, centerY, radius, 10+int(scale*8))
@@ -1128,8 +1178,8 @@ EnvironmentEventTick :: proc(w: ^World, deltaTime: f32) {
 			centerX,
 			centerY,
 			radius,
-			d32.Mul(d32.FromInt(2), scaleValue),
-			d32.Mul(d32.FromInt(6), scaleValue),
+			d32.Mul(d32.FromRatio(2, 100), scaleValue),
+			d32.Mul(d32.FromInt(3), scaleValue),
 			.Fire,
 		)
 	case .Blizzard:
@@ -1138,7 +1188,7 @@ EnvironmentEventTick :: proc(w: ^World, deltaTime: f32) {
 			centerX,
 			centerY,
 			radius,
-			d32.Mul(d32.FromInt(2), scaleValue),
+			d32.Mul(d32.FromRatio(1, 100), scaleValue),
 			d32.ZERO,
 			.Weather,
 		)
@@ -1148,8 +1198,8 @@ EnvironmentEventTick :: proc(w: ^World, deltaTime: f32) {
 			centerX,
 			centerY,
 			radius,
-			d32.Mul(d32.FromInt(4), scaleValue),
-			d32.Mul(d32.FromInt(35), scaleValue),
+			d32.Mul(d32.FromRatio(4, 100), scaleValue),
+			d32.Mul(d32.FromInt(18), scaleValue),
 			.Area,
 		)
 	case .Eruption:
@@ -1158,8 +1208,8 @@ EnvironmentEventTick :: proc(w: ^World, deltaTime: f32) {
 			centerX,
 			centerY,
 			radius,
-			d32.Mul(d32.FromInt(8), scaleValue),
-			d32.Mul(d32.FromInt(70), scaleValue),
+			d32.Mul(d32.FromRatio(4, 100), scaleValue),
+			d32.Mul(d32.FromInt(30), scaleValue),
 			.Fire,
 		)
 		EnvironmentFireBurst(w, centerX, centerY, radius, 2+int(scale*2))
@@ -1170,8 +1220,8 @@ EnvironmentEventTick :: proc(w: ^World, deltaTime: f32) {
 			centerX,
 			centerY,
 			radius,
-			d32.Mul(d32.FromInt(5), scaleValue),
-			d32.Mul(d32.FromInt(25), scaleValue),
+			d32.Mul(d32.FromRatio(3, 100), scaleValue),
+			d32.Mul(d32.FromInt(12), scaleValue),
 			.Area,
 		)
 	case .MeteorShower:
@@ -1279,8 +1329,8 @@ EnvironmentMeteorImpact :: proc(w: ^World) {
 		x,
 		y,
 		impactRadius,
-		d32.Mul(d32.FromInt(10), scaleValue),
-		d32.Mul(d32.FromInt(45), scaleValue),
+		d32.Mul(d32.FromRatio(8, 100), scaleValue),
+		d32.Mul(d32.FromInt(30), scaleValue),
 		.Fire,
 	)
 	fireRadius := d32.Add(d32.FromInt(2), scaleValue)
@@ -1289,10 +1339,16 @@ EnvironmentMeteorImpact :: proc(w: ^World) {
 	WorldTerrainMeteorCrater(w, PositionTile(x, int(w.maxX)), PositionTile(y, int(w.maxY)), u64(e.sequence)+0x3E00)
 }
 
+// Weather hits a body in proportion to the body, not to a fixed number of hit
+// points. A fixed number either erases a villager (15 health) or scratches a
+// giant (100 health), so the same wildfire was an execution for the town's
+// labour force and a nuisance for its army. `unitDamageRatio` is the share of
+// maximum health removed by one tick, which keeps an event equally dangerous
+// for every unit type and lets a wounded unit retreat and live.
 EnvironmentDamageArea :: proc(
 	w: ^World,
 	x, y, radius: d32.Value,
-	unitDamage, buildingDamage: d32.Value,
+	unitDamageRatio, buildingDamage: d32.Value,
 	damageKind: DamageKind,
 ) {
 	chunkSize := w.spatial.chunkSize
@@ -1327,7 +1383,8 @@ EnvironmentDamageArea :: proc(
 						worldHeightRaw,
 					)
 					if validDistance && distanceSquared <= radiusSquaredRaw {
-						UnitApplyDamage(w, slot, unitDamage, centerPositionX, centerPositionY, damageKind)
+						damage := d32.Mul(UnitMaxHealth(w, slot), unitDamageRatio)
+						UnitApplyDamage(w, slot, damage, centerPositionX, centerPositionY, damageKind)
 					}
 				}
 				slot = next
@@ -1390,6 +1447,11 @@ GROWTH_MAX_SPEED_PERCENT :: 125
 GROWTH_VILLAGER_SPEED_BONUS_MILLE :: 5
 GROWTH_VILLAGER_SPEED_CAP_PERCENT :: 50
 GROWTH_MAX_SPAWN_PER_TICK :: 32
+// Night is a third of the day cycle. Stopping growth completely for that long
+// made every town spend most of a short match asleep, which is why a realm
+// could not reach its first milestone before the weather arrived. Towns now
+// rest at night instead of freezing: they still grow, at a reduced speed.
+GROWTH_NIGHT_SPEED_PERCENT :: 50
 // At the unit cap or in a fully packed town, retry the spawn later instead of
 // scanning the whole town area every simulation tick.
 TOWN_GROWTH_FAIL_COOLDOWN :: 2
@@ -2111,13 +2173,13 @@ KingdomTownUpdate :: proc(w: ^World, kingdomSlot, townSlot: int, deltaTime: f32)
 	}
 	speed = d32.Mul(speed, weather.growth)
 	isNight := WorldIsNight(w)
-	if isNight do speed = d32.ZERO
+	if isNight do speed = d32.Mul(speed, d32.FromRatio(GROWTH_NIGHT_SPEED_PERCENT, 100))
 	town.growthSpeed = speed
 
 	// deltaTime stays f32; the whole tick's cooldown decrement is quantized once.
 	decrement := d32.Mul(PositionFromF32(deltaTime), speed)
 	town.growthCooldown = d32.Sub(town.growthCooldown, decrement)
-	if !isNight && weather.growth > d32.FromRatio(1, 100) && town.growthCooldown <= d32.ZERO {
+	if weather.growth > d32.FromRatio(1, 100) && town.growthCooldown <= d32.ZERO {
 		if town.growthPending <= 0 do town.growthPending = town.growthBatch
 		spawnNow := min(town.growthPending, GROWTH_MAX_SPAWN_PER_TICK)
 		spawned := TownSpawnCitizens(w, kingdomSlot, townSlot, spawnNow)

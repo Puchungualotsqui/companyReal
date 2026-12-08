@@ -18,6 +18,15 @@ AI_EXPAND_MAX :: d32.Value(20*d32.SCALE)
 AI_ATTACK_GRACE_SECONDS :: 45
 AI_WAR_COMMIT_SECONDS :: 75
 AI_TRUCE_SECONDS :: 90
+// An explorer only leaves once the town can spare the hands. Below this the
+// scouts would starve the food and wood economy they are meant to protect.
+AI_EXPLORER_MIN_CITIZENS :: 8
+// How far a water-crossing realm searches for the next town site. Big islands
+// put the nearest shore well beyond the old land-only radius of 46 tiles.
+AI_SEA_FOUNDING_SPAN :: 140
+// A raid party small enough to keep the town working but large enough to clear
+// an independent town. Also the smallest army that is worth sending anywhere.
+AI_RAID_MIN_WARRIORS :: 3
 
 
 AIStateInit :: proc(w: ^World, kingdom: int) {
@@ -141,16 +150,18 @@ AIDecide :: proc(w: ^World, kingdom: int, brain: ^AIBrain) {
 		AITownEconomy(w, kingdom, townSlot, &counts[townSlot], brain)
 		AITryCombatBuilding(w, kingdom, townSlot, &counts[townSlot])
 	}
-	AITechUpdate(w, kingdom)
+	AITechUpdate(w, kingdom, brain)
 }
 
-AITechUpdate :: proc(w: ^World, kingdom: int) {
+AITechUpdate :: proc(w: ^World, kingdom: int, brain: ^AIBrain) {
 	if KingdomInsight(w, kingdom) <= 0 do return
 	priorities: [5]CrownBranch = {.Warfare, .Provisioning, .Industry, .Statecraft, .Seafaring}
 	if KingdomHasWar(w, kingdom) {
 		priorities = {.Warfare, .Industry, .Statecraft, .Provisioning, .Seafaring}
 	}
-	if w.kingdoms[kingdom].coastalTownCount > 0 {
+	// A coastal people lives off the water, and a people nobody can walk to
+	// needs it to ever meet anyone at all. Both put Seafaring first.
+	if w.kingdoms[kingdom].coastalTownCount > 0 || AIStranded(w, kingdom, brain) {
 		priorities = {.Seafaring, .Warfare, .Provisioning, .Industry, .Statecraft}
 	}
 
@@ -167,6 +178,51 @@ AITechUpdate :: proc(w: ^World, kingdom: int) {
 		}
 		if !unlockedAny do break
 	}
+}
+
+// How often the stranded probe reruns. Terrain and holdings change slowly, and
+// the probe walks the whole landmass, so five minutes is plenty.
+AI_LAND_ROUTE_INTERVAL :: u64(1200)
+
+// True when the capital can still walk to a living rival's town. A kingdom with
+// no rivals is not stranded; it simply has nothing to reach yet.
+AIKingdomLandRoute :: proc(w: ^World, kingdom: int) -> bool {
+	capital := w.kingdoms[kingdom].capitalSlot
+	if capital < 0 || !w.kingdoms[kingdom].townUsed[capital] do return true
+	startX, startY, startFound := UnitFindTownReturnPoint(w, kingdom, capital)
+	if !startFound do return true
+	path: [dynamic]int
+	defer delete(path)
+	for other in 0..<KINGDOMS_CAPACITY {
+		if other == kingdom || other == NEUTRAL_KINGDOM || !w.kingdomUsed[other] do continue
+		for townSlot in 0..<TOWN_CAPACITY {
+			if !w.kingdoms[other].townUsed[townSlot] do continue
+			goalX, goalY, goalFound := UnitFindTownReturnPoint(w, other, townSlot)
+			if !goalFound do continue
+			clear(&path)
+			// Knights are the reference land unit: they cross water only with
+			// Sea Power, so this is exactly the "can we march there" question.
+			if AStar(w, Knight{}, kingdom, startX, startY, goalX, goalY, &path) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// A stranded kingdom cannot reach any rival on foot. Water crossing is then a
+// precondition for the whole match, not a luxury, so it is researched first.
+AIStranded :: proc(w: ^World, kingdom: int, brain: ^AIBrain) -> bool {
+	if brain == nil do return false
+	if KingdomHasTech(w, kingdom, .SeaPower) do return false
+	now := WorldCurrentTick(w)
+	if brain.landRouteValid && now < brain.landRouteTick+AI_LAND_ROUTE_INTERVAL {
+		return !brain.landRouteOpen
+	}
+	brain.landRouteValid = true
+	brain.landRouteTick = now
+	brain.landRouteOpen = AIKingdomLandRoute(w, kingdom)
+	return !brain.landRouteOpen
 }
 
 // Strongest first. Every source fires once per cooldown, so the AI spends its
@@ -357,10 +413,12 @@ AITownEconomy :: proc(
 	}
 	available := counts[.Villager]-committed
 	// Villagers drive growth, so the economy only spends the part above a
-	// half-population reserve. The military is allowed to draw deeper when the
-	// kingdom is at war or its army target is far behind.
-	economyReserve := max(2, town.citizens/2)
-	militaryReserve := max(2, town.citizens/4)
+	// reserve. The reserve used to be half the town, which a small town could
+	// never pay: with three villagers nobody could become a farmer, so food
+	// stalled, growth stalled and the town never left its first era. A quarter
+	// reserves enough for growth while letting a young town staff itself.
+	economyReserve := max(1, town.citizens/4)
+	militaryReserve := max(1, town.citizens/4)
 	// Keep a full settler party at home so the town can still pay the next
 	// charter instead of converting every villager into a job.
 	if KingdomFreeTownSlot(w, kingdom) >= 0 {
@@ -374,6 +432,15 @@ AITownEconomy :: proc(
 	buildersTarget := clamp(1+town.citizens/12, 1, 3)
 	farmerTarget := AIFarmerTarget(w, kingdom, townSlot)
 	waterTarget := AIWaterCollectorTarget(w, kingdom, townSlot)
+	// A farmer without a field brings home no food. Until the town can place
+	// another farmland, extra farmers only take villagers away from the builders
+	// who would dig the field, so cap the target by the fields that exist or are
+	// on the way, and lend the freed hands to construction.
+	pendingFarmlands := TownConstructionKindCount(w, kingdom, townSlot, .Farmland)
+	if fields := town.farmlands+pendingFarmlands+1; farmerTarget > fields {
+		farmerTarget = fields
+		buildersTarget = clamp(buildersTarget+1, 1, 4)
+	}
 	military := 0
 	for kind in ALL_UNIT_KINDS {
 		if AIKindIsWarrior(kind) do military += counts[kind]
@@ -394,8 +461,30 @@ AITownEconomy :: proc(
 		if AIQueueConversion(w, kingdom, townSlot, .WaterCollector) do return
 	}
 
+	// A people that has learned to cross water sends one explorer out. Sailing
+	// to the next island is the only way this kingdom ever learns where its
+	// neighbours live, and contact is what makes war possible at all.
+	explorerCount := counts[.Explorer]+AIPendingTo(w, kingdom, townSlot, .Explorer)
+	explorerLimit := 1
+	if UnitCanCrossWater(w, Explorer{}, kingdom) {
+		// A realm that can sail needs more than one pair of eyes: the second
+		// boat roughly doubles the chance of meeting a neighbour in a match.
+		explorerLimit = 2
+	}
+	if economyAllowed && explorerCount < explorerLimit && town.citizens >= AI_EXPLORER_MIN_CITIZENS &&
+		UnitCanCrossWater(w, Explorer{}, kingdom) {
+		if AIQueueConversion(w, kingdom, townSlot, .Explorer) do return
+	}
+
 	earlyMilitary := 2
 	if brain.aggression > 650_000 do earlyMilitary = 3
+	// Feed the town before arming it. A town that has no farmer and no water
+	// collector grows at the minimum speed, and a town that grows that slowly
+	// never earns a milestone, so it never buys a technology either. The army
+	// waits at a token garrison instead of disappearing.
+	if farmerCount < 1 || waterCount < 1 {
+		militaryTarget = min(militaryTarget, earlyMilitary)
+	}
 	if militaryAllowed && military+AIPendingMilitary(w, kingdom, townSlot) < earlyMilitary {
 		if kind, ok := AIChooseWarriorKind(w, kingdom, townSlot); ok {
 			if AIQueueConversion(w, kingdom, townSlot, kind) do return
@@ -663,9 +752,14 @@ AIDiplomacy :: proc(w: ^World, kingdom: int, brain: ^AIBrain) {
 	ownTowns := AITownCount(w, kingdom)
 	if ownTowns <= 0 do return
 
+	// Raiding an independent town sets the neutral war flag, but that is a
+	// quarry, not a war. Counting it filled the one war slot a cautious brain
+	// allows, so a realm that had cleared its independents never declared war on
+	// a rival again and no match ever ended with an eliminated kingdom.
 	warCount := 0
 	bestWarEnemy := -1
 	for other in 0 ..< KINGDOMS_CAPACITY {
+		if other == NEUTRAL_KINGDOM do continue
 		if !KingdomAtWar(w, kingdom, other) do continue
 		warCount += 1
 		if bestWarEnemy < 0 do bestWarEnemy = other
@@ -674,6 +768,7 @@ AIDiplomacy :: proc(w: ^World, kingdom: int, brain: ^AIBrain) {
 	// Keep pressure on current enemies: each town sends its share of warriors
 	// toward the nearest surviving enemy town.
 	for other in 0 ..< KINGDOMS_CAPACITY {
+		if other == NEUTRAL_KINGDOM do continue
 		if !KingdomAtWar(w, kingdom, other) do continue
 		targetTown := AINearestTownOf(w, other, kingdom)
 		if targetTown < 0 do continue
@@ -690,6 +785,44 @@ AIDiplomacy :: proc(w: ^World, kingdom: int, brain: ^AIBrain) {
 					targetTown = targetTown,
 				},
 			)
+		}
+	}
+
+	// Independents are every realm's first quarry. They sit close to a capital,
+	// they never march out, and clearing one is how a young realm grows. Sending
+	// the army out is also how a realm on its own island finally meets its
+	// neighbours: contact needs two kingdoms in the same place, and before this
+	// nobody ever left home unless a war had already been declared. Raiding is
+	// what a realm does while it is alone: once it has met a rival the army is
+	// needed for a real war, and a standing raid would occupy its only order.
+	rivalMet := false
+	for other in 0 ..< KINGDOMS_CAPACITY {
+		if other == kingdom || other == NEUTRAL_KINGDOM || !w.kingdomUsed[other] do continue
+		if KingdomsMet(w, kingdom, other) {
+			rivalMet = true
+			break
+		}
+	}
+	if warCount == 0 && !rivalMet && ownMilitary >= AI_RAID_MIN_WARRIORS &&
+		WorldCurrentTick(w) > brain.warCommitUntilTick {
+		raidTown := AINearestTownOf(w, NEUTRAL_KINGDOM, kingdom)
+		if raidTown >= 0 {
+			for townSlot in 0 ..< TOWN_CAPACITY {
+				if !w.kingdoms[kingdom].townUsed[townSlot] do continue
+				town := &w.kingdoms[kingdom].towns[townSlot]
+				if town.orderCount >= 1 do continue
+				if KingdomIssueCommand(
+					w,
+					kingdom,
+					CommandAttackTown{
+						town = townSlot,
+						targetKingdom = NEUTRAL_KINGDOM,
+						targetTown = raidTown,
+					},
+				) {
+					brain.warCommitUntilTick = WorldCurrentTick(w)+u64(AI_WAR_COMMIT_SECONDS/TOWN_SIMULATION_STEP)
+				}
+			}
 		}
 	}
 
@@ -723,6 +856,29 @@ AIDiplomacy :: proc(w: ^World, kingdom: int, brain: ^AIBrain) {
 
 	targetTown := AINearestTownOf(w, target, kingdom)
 	if targetTown < 0 do return
+	// A town holds one order at a time. A leftover raid on an independent town
+	// would keep the army at home through the whole war, so drop it first and
+	// issue the war march on the next diplomacy pass.
+	for townSlot in 0 ..< TOWN_CAPACITY {
+		if !w.kingdoms[kingdom].townUsed[townSlot] do continue
+		town := &w.kingdoms[kingdom].towns[townSlot]
+		cleared := false
+		for neutralSlot in 0 ..< TOWN_CAPACITY {
+			if !town.attackOrders[NEUTRAL_KINGDOM][neutralSlot] do continue
+			if KingdomIssueCommand(
+				w,
+				kingdom,
+				CommandStopAttack{
+					town = townSlot,
+					targetKingdom = NEUTRAL_KINGDOM,
+					targetTown = neutralSlot,
+				},
+			) {
+				cleared = true
+			}
+		}
+		if cleared do return
+	}
 	attacked := false
 	for townSlot in 0 ..< TOWN_CAPACITY {
 		if !w.kingdoms[kingdom].townUsed[townSlot] do continue
@@ -745,7 +901,11 @@ AIExpand :: proc(w: ^World, kingdom: int, brain: ^AIBrain) {
 	for townSlot in 0 ..< TOWN_CAPACITY {
 		if !w.kingdoms[kingdom].townUsed[townSlot] do continue
 		town := &w.kingdoms[kingdom].towns[townSlot]
-		if town.citizens < TOWN_FOUNDING_MIN_CITIZENS do continue
+		// A charter takes settlers, and a town that sends its people away before
+		// it can spare them collapses: two towns of three citizens are weaker
+		// than one town of eight. Found only when the mother keeps a full
+		// settlement behind.
+		if town.citizens < TOWN_FOUNDING_MIN_CITIZENS+TOWN_FOUNDING_SETTLERS do continue
 		if town.wood < TownFoundingWoodCost(w, kingdom) do continue
 		if TownUnitCount(w, kingdom, townSlot, .Villager) < TownFoundingSettlers(w, kingdom) do continue
 		if TownConstructionKindCount(w, kingdom, townSlot, .TownHall) > 0 do continue
@@ -757,9 +917,13 @@ AIExpand :: proc(w: ^World, kingdom: int, brain: ^AIBrain) {
 
 AIFoundTownAt :: proc(w: ^World, kingdom, townSlot: int) -> bool {
 	town := &w.kingdoms[kingdom].towns[townSlot]
+	// A realm that can cross water looks further than its own shore for the next
+	// charter; a land-bound one would only pay for path searches it cannot use.
+	searchSpan := 28
+	if UnitCanCrossWater(w, Builder{}, kingdom) do searchSpan = AI_SEA_FOUNDING_SPAN
 	for attempt in 0 ..< 32 {
 		angle := d32.FromRatio(i32(WorldNoiseHashInt(kingdom*31+townSlot, attempt, w.seed+0xF0D)), AI_RANDOM_Q)
-		distance := d32.Add(d32.FromInt(TOWN_FOUNDING_MIN_DISTANCE+2), d32.FromRatio(i32(WorldNoiseHashInt(attempt, kingdom, w.seed+0xF0E))*28, AI_RANDOM_Q))
+		distance := d32.Add(d32.FromInt(TOWN_FOUNDING_MIN_DISTANCE+2), d32.FromRatio(i32(WorldNoiseHashInt(attempt, kingdom, w.seed+0xF0E))*i32(searchSpan), AI_RANDOM_Q))
 		sine, cosine := d32.SinCos(angle)
 		x := WorldWrapCoordinate(int((i64(town.x+2)*d32.SCALE+i64(d32.Raw(d32.Mul(cosine, distance))))/d32.SCALE)-2, int(w.maxX))
 		y := WorldWrapCoordinate(int((i64(town.y+2)*d32.SCALE+i64(d32.Raw(d32.Mul(sine, distance))))/d32.SCALE)-2, int(w.maxY))

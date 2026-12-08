@@ -599,6 +599,9 @@ KingdomSpawn :: proc(w: ^World, x, y: int) -> (int, bool) {
 	if capital, ok := TownStart(w, x, y, i); ok {
 		w.kingdoms[i].capitalSlot = capital
 		w.kingdomUsed[i] = true
+		// The founding hall itself is a holding, so it grants the first insight
+		// at once. See CROWN_INSIGHT_START.
+		KingdomAddInsight(w, i, CROWN_INSIGHT_START)
 		return i, true
 	}
 

@@ -18,10 +18,13 @@ FIRE_SPREAD_CHUNK_RADIUS :: 1
 FIRE_SPREAD_CHANCE :: d32.Value(8*d32.SCALE/100)
 FIRE_DECORATION_DAMAGE :: d32.Value(6*d32.SCALE)
 FIRE_BUILDING_DAMAGE :: d32.Value(5*d32.SCALE)
-FIRE_UNIT_DAMAGE :: d32.Value(8*d32.SCALE)
+// A burning body loses a share of its own maximum health per second, so a
+// campfire kills a builder and merely hurts a giant. A flat number either
+// executed the town's whole labour force or was invisible to its army.
+FIRE_BURN_RATIO_PER_SECOND :: d32.Value(6*d32.SCALE/100)
 FIRE_UNIT_IGNITE_RADIUS :: d32.Value(3*d32.SCALE/2)
 FIRE_UNIT_IGNITE_CHANCE :: d32.Value(12*d32.SCALE/100)
-FIRE_UNIT_BURN_SECONDS :: 5
+FIRE_UNIT_BURN_SECONDS :: 4
 // Wind is quantized on a coarser fixed grid so the i64 dot products stay well
 // inside range at FIRE_SPREAD_RADIUS.
 FIRE_WIND_SCALE :: d32.SCALE/32
@@ -447,10 +450,11 @@ FireDamageBurningUnits :: proc(w: ^World, deltaTime: f32) {
 		if !w.unitUsed[unitSlot] do continue
 		if w.units.burning[unitSlot] <= d32.ZERO do continue
 		w.units.burning[unitSlot] = max(d32.Sub(w.units.burning[unitSlot], step), d32.ZERO)
+		damage := d32.Mul(UnitMaxHealth(w, unitSlot), d32.Mul(FIRE_BURN_RATIO_PER_SECOND, step))
 		if UnitApplyDamage(
 			w,
 			unitSlot,
-			d32.Mul(FIRE_UNIT_DAMAGE, step),
+			damage,
 			w.units.x[unitSlot],
 			w.units.y[unitSlot],
 			.Fire,
