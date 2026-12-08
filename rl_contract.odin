@@ -38,6 +38,16 @@ RLAction :: enum {
 
 RL_ACTION_COUNT :: int(RLAction.Count)
 RL_DECISION_TICKS :: 16
+// A learned kingdom commits to a war for this long before it may offer peace,
+// mirroring the scripted AI's truce timer. Without it the policy declares war,
+// attacks, and immediately sues for peace, and KingdomMakePeace cancels the
+// standing attack orders of both sides, so every siege is disbanded and two
+// learned kingdoms can never finish a match.
+// 75 s by default, close to the scripted AI's 90 s truce. Measured against the
+// deployed pool, 300 ticks beat 600 and 1200 for every profile (0.78/0.57/0.62
+// versus 0.72/0.45/0.53 at 1200), because a learned seat trained with free peace
+// needs its escape hatch back. Override with -define:RL_PEACE_LOCK_TICKS=N.
+RL_PEACE_LOCK_TICKS :: #config(RL_PEACE_LOCK_TICKS, 300)
 
 // Counts and resources are clipped to [0, 1]; target offsets are in [-1, 1].
 // Enemy town features describe visible, not merely remembered, attack candidates.
@@ -104,6 +114,10 @@ RLProfile :: struct {
 	opponent: f32, // Weight for denying enemy potential.
 	towns: f32, // Weight for controlled town count.
 	war, attack: f32, // Signed shaping for AtWar and active attacks.
+	// Terminal shaping: a win pays 1 + winSpeed*(time left fraction), a loss
+	// pays -1, and running out of time keeps no winner and pays -truncation.
+	// stepCost is charged per decision, so idling or re-deciding loses value.
+	winSpeed, truncation, stepCost: f32,
 	gamma, lambda, learningRate, entropy: f32,
 }
 
@@ -112,24 +126,28 @@ RL_PROFILES :: [?]RLProfile{
 		name = "balanced",
 		population = 0.25, military = 0.10, food = 0.05, water = 0.05,
 		hall = 0.05, milestones = 0.05, opponent = 0.5, towns = 0.05, war = 0, attack = 0,
+		winSpeed = 0.5, truncation = 0.5, stepCost = 0.0005,
 		gamma = 0.99, lambda = 0.95, learningRate = 0.001, entropy = 0.01,
 	},
 	{
 		name = "aggressive",
 		population = 0.15, military = 0.25, food = 0.02, water = 0.02,
-		hall = 0.03, milestones = 0.03, opponent = 1.5, towns = 0.05, war = 0.05, attack = 0.08,
-		gamma = 0.95, lambda = 0.90, learningRate = 0.001, entropy = 0.02,
+		hall = 0.03, milestones = 0.03, opponent = 1.5, towns = 0.10, war = 0.05, attack = 0.10,
+		winSpeed = 1.0, truncation = 1.0, stepCost = 0.001,
+		gamma = 0.97, lambda = 0.92, learningRate = 0.001, entropy = 0.02,
 	},
 	{
 		name = "economic",
 		population = 0.35, military = 0.05, food = 0.12, water = 0.12,
-		hall = 0.03, milestones = 0.10, opponent = 0.25, towns = 0.20, war = -0.03, attack = -0.03,
+		hall = 0.03, milestones = 0.10, opponent = 0.60, towns = 0.20, war = 0, attack = 0,
+		winSpeed = 0.5, truncation = 0.5, stepCost = 0.0005,
 		gamma = 0.995, lambda = 0.97, learningRate = 0.001, entropy = 0.01,
 	},
 	{
 		name = "defensive",
 		population = 0.20, military = 0.15, food = 0.10, water = 0.10,
-		hall = 0.15, milestones = 0.05, opponent = 1.0, towns = 0.05, war = -0.05, attack = -0.02,
+		hall = 0.15, milestones = 0.05, opponent = 1.0, towns = 0.10, war = -0.02, attack = 0,
+		winSpeed = 0.5, truncation = 0.75, stepCost = 0.0005,
 		gamma = 0.99, lambda = 0.95, learningRate = 0.001, entropy = 0.01,
 	},
 }
@@ -340,7 +358,8 @@ RLCandidates :: proc(w: ^World, kingdom, opponentKingdom: int, snapshot: ^RLSnap
 		legal[int(RLAction.DeclareWar)] = true
 		commands[int(RLAction.DeclareWar)] = CommandDeclareWar{other = opponentKingdom}
 	}
-	if KingdomAtWar(w, kingdom, opponentKingdom) {
+	if KingdomAtWar(w, kingdom, opponentKingdom) &&
+		WorldCurrentTick(w) >= w.kingdoms[kingdom].warStartTick[opponentKingdom]+RL_PEACE_LOCK_TICKS {
 		legal[int(RLAction.MakePeace)] = true
 		commands[int(RLAction.MakePeace)] = CommandMakePeace{other = opponentKingdom}
 	}

@@ -523,6 +523,7 @@ WorldStateHash :: proc(w: ^World) -> u64 {
 		WorldHashValue(&hash, kingdom.culture)
 		WorldHashValue(&hash, kingdom.capitalSlot)
 		WorldHashValue(&hash, kingdom.kingdomWar)
+		WorldHashValue(&hash, kingdom.warStartTick)
 		WorldHashValue(&hash, kingdom.techs)
 		WorldHashValue(&hash, kingdom.insight)
 		WorldHashValue(&hash, kingdom.coastalTownCount)

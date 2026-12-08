@@ -106,17 +106,27 @@ TrainerVectorPrepare :: proc(pool: ^TrainerVectorPool) -> bool {
 	for index in 0..<len(pool.envs) {
 		env := &pool.envs[index]
 		if env.resetNeeded {
-			env.episodeIndex += 1
-			seed := TrainerVectorEpisodeSeed(pool.config, index, env.episodeIndex)
-			if !TrainingEnvironmentReset(&env.environment, seed) {
-				fmt.eprintf("error: resetting environment %d for episode %d (seed=%d) failed\n",
-					index, env.episodeIndex+1, seed)
+			resetOk := false
+			for _ in 0..<TRAIN_RESET_ATTEMPTS {
+				env.episodeIndex += 1
+				seed := TrainerVectorEpisodeSeed(pool.config, index, env.episodeIndex)
+				if TrainingEnvironmentReset(&env.environment, seed) {
+					resetOk = true
+					break
+				}
+				fmt.eprintf("warning: environment %d could not generate seed=%d; trying the next episode seed\n",
+					index, seed)
+			}
+			if !resetOk {
+				fmt.eprintf("error: environment %d failed to reset after %d attempts\n",
+					index, TRAIN_RESET_ATTEMPTS)
 				return false
 			}
 			env.resetNeeded = false
-			game.RLObserve(env.environment.world, TRAIN_KINGDOM, TRAIN_OPPONENT,
+			opponent := TrainingPrimaryOpponent(&env.environment, TRAIN_KINGDOM)
+			game.RLObserve(env.environment.world, TRAIN_KINGDOM, opponent,
 				&env.observation, env.environment.maxTicks)
-			game.RLLegalActions(env.environment.world, TRAIN_KINGDOM, TRAIN_OPPONENT, &env.legal)
+			game.RLLegalActions(env.environment.world, TRAIN_KINGDOM, opponent, &env.legal)
 		} else {
 			env.observation = env.nextObservation
 			env.legal = env.nextLegal
@@ -139,18 +149,18 @@ TrainerVectorPrepare :: proc(pool: ^TrainerVectorPool) -> bool {
 
 TrainerVectorStep :: proc(pool: ^TrainerVectorPool, index: int) {
 	env := &pool.envs[index]
-	reward, terminated, truncated := TrainingStep(
-		&env.environment, env.action, TRAIN_KINGDOM, TRAIN_OPPONENT)
+	reward, terminated, truncated := TrainingStep(&env.environment, env.action, TRAIN_KINGDOM)
 	env.reward, env.terminated, env.truncated = reward, terminated, truncated
 	env.episodeReturn += f64(reward)
 	env.episodeLength += 1
 	if terminated || truncated {
 		env.episodes += 1
 		if terminated {
-			if env.environment.world.kingdomUsed[TRAIN_OPPONENT] {
-				env.losses += 1
-			} else {
+			if TrainingAliveCount(&env.environment) == 1 &&
+				env.environment.world.kingdomUsed[TRAIN_KINGDOM] {
 				env.wins += 1
+			} else {
+				env.losses += 1
 			}
 		} else {
 			env.truncations += 1
@@ -161,8 +171,9 @@ TrainerVectorStep :: proc(pool: ^TrainerVectorPool, index: int) {
 		return
 	}
 	w := env.environment.world
-	game.RLObserve(w, TRAIN_KINGDOM, TRAIN_OPPONENT, &env.nextObservation, env.environment.maxTicks)
-	game.RLLegalActions(w, TRAIN_KINGDOM, TRAIN_OPPONENT, &env.nextLegal)
+	opponent := TrainingPrimaryOpponent(&env.environment, TRAIN_KINGDOM)
+	game.RLObserve(w, TRAIN_KINGDOM, opponent, &env.nextObservation, env.environment.maxTicks)
+	game.RLLegalActions(w, TRAIN_KINGDOM, opponent, &env.nextLegal)
 }
 
 TrainerVectorWorkerLoop :: proc(t: ^thread.Thread) {
@@ -299,15 +310,25 @@ TrainerVectorCollect :: proc(config: TrainerConfig, agent: ^TrainerAgent) -> (st
 	for index in 0..<envCount {
 		env := &pool.envs[index]
 		seed := TrainerVectorEpisodeSeed(config, index, 0)
+		// A mixed curriculum keeps the advanced-action signal from developed
+		// worlds while the other worlds train from the real, undeveloped start.
+		developed := config.developedStart || index*100 < envCount*config.startMix
+		// A free-for-all world is much harder than a duel, so only the requested
+		// share of worlds grows extra scripted kingdoms.
+		kingdoms := TRAIN_KINGDOM_COUNT
+		if config.kingdoms > TRAIN_KINGDOM_COUNT && index*100 < envCount*config.multiMix {
+			kingdoms = config.kingdoms
+		}
 		if !TrainingEnvironmentInit(&env.environment, seed, config.mapSize, config.maxTicks,
-			config.profile, config.developedStart) {
+			config.profile, developed, kingdoms, config.leaguePolicy) {
 			fmt.eprintf("error: environment %d initialization failed (seed=%d, map-size=%d, max-ticks=%d)\n",
 				index, seed, config.mapSize, config.maxTicks)
 			return 1
 		}
-		game.RLObserve(env.environment.world, TRAIN_KINGDOM, TRAIN_OPPONENT,
+		opponent := TrainingPrimaryOpponent(&env.environment, TRAIN_KINGDOM)
+		game.RLObserve(env.environment.world, TRAIN_KINGDOM, opponent,
 			&env.observation, env.environment.maxTicks)
-		game.RLLegalActions(env.environment.world, TRAIN_KINGDOM, TRAIN_OPPONENT, &env.legal)
+		game.RLLegalActions(env.environment.world, TRAIN_KINGDOM, opponent, &env.legal)
 		// The first prepare consumes the "next" slot; seed it with the initial state.
 		env.nextObservation = env.observation
 		env.nextLegal = env.legal
@@ -329,9 +350,10 @@ TrainerVectorCollect :: proc(config: TrainerConfig, agent: ^TrainerAgent) -> (st
 		TrainerVectorBarrierAwait(&pool.start)
 	}
 
-	fmt.printf("Training: updates=%d rollout=%d envs=%d max-ticks=%d map-size=%d seed=%d profile=%s developed-start=%v steps-limit=%d\n",
-		config.updates, config.rollout, envCount, config.maxTicks, config.mapSize, config.seed,
-		config.profile.name, config.developedStart, config.maxSteps)
+	fmt.printf("Training: updates=%d rollout=%d envs=%d start-mix=%d kingdoms=%d multi-mix=%d max-ticks=%d map-size=%d seed=%d profile=%s developed-start=%v league=%q steps-limit=%d\n",
+		config.updates, config.rollout, envCount, config.startMix, config.kingdoms, config.multiMix,
+		config.maxTicks, config.mapSize, config.seed, config.profile.name, config.developedStart,
+		config.leaguePolicy, config.maxSteps)
 
 	transitions: u64
 	fits := 0
@@ -401,13 +423,16 @@ TrainerVectorCollect :: proc(config: TrainerConfig, agent: ^TrainerAgent) -> (st
 			episodeLength += env.episodeLength
 		}
 		completed := afterEpisodes-beforeEpisodes
-		terminals := afterWins+afterLosses-beforeWins-beforeLosses
+		wins := afterWins-beforeWins
+		losses := afterLosses-beforeLosses
+		terminals := wins+losses
 		truncations := afterTruncations-beforeTruncations
 		completedReturn := afterReturn-beforeReturn
 		fits += 1
 		fmt.printf("Fit %d/%d: samples=%d transitions=%d minibatches=%d policy=%.5f value=%.5f entropy=%.5f KL=%.5f EV=%.5f episodes=%d terminated=%d truncated=%d",
 			update, config.updates, samples, transitions, stats.updates, stats.policyLoss, stats.valueLoss,
 			stats.entropy, stats.approximateKL, stats.explainedVariance, completed, terminals, truncations)
+		if completed > 0 do fmt.printf(" wins=%d losses=%d win-rate=%.2f", wins, losses, f64(wins)/f64(completed))
 		if completed > 0 do fmt.printf(" mean-episode-return=%.5f", completedReturn/f64(completed))
 		fmt.printf(" ongoing-episode-steps=%d\n", episodeLength)
 		if config.maxSteps != 0 && transitions >= config.maxSteps do break

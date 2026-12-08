@@ -151,23 +151,45 @@ LearnedManageOtherTowns :: proc(w: ^World, kingdom, capital: int, brain: ^AIBrai
 	}
 }
 
+// The scripted half of a learned kingdom: timer-driven orders, technology,
+// non-capital town economy and the capital's combat building. The trainer calls
+// the same proc for its learner, so the training seat is the hybrid the game
+// actually deploys instead of a stripped-down variant.
+// Runs every tick: the order timers and their ability use.
+LearnedAssistOrders :: proc(w: ^World, kingdom: int, brain: ^AIBrain, deltaTime: f32) {
+	if w == nil || brain == nil do return
+	_, orders, _, _ := AIBrainTimersUpdate(w, kingdom, deltaTime, brain)
+	if orders do AIUseOrders(w, kingdom)
+}
+
+// Runs once per policy decision: technology, non-capital town economy and the
+// capital's combat building.
+LearnedAssistDecision :: proc(
+	w: ^World,
+	kingdom: int,
+	brain: ^AIBrain,
+	capital: int,
+	counts: ^[UnitKind]int,
+) {
+	if w == nil || brain == nil do return
+	AITechUpdate(w, kingdom)
+	LearnedManageOtherTowns(w, kingdom, capital, brain)
+	if capital >= 0 && counts != nil do AITryCombatBuilding(w, kingdom, capital, counts)
+}
+
 LearnedControllerUpdate :: proc(w: ^World, kingdom: int, deltaTime: f32, learned: ^LearnedBrain) {
 	if learned == nil do return
 	if !learned.ready {
 		AIControllerUpdate(w, kingdom, deltaTime, &learned.brain)
 		return
 	}
-	_, orders, _, _ := AIBrainTimersUpdate(w, kingdom, deltaTime, &learned.brain)
-	if orders do AIUseOrders(w, kingdom)
+	LearnedAssistOrders(w, kingdom, &learned.brain, deltaTime)
 	if WorldCurrentTick(w)%u64(RL_DECISION_TICKS) != 0 do return
-	AITechUpdate(w, kingdom)
-	capital := w.kingdoms[kingdom].capitalSlot
-	LearnedManageOtherTowns(w, kingdom, capital, &learned.brain)
 	opponent := RLNearestOpponent(w, kingdom)
 	if opponent < 0 do return
 	snapshot := RLCollect(w, kingdom, opponent)
 	if snapshot.capital < 0 do return
-	AITryCombatBuilding(w, kingdom, snapshot.capital, &snapshot.counts)
+	LearnedAssistDecision(w, kingdom, &learned.brain, snapshot.capital, &snapshot.counts)
 	observation: [RL_OBSERVATION_WIDTH]f32
 	RLEncode(w, &snapshot, &observation, RL_DEPLOY_MAX_TICKS)
 	legal, commands := RLCandidates(w, kingdom, opponent, &snapshot)

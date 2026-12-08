@@ -39,7 +39,11 @@ TrainerConfig :: struct {
 	benchmarkMode: bool,
 	benchmarkDir: string,
 	developedStart: bool,
+	kingdoms: int, // Maximum kingdoms per match; the learner always holds kingdom 0.
+	multiMix: int, // Percent of worlds that use the full --kingdoms count.
+	leaguePolicy: string, // Optional policy driving kingdom 1 instead of the scripted AI.
 	envs: int, // Parallel collection worlds; 1 keeps the single-world loop.
+	startMix: int, // Percent of worlds that start developed; 0 means none.
 }
 
 TrainerUsage :: proc() {
@@ -48,6 +52,13 @@ TrainerUsage :: proc() {
   --updates N       Maximum PPO fits (1..100000; default 1)
   --rollout N       Transitions per fit (1..65536; default 8)
   --envs N          Worlds stepped in parallel while training (1..33; default 1)
+  --start-mix N     Percent of those worlds started developed (0..100; needs --envs > 1)
+  --kingdoms N      Maximum kingdoms per match, 2..4 (default 2); kingdom 0 is the
+                    learner and every other kingdom is run by the scripted AI
+  --multi-mix N     Percent of worlds that use the full --kingdoms count, the rest
+                    stay at two kingdoms (0..100; needs --kingdoms > 2 and --envs > 1)
+  --league-policy PATH  Train against this policy in kingdom 1 instead of the
+                    scripted AI (training only)
   --max-ticks N     Episode time limit in simulation ticks (1..1000000; default 128)
   --map-size N      Square map dimension (64..1024; default 128)
   --seed N          Unsigned decimal world and learner seed (default 1)
@@ -115,7 +126,7 @@ TrainerParseArgs :: proc(args: []string) -> (config: TrainerConfig, run, ok: boo
 	config = {
 		updates = 1, rollout = 8, maxTicks = 128, mapSize = 128,
 		seed = 1, policyPath = "training.policy", profile = TRAINING_PROFILES[0],
-		evalEpisodes = 10, benchmarkDir = "models", envs = 1,
+		evalEpisodes = 10, benchmarkDir = "models", envs = 1, kingdoms = TRAIN_KINGDOM_COUNT,
 	}
 	index := 0
 	for index < len(args) {
@@ -162,7 +173,7 @@ TrainerParseArgs :: proc(args: []string) -> (config: TrainerConfig, run, ok: boo
 			return config, false, false
 		}
 		switch name {
-		case "--updates", "--rollout", "--max-ticks", "--map-size", "--seed", "--steps", "--eval-episodes", "--envs":
+		case "--updates", "--rollout", "--max-ticks", "--map-size", "--seed", "--steps", "--eval-episodes", "--envs", "--start-mix", "--kingdoms", "--multi-mix":
 			limit := max(u64)
 			minimum: u64 = 1
 			switch name {
@@ -174,6 +185,8 @@ TrainerParseArgs :: proc(args: []string) -> (config: TrainerConfig, run, ok: boo
 			case "--steps":         limit = 1_000_000_000
 			case "--eval-episodes": limit = 100_000
 			case "--envs":          limit = TRAIN_VECTOR_ENVS_MAX
+			case "--start-mix", "--multi-mix": minimum, limit = 0, 100
+			case "--kingdoms":      minimum, limit = TRAIN_KINGDOMS_MIN, TRAIN_KINGDOMS_MAX
 			}
 			number, valid := TrainerParseUnsigned(value, limit)
 			if !valid || number < minimum {
@@ -189,6 +202,9 @@ TrainerParseArgs :: proc(args: []string) -> (config: TrainerConfig, run, ok: boo
 			case "--steps":         config.maxSteps = number
 			case "--eval-episodes": config.evalEpisodes = int(number)
 			case "--envs":          config.envs = int(number)
+			case "--start-mix":     config.startMix = int(number)
+			case "--multi-mix":     config.multiMix = int(number)
+			case "--kingdoms":      config.kingdoms = int(number)
 			}
 		case "--policy":
 			config.policyPath = value
@@ -200,6 +216,8 @@ TrainerParseArgs :: proc(args: []string) -> (config: TrainerConfig, run, ok: boo
 			config.opponentPolicyPath = value
 		case "--benchmark-dir":
 			config.benchmarkDir = value
+		case "--league-policy":
+			config.leaguePolicy = value
 		case "--profile":
 			profile, profileOk := game.RLProfileFind(value)
 			if !profileOk {
@@ -237,6 +255,30 @@ TrainerParseArgs :: proc(args: []string) -> (config: TrainerConfig, run, ok: boo
 			fmt.eprintln("error: --envs cannot exceed --rollout")
 			return config, false, false
 		}
+	}
+	if config.leaguePolicy != "" {
+		if config.evalMode || config.duelMode || config.benchmarkMode {
+			fmt.eprintln("error: --league-policy is only valid while training")
+			return config, false, false
+		}
+		if config.kingdoms > TRAIN_KINGDOM_COUNT {
+			fmt.eprintln("error: --league-policy supports two kingdoms; drop --kingdoms")
+			return config, false, false
+		}
+	}
+	if config.multiMix > 0 {
+		if config.envs <= 1 {
+			fmt.eprintln("error: --multi-mix needs --envs greater than 1")
+			return config, false, false
+		}
+		if config.kingdoms <= TRAIN_KINGDOM_COUNT {
+			fmt.eprintln("error: --multi-mix needs --kingdoms greater than 2")
+			return config, false, false
+		}
+	}
+	if config.startMix > 0 && config.envs <= 1 {
+		fmt.eprintln("error: --start-mix needs --envs greater than 1")
+		return config, false, false
 	}
 	for path in ([2]string{config.checkpointPath, config.resumePath}) {
 		if path == "" do continue
@@ -510,15 +552,16 @@ TrainerEvaluateEpisodes :: proc(config: TrainerConfig, environment: ^TrainingEnv
 			}
 			observation: [TRAIN_OBSERVATION_WIDTH]f32
 			legal: [TRAIN_ACTION_COUNT]bool
-			game.RLObserve(environment.world, TRAIN_KINGDOM, TRAIN_OPPONENT, &observation, environment.maxTicks)
-			game.RLLegalActions(environment.world, TRAIN_KINGDOM, TRAIN_OPPONENT, &legal)
+			opponent := TrainingPrimaryOpponent(environment, TRAIN_KINGDOM)
+			game.RLObserve(environment.world, TRAIN_KINGDOM, opponent, &observation, environment.maxTicks)
+			game.RLLegalActions(environment.world, TRAIN_KINGDOM, opponent, &legal)
 			action, _, actionError := nn.PolicyRuntimeAction(runtime, observation[:], legal[:], .Greedy)
 			if actionError != .None {
 				fmt.eprintf("error: action selection failed in episode %d at tick %d: %v\n",
 					episode+1, game.WorldCurrentTick(environment.world), actionError)
 				return false
 			}
-			reward, stepTerminated, stepTruncated := TrainingStep(environment, action, TRAIN_KINGDOM, TRAIN_OPPONENT)
+			reward, stepTerminated, stepTruncated := TrainingStep(environment, action, TRAIN_KINGDOM)
 			episodeReturn += f64(reward)
 			episodeSteps += 1
 			stats.actionCounts[action] += 1
@@ -527,7 +570,8 @@ TrainerEvaluateEpisodes :: proc(config: TrainerConfig, environment: ^TrainingEnv
 		stats.episodes += 1
 		outcome := "truncated"
 		if terminated {
-			if !environment.world.kingdomUsed[TRAIN_OPPONENT] {
+			if TrainingAliveCount(environment) == 1 &&
+				environment.world.kingdomUsed[TRAIN_KINGDOM] {
 				outcome = "win"
 				stats.wins += 1
 			} else {
@@ -578,7 +622,7 @@ TrainerEvaluatePolicy :: proc(config: TrainerConfig, policyPath: string, stats: 
 	}
 
 	environment: TrainingEnvironment
-	if !TrainingEnvironmentInit(&environment, config.seed, config.mapSize, config.maxTicks, config.profile, config.developedStart) {
+	if !TrainingEnvironmentInit(&environment, config.seed, config.mapSize, config.maxTicks, config.profile, config.developedStart, config.kingdoms, config.leaguePolicy) {
 		fmt.eprintf("error: environment initialization failed (seed=%d, map-size=%d, max-ticks=%d, profile=%s)\n",
 			config.seed, config.mapSize, config.maxTicks, config.profile.name)
 		return false
@@ -589,7 +633,7 @@ TrainerEvaluatePolicy :: proc(config: TrainerConfig, policyPath: string, stats: 
 
 TrainerEvaluateScripted :: proc(config: TrainerConfig, stats: ^TrainerEvalStats, verbose: bool) -> (ok: bool) {
 	environment: TrainingEnvironment
-	if !TrainingEnvironmentInit(&environment, config.seed, config.mapSize, config.maxTicks, config.profile, config.developedStart) {
+	if !TrainingEnvironmentInit(&environment, config.seed, config.mapSize, config.maxTicks, config.profile, config.developedStart, config.kingdoms, config.leaguePolicy) {
 		fmt.eprintf("error: environment initialization failed (seed=%d, map-size=%d, max-ticks=%d, profile=%s)\n",
 			config.seed, config.mapSize, config.maxTicks, config.profile.name)
 		return false
@@ -614,9 +658,9 @@ TrainerBenchmark :: proc(config: TrainerConfig) -> (status: int) {
 		fmt.eprintf("error: no .policy files found in %q\n", config.benchmarkDir)
 		return 1
 	}
-	fmt.printf("Benchmark: dir=%s policies=%d episodes=%d max-ticks=%d map-size=%d seed=%d profile=%s developed-start=%v\n",
+	fmt.printf("Benchmark: dir=%s policies=%d episodes=%d max-ticks=%d map-size=%d seed=%d profile=%s developed-start=%v kingdoms=%d\n",
 		config.benchmarkDir, len(paths), config.evalEpisodes, config.maxTicks, config.mapSize,
-		config.seed, config.profile.name, config.developedStart)
+		config.seed, config.profile.name, config.developedStart, config.kingdoms)
 	baseline: TrainerEvalStats
 	if !TrainerEvaluateScripted(config, &baseline, false) {
 		fmt.eprintln("error: scripted baseline evaluation failed")
@@ -686,7 +730,7 @@ TrainerRun :: proc(config: TrainerConfig) -> (status: int) {
 	if config.envs > 1 do return TrainerVectorCollect(config, &agent)
 
 	environment: TrainingEnvironment
-	if !TrainingEnvironmentInit(&environment, config.seed, config.mapSize, config.maxTicks, config.profile, config.developedStart) {
+	if !TrainingEnvironmentInit(&environment, config.seed, config.mapSize, config.maxTicks, config.profile, config.developedStart, config.kingdoms, config.leaguePolicy) {
 		fmt.eprintf("error: environment initialization failed (seed=%d, map-size=%d, max-ticks=%d, profile=%s)\n",
 			config.seed, config.mapSize, config.maxTicks, config.profile.name)
 		return 1
@@ -698,9 +742,10 @@ TrainerRun :: proc(config: TrainerConfig) -> (status: int) {
 		fmt.eprintln("error: PPO rollout is unavailable")
 		return 1
 	}
-	fmt.printf("Training: updates=%d rollout=%d max-ticks=%d map-size=%d seed=%d profile=%s developed-start=%v steps-limit=%d\n",
+	fmt.printf("Training: updates=%d rollout=%d max-ticks=%d map-size=%d seed=%d profile=%s developed-start=%v kingdoms=%d multi-mix=%d league=%q steps-limit=%d\n",
 		config.updates, config.rollout, config.maxTicks, config.mapSize, config.seed,
-		config.profile.name, config.developedStart, config.maxSteps)
+		config.profile.name, config.developedStart, config.kingdoms, config.multiMix,
+		config.leaguePolicy, config.maxSteps)
 
 	transitions: u64
 	episodeIndex: u64
@@ -713,28 +758,37 @@ TrainerRun :: proc(config: TrainerConfig) -> (status: int) {
 		completedReturn: f64
 		for !nn.PPOAgentRolloutFull(&agent) && (config.maxSteps == 0 || transitions < config.maxSteps) {
 			if resetNeeded {
-				episodeIndex += 1
-				episodeSeed := config.seed ~ episodeIndex
-				if !TrainingEnvironmentReset(&environment, episodeSeed) {
-					fmt.eprintf("error: resetting environment for episode %d (seed=%d) failed\n", episodeIndex+1, episodeSeed)
+				resetOk := false
+				for _ in 0..<TRAIN_RESET_ATTEMPTS {
+					episodeIndex += 1
+					episodeSeed := config.seed ~ episodeIndex
+					if TrainingEnvironmentReset(&environment, episodeSeed) {
+						resetOk = true
+						break
+					}
+					fmt.eprintf("warning: environment could not generate seed=%d; trying the next episode seed\n", episodeSeed)
+				}
+				if !resetOk {
+					fmt.eprintf("error: environment failed to reset after %d attempts\n", TRAIN_RESET_ATTEMPTS)
 					return 1
 				}
 				resetNeeded = false
 			}
 			observation: [TRAIN_OBSERVATION_WIDTH]f32
 			legal: [TRAIN_ACTION_COUNT]bool
-			game.RLObserve(environment.world, TRAIN_KINGDOM, TRAIN_OPPONENT, &observation, environment.maxTicks)
-			game.RLLegalActions(environment.world, TRAIN_KINGDOM, TRAIN_OPPONENT, &legal)
+			opponent := TrainingPrimaryOpponent(&environment, TRAIN_KINGDOM)
+			game.RLObserve(environment.world, TRAIN_KINGDOM, opponent, &observation, environment.maxTicks)
+			game.RLLegalActions(environment.world, TRAIN_KINGDOM, opponent, &legal)
 			action := nn.PPOAgentAct(&agent, observation[:], legal[:], .Stochastic)
 			if action.error != .None {
 				fmt.eprintf("error: selecting an action at transition %d failed: %v\n", transitions+1, action.error)
 				return 1
 			}
-			reward, terminated, truncated := TrainingStep(&environment, action.action, TRAIN_KINGDOM, TRAIN_OPPONENT)
+			reward, terminated, truncated := TrainingStep(&environment, action.action, TRAIN_KINGDOM)
 			nextObservation: [TRAIN_OBSERVATION_WIDTH]f32
 			next: []f32
 			if !terminated {
-				game.RLObserve(environment.world, TRAIN_KINGDOM, TRAIN_OPPONENT, &nextObservation, environment.maxTicks)
+				game.RLObserve(environment.world, TRAIN_KINGDOM, opponent, &nextObservation, environment.maxTicks)
 				next = nextObservation[:]
 			}
 			observeError := nn.PPOAgentObserve(&agent, reward, terminated, truncated, next)

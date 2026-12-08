@@ -4,8 +4,28 @@ import game "../.."
 import nn "../../poseidon/nn"
 import "core:fmt"
 
-// Headless two-policy duel. Both kingdoms use the same contract; the scripted
-// AI and other game systems are bypassed. Development tool only.
+// Duel seats must be structurally symmetric. WorldInit leaves every kingdom
+// except the local one under the scripted AIBrain, so kingdom 1 would run a full
+// scripted game (economy buildings, worker assignment, tech, expansion,
+// diplomacy, milestones) on top of its policy while the RL kingdom gets none of
+// that; measured mirror matches showed kingdom 1 winning 10-35% against an
+// identical policy. Dropping the scripted controller leaves both seats
+// policy-only. TrainingDuelStep still applies the same scripted tech and
+// combat-building pass to both kingdoms, so neither side loses the shared parts.
+TrainingDuelNeutralize :: proc(env: ^TrainingEnvironment) {
+	w := env.world
+	if w == nil do return
+	switch &controller in w.controllers[TRAIN_OPPONENT] {
+	case game.LearnedBrain:
+		game.LearnedBrainDestroy(&controller)
+	case game.Human, game.AIBrain:
+	}
+	w.controllers[TRAIN_OPPONENT] = game.Human{}
+	w.humanKingdoms += {TRAIN_OPPONENT}
+}
+
+// Headless two-policy duel. Both kingdoms use the same contract and no scripted
+// controller plays either seat. Development tool only.
 TrainingDuelStep :: proc(env: ^TrainingEnvironment, action0, action1: int) -> (
 	reward0, reward1: f32, terminated, truncated: bool,
 ) {
@@ -14,10 +34,10 @@ TrainingDuelStep :: proc(env: ^TrainingEnvironment, action0, action1: int) -> (
 	w := env.world
 	before0 := game.RLCollect(w, TRAIN_KINGDOM, TRAIN_OPPONENT)
 	before1 := game.RLCollect(w, TRAIN_OPPONENT, TRAIN_KINGDOM)
-	game.AITechUpdate(w, TRAIN_KINGDOM)
-	game.AITechUpdate(w, TRAIN_OPPONENT)
-	if before0.capital >= 0 do game.AITryCombatBuilding(w, TRAIN_KINGDOM, before0.capital, &before0.counts)
-	if before1.capital >= 0 do game.AITryCombatBuilding(w, TRAIN_OPPONENT, before1.capital, &before1.counts)
+	game.LearnedAssistOrders(w, TRAIN_KINGDOM, &env.assist, TRAIN_DECISION_SECONDS)
+	game.LearnedAssistOrders(w, TRAIN_OPPONENT, &env.assistOpponent, TRAIN_DECISION_SECONDS)
+	game.LearnedAssistDecision(w, TRAIN_KINGDOM, &env.assist, before0.capital, &before0.counts)
+	game.LearnedAssistDecision(w, TRAIN_OPPONENT, &env.assistOpponent, before1.capital, &before1.counts)
 	observation0, observation1: [TRAIN_OBSERVATION_WIDTH]f32
 	game.RLEncode(w, &before0, &observation0, env.maxTicks)
 	game.RLEncode(w, &before1, &observation1, env.maxTicks)
@@ -43,12 +63,12 @@ TrainingDuelStep :: proc(env: ^TrainingEnvironment, action0, action1: int) -> (
 		if !alive0 || !alive1 {
 			env.terminated = true
 			if alive0 {
-				reward0 += 1
+				reward0 += TrainingWinReward(env)
 			} else {
 				reward0 -= 1
 			}
 			if alive1 {
-				reward1 += 1
+				reward1 += TrainingWinReward(env)
 			} else {
 				reward1 -= 1
 			}
@@ -56,6 +76,12 @@ TrainingDuelStep :: proc(env: ^TrainingEnvironment, action0, action1: int) -> (
 		}
 	}
 	if !env.terminated && game.WorldCurrentTick(w) >= u64(env.maxTicks) do env.truncated = true
+	if env.truncated {
+		reward0 -= env.profile.truncation
+		reward1 -= env.profile.truncation
+	}
+	reward0 -= env.profile.stepCost
+	reward1 -= env.profile.stepCost
 
 	after0 := game.RLCollect(w, TRAIN_KINGDOM, TRAIN_OPPONENT)
 	after1 := game.RLCollect(w, TRAIN_OPPONENT, TRAIN_KINGDOM)
@@ -115,8 +141,9 @@ TrainerDuel :: proc(config: TrainerConfig) -> (status: int) {
 		return 1
 	}
 	defer TrainingEnvironmentDeinit(&environment)
+	TrainingDuelNeutralize(&environment)
 
-	fmt.printf("Duel: policy0=%s policy1=%s episodes=%d max-ticks=%d map-size=%d seed=%d profile=%s\n",
+	fmt.printf("Duel: policy0=%s policy1=%s episodes=%d max-ticks=%d map-size=%d seed=%d profile=%s seats=policy-only\n",
 		config.policyPath, config.opponentPolicyPath, config.evalEpisodes, config.maxTicks,
 		config.mapSize, config.seed, config.profile.name)
 	wins0, wins1, draws, truncations := 0, 0, 0, 0
@@ -130,6 +157,7 @@ TrainerDuel :: proc(config: TrainerConfig) -> (status: int) {
 				fmt.eprintf("error: resetting environment for episode %d (seed=%d) failed\n", episode+1, episodeSeed)
 				return 1
 			}
+			TrainingDuelNeutralize(&environment)
 		}
 		if !nn.PolicyRuntimeResetEpisode(&runtime0) || !nn.PolicyRuntimeResetEpisode(&runtime1) {
 			fmt.eprintf("error: resetting policy runtime for episode %d failed\n", episode+1)

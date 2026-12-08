@@ -85,6 +85,8 @@ Kingdom :: struct {
 	towns: #soa [TOWN_CAPACITY]Town,
 	townUsed: [TOWN_CAPACITY]bool,
 	kingdomWar: [KINGDOM_SLOTS]bool,
+	// Tick the current war with each slot started, used by the RL peace lock.
+	warStartTick: [KINGDOM_SLOTS]u64,
 	techs: bit_set[CrownTech],
 	insight: int,
 	coastalTownCount: int,
@@ -1429,6 +1431,9 @@ TownStartAttack :: proc(w: ^World, kingdomSlotA, townSlotA, kingdomSlotB, townSl
 		if kingdomSlotA == NEUTRAL_KINGDOM do return false
 		w.kingdoms[kingdomSlotA].kingdomWar[NEUTRAL_KINGDOM] = true
 		w.kingdoms[NEUTRAL_KINGDOM].kingdomWar[kingdomSlotA] = true
+		now := WorldCurrentTick(w)
+		w.kingdoms[kingdomSlotA].warStartTick[NEUTRAL_KINGDOM] = now
+		w.kingdoms[NEUTRAL_KINGDOM].warStartTick[kingdomSlotA] = now
 		w.kingdoms[kingdomSlotA].towns[townSlotA].attackOrders[NEUTRAL_KINGDOM][townSlotB] = true
 		w.kingdoms[NEUTRAL_KINGDOM].towns[townSlotB].attackedBy[kingdomSlotA][townSlotA] = true
 		TownOrdersRebuild(w, kingdomSlotA, townSlotA)
@@ -1549,6 +1554,9 @@ KingdomDeclareWar :: proc(w: ^World, kingdomSlotA, kingdomSlotB: int) -> bool {
 	if !KingdomCanDeclareWar(w, kingdomSlotA, kingdomSlotB) do return false
 	w.kingdoms[kingdomSlotA].kingdomWar[kingdomSlotB] = true
 	w.kingdoms[kingdomSlotB].kingdomWar[kingdomSlotA] = true
+	now := WorldCurrentTick(w)
+	w.kingdoms[kingdomSlotA].warStartTick[kingdomSlotB] = now
+	w.kingdoms[kingdomSlotB].warStartTick[kingdomSlotA] = now
 	KingdomBreakDefenses(w, kingdomSlotA, kingdomSlotB)
 	if kingdomSlotA == w.observerKingdom {
 		WorldAlertAdd(w, .WarDeclared, kingdomSlotA, -1, kingdomSlotB, 0, 0)
@@ -1572,6 +1580,8 @@ KingdomMakePeace :: proc(w: ^World, kingdomA, kingdomB: int) {
 
 	w.kingdoms[kingdomA].kingdomWar[kingdomB] = false
 	w.kingdoms[kingdomB].kingdomWar[kingdomA] = false
+	w.kingdoms[kingdomA].warStartTick[kingdomB] = 0
+	w.kingdoms[kingdomB].warStartTick[kingdomA] = 0
 
 	for pair in 0..<2 {
 		attacker := kingdomA
@@ -1727,8 +1737,10 @@ KingdomEndWar :: proc(w: ^World, kingdomSlot: int) {
 
 	for other in 0..<KINGDOM_SLOTS {
 		w.kingdoms[kingdomSlot].kingdomWar[other] = false
+		w.kingdoms[kingdomSlot].warStartTick[other] = 0
 		if other == kingdomSlot do continue
 		w.kingdoms[other].kingdomWar[kingdomSlot] = false
+		w.kingdoms[other].warStartTick[kingdomSlot] = 0
 		if !w.kingdomUsed[other] do continue
 		for townSlot in 0..<TOWN_CAPACITY {
 			if !w.kingdoms[other].townUsed[townSlot] do continue

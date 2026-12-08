@@ -17,7 +17,7 @@ odin run cmd/train -extra-linker-flags:msvcrt.lib -- --updates 1 --rollout 8 --m
 
 Add `-extra-linker-flags:msvcrt.lib` before `--` to the other `odin run` examples below when using this Windows toolchain. Do not substitute the static `libcmt.lib`, which conflicts with raylib's dynamic CRT and can cause linker errors. The resulting executable requires the Microsoft Visual C++ runtime on the target machine.
 
-This is headless, single-process, single-threaded training of kingdom 0 against the existing scripted kingdom 1. It uses a stochastic masked categorical PPO actor and a scalar critic. The defaults are a small smoke run, not a claim that the resulting policy will be competent. Game-world allocation, generation, and simulation can still be expensive; runtime depends on the machine and map.
+This is headless, single-process training of kingdom 0 against the existing scripted kingdom 1 (`--kingdoms 2`) or against several scripted kingdoms (`--kingdoms 3` or `4`). It uses a stochastic masked categorical PPO actor and a scalar critic. The defaults are a small smoke run, not a claim that the resulting policy will be competent. Game-world allocation, generation, and simulation can still be expensive; runtime depends on the machine and map.
 
 ## Options
 
@@ -28,6 +28,10 @@ Options accept either `--name value` or `--name=value`. Numeric values must be d
 | `--updates N` | `1` | Maximum PPO fits, 1–100000. |
 | `--rollout N` | `8` | Maximum transitions collected per fit, 1–65536. A rollout can cross episode boundaries. |
 | `--envs N` | `1` | Worlds stepped in parallel while training, 2–33. `1` uses the single-world collector. Must not exceed `--rollout`; rejected with `--eval`, `--duel`, and `--benchmark`. |
+| `--start-mix N` | `0` | Percent of the `--envs` worlds that start with the developed curriculum; the rest start undeveloped. Needs `--envs` greater than 1. |
+| `--kingdoms N` | `2` | Maximum kingdoms per match, 2–4. Kingdom 0 is the learner; every other kingdom runs the scripted AI. With three or more kingdoms the action set targets the learner's nearest living rival and the shaping averages over all rivals. |
+| `--league-policy PATH` | none | Drive kingdom 1 with this policy instead of the scripted AI (training only, two kingdoms). The league seat gets the same command path, cadence and scripted tech/combat-building passes as the learner and no scripted economy, so matches are policy against policy. |
+| `--multi-mix N` | `0` | Percent of the `--envs` worlds that use the full `--kingdoms` count; the rest stay at two kingdoms. Needs `--kingdoms` greater than 2 and `--envs` greater than 1. |
 | `--max-ticks N` | `128` | Episode time limit in **simulation ticks**, 1–1000000. One policy decision advances up to 16 ticks, stopping earlier at an episode boundary. |
 | `--map-size N` | `128` | Width and height of the square generated map, 64–1024. Generation can still fail for particular settings or seeds. |
 | `--seed N` | `1` | Unsigned 64-bit decimal base seed for the first world and learner RNG initialization. |
@@ -59,6 +63,29 @@ To continue training, use a different policy path and optionally replace the che
 odin run cmd/train -- --updates 4 --rollout 8 --seed 42 --resume trainer.ckpt --checkpoint trainer.ckpt --policy policy-next.bin
 ```
 
+### League training
+
+`--league-policy` swaps the scripted opponent for a policy. Both seats are then policy-only: the league kingdom's controller is inert, exactly like the learner's, and both receive the same `AITechUpdate` and `AITryCombatBuilding`-style passes. Use it to train against a pool member instead of the scripted brain:
+
+```sh
+odin run cmd/train -- --profile balanced --updates 30 --rollout 1536 --envs 2 \
+  --start-mix 50 --kingdoms 2 --max-ticks 6000 --developed-start \
+  --league-policy models/aggressive.policy \
+  --resume models/next/balanced.ckpt --checkpoint models/next/league-balanced.ckpt \
+  --policy models/next/league-balanced.policy
+```
+
+Policy-against-policy matches only resolve because of the peace lock; with it in place a mirror match finishes in about 280 decisions with a near 50/50 seat split. The league seat has no scripted economy, so it is weaker than the scripted AI: benchmark a league candidate against `models/` before promoting it, and expect its head-to-head strength to differ from its strength versus scripted.
+
+### Making matches decisive
+
+Elimination is the only win condition, so a training signal that does not pay for finishing trains sprawling, inconclusive play. Three knobs fix that, all profile-driven except the peace lock:
+
+- `winSpeed` pays the win more the earlier it lands; `truncation` charges for a stalemate; `stepCost` charges every decision. Together they make "attack until the capital falls" strictly better than "trade units until the timer runs out".
+- `RL_PEACE_LOCK_TICKS` in `rl_contract.odin` stops the learned seat from signing a peace that would cancel its own siege. Measured against the deployed pool, 300 ticks (75 s) beat 600 and 1200 for every profile — 0.78/0.57/0.62 versus 0.72/0.45/0.53 — so a learned seat trained with free peace needs the escape hatch back. Override with `-define:RL_PEACE_LOCK_TICKS=N` to re-measure.
+- The learner seat also receives the same scripted assist the game's `LearnedBrain` runs: timer-driven ability orders, technology, non-capital town economy and the capital's combat building (`LearnedAssistOrders` / `LearnedAssistDecision`). Without it the trainer optimised a strictly poorer kingdom than the one the game deploys, so expansion never paid and late-game strength could not be learned.
+- `--kingdoms 3`/`4` with `--multi-mix` trains a share of free-for-all matches, so the policy learns to commit to one rival while others are still alive without losing the duel signal from the remaining worlds.
+
 ### Training different models
 
 Profiles change reward shaping and learner hyperparameters while keeping the same observation and action contract, so every exported policy is loadable by the same runtime. Train each variant into its own file:
@@ -69,7 +96,7 @@ odin run cmd/train -- --updates 20000 --rollout 2048 --profile economic --policy
 odin run cmd/train -- --updates 20000 --rollout 2048 --profile defensive --policy models/defensive.policy --checkpoint models/defensive.ckpt
 ```
 
-Each profile is a different training signal, not a different architecture. Profiles also set an `opponent` weight for denying enemy potential and a `towns` weight for expansion. Use different `--seed` values as well if you want independently initialized variants of the same profile. A model file carries no profile metadata; pass the matching `--profile` to `--eval`/`--benchmark` when you want returns computed with the same shaping.
+Each profile is a different training signal, not a different architecture. Profiles also set an `opponent` weight for denying enemy potential, a `towns` weight for expansion, the terminal shaping (`winSpeed`, `truncation`, `stepCost`) and the time horizon (`gamma`). The aggressive profile pays the most for a fast win and the least for a stalemate. Use different `--seed` values as well if you want independently initialized variants of the same profile. A model file carries no profile metadata; pass the matching `--profile` to `--eval`/`--benchmark` when you want returns computed with the same shaping.
 
 Benchmark a model headlessly with the inference path the game will use:
 
@@ -105,11 +132,13 @@ A full-size generated map at `--map-size 128` has enough islands, rivers, and la
 
 The pre-roll drives the RL kingdom with the scripted AI and only then hands it back, so the opponent gets no free development head start. `--developed-start` applies to training, `--eval`, `--duel`, and `--benchmark`; use it consistently when training and evaluating. It makes advanced actions reachable, but it is **not** the in-game start: models trained this way see a developed world at tick 0 and can behave poorly on a normal undeveloped start. Benchmark both with and without the flag before trusting a deployment.
 
+`--start-mix N` anneals the curriculum instead of switching it off. With `--envs 8 --start-mix 50`, four worlds use the developed start and four use the real start in every round, so one fit contains both kinds of experience. This is the intended way to adapt a curriculum-trained policy to real matches: fine-tuning on undeveloped worlds alone gives very few legal advanced actions, while a fully developed pool never sees the opening the game actually presents.
+
 `TrainingScriptedStart` is the other half of the scripted baseline: `WorldInit` makes kingdom 0 the local `Human` observer, so without it a scripted baseline episode would have a passive player kingdom. `TrainingScriptedStart` swaps that controller to `game.AIBrain` and calls `game.AIStateInit`, exactly like an AI kingdom in the game. `TrainingScriptedStep` then advances the world in `RL_DECISION_TICKS` slices and computes the same shaped reward as `TrainingStep`, but issues no RL commands.
 
 ### Headless two-policy duels
 
-`--duel` runs kingdom 0 and kingdom 1 under two different policies. It bypasses the scripted AI entirely, uses the same observation/action contract for both sides, and is intended only as a development comparison tool:
+`--duel` runs kingdom 0 and kingdom 1 under two different policies, with the same observation/action contract for both sides, and is intended only as a development comparison tool:
 
 ```sh
 odin run cmd/train -- --duel --policy models/aggressive.policy \
@@ -117,6 +146,10 @@ odin run cmd/train -- --duel --policy models/aggressive.policy \
 ```
 
 Output includes the winner, both returns, and separate action histograms. The duel reuses `--eval-episodes`, `--seed`, `--max-ticks`, `--map-size`, and `--profile`.
+
+Both seats are policy-only: `TrainingDuelNeutralize` replaces the scripted `AIBrain` that `WorldInit` installs on kingdom 1 with an inert `Human` controller, because a scripted opponent would otherwise play a full economy, tech, expansion and diplomacy game on top of its policy while the RL kingdom gets none of that. Mirror matches (the same policy in both seats) confirmed the contamination: with the scripted brain on kingdom 1, kingdom 1 won 10–35% and kingdom 0 0–10%; after the fix, both seats stay within 0–5% and games truncate. `TrainingDuelStep` still runs the same scripted tech and combat-building pass for both kingdoms.
+
+Duels are also a weak measurement of policy strength: at `--max-ticks 4096` (17 game-minutes) 82–100% of games truncate, and even 16000 ticks (67 game-minutes) leaves ~88% truncated when neither side has a scripted economy. Treat single-digit win-rate differences as noise.
 
 ### Benchmark the model pool
 
@@ -150,7 +183,20 @@ Output files may replace existing files. The trainer writes each artifact to a t
 
 `rl_contract.odin` defines the shared observation/action contract used by both training and the in-game controller. `environment.odin` owns the headless world and stepping. It exposes fixed-width `RL_OBSERVATION_WIDTH` features, including the controlled capital's economy, population, military, contact and currently visible targets, and an `RL_ACTION_COUNT` legal-action mask. Actions include waiting, selected unit conversions, milestone choices, diplomacy and limited attack/cancel commands. `Wait` remains legal. The selected action is mapped to a game command where applicable; a queued command may later be rejected or remain unapplied at a boundary.
 
-`TrainingStep` returns a reward and separate `terminated` and `truncated` flags. In the current environment, victory/defeat contributes +1/-1. Changes in a bounded economy/military/health potential shape the reward, including a symmetric opponent term: `profile.opponent * (enemy potential before - after)`. That rewards denying enemy economy, military, and hall health instead of only holding an attack order. An illegal action receives a small penalty. Command acceptance is not itself rewarded. The trainer records the **final observation before reset** for a time-limit truncation so the critic can bootstrap; true termination does not bootstrap. Episodes can end inside a rollout, and an unfinished episode can continue across fits. The `episodes`, `terminated`, `truncated`, and mean completed-episode return in progress output are training-collection statistics for that fit, not evaluation results. `minibatches` counts optimizer updates inside the fit.
+The learner is a hybrid exactly like the deployed controller: the policy owns capital conversions, milestones, diplomacy, attacks and expansion, while the scripted half owns ability orders, technology, non-capital town economy and combat buildings. `--scripted` baselines still run the full scripted brain.
+
+`TrainingStep` returns a reward and separate `terminated` and `truncated` flags. Terminal rewards make finishing the match the dominant objective:
+
+- a win pays `1 + profile.winSpeed * (remaining time fraction)`, so an early elimination is worth strictly more than a late one and the maximum is `1 + winSpeed`;
+- a loss pays `-1`;
+- running out of time keeps no winner and pays `-profile.truncation`, so a stalemate is worse than a loss only if the profile makes it so, and always worse than a win;
+- every decision costs `profile.stepCost`, so idling and re-deciding burn value.
+
+Changes in a bounded economy/military/health potential shape the reward, including a symmetric opponent term: `profile.opponent * (enemy potential before - average rival potential after)`. That rewards denying enemy economy, military, and hall health instead of only holding an attack order. An illegal action receives a small penalty.
+
+A win means the learner is the last kingdom standing; with `--kingdoms 4` the episode ends when the learner dies or every rival is gone, so matches resolve to a single winner instead of ending on the tick limit.
+
+The RL contract also locks peace: `MakePeace` is illegal for `RL_PEACE_LOCK_TICKS` (1200 ticks, about five game-minutes) after the war starts, mirroring the scripted AI's truce timer. Without the lock the policy declares war, attacks, and immediately sues for peace, and `KingdomMakePeace` cancels the standing attack orders of both sides, so every siege disbands and two learned kingdoms cannot finish a match. Command acceptance is not itself rewarded. The trainer records the **final observation before reset** for a time-limit truncation so the critic can bootstrap; true termination does not bootstrap. Episodes can end inside a rollout, and an unfinished episode can continue across fits. The `episodes`, `terminated`, `truncated`, and mean completed-episode return in progress output are training-collection statistics for that fit, not evaluation results. `minibatches` counts optimizer updates inside the fit.
 
 The first world uses `--seed`; subsequent episode seeds are the base seed XOR the zero-based episode index. Policy-sampling and minibatch-shuffle seeds are deterministically derived from the base seed. A checkpoint restores the policy, critic, Adam state, PPO fit configuration, counters, and learner RNG streams. It does **not** save the world, pending rollout, episode index, or game RNG/state: resume starts a fresh world from `--seed`, so it is not an exact continuation of an interrupted episode or of the original environment-seed sequence. Checkpoints must have compatible model capacities and observation/action widths; the format cannot verify that feature or action meanings are unchanged. Resume input is limited to 16 MiB.
 
