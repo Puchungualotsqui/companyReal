@@ -17,6 +17,12 @@ LearnedBrain :: struct {
 	brain: AIBrain,
 	modelTag: u64,
 	ready: bool,
+	// A policy trained before the contract grew builds fewer action kinds than
+	// the game now offers. The model's input width is pinned to the observation
+	// set, so anything trained before the observation expansion is rejected at
+	// load; a model trained after it still plays, with the action kinds it never
+	// learned masked out. That keeps a policy usable across action-only growth.
+	actionCount: int,
 }
 
 LearnedReadFile :: proc(path: string) -> (data: []u8, ok: bool) {
@@ -49,10 +55,12 @@ LearnedBrainInit :: proc(learned: ^LearnedBrain, path: string, seed: u64, kingdo
 		_ = nn.PolicyRuntimeDestroy(&learned.runtime)
 		return false
 	}
-	if nn.PolicyRuntimeActionCount(&learned.runtime) != RL_ACTION_COUNT {
+	actionCount := nn.PolicyRuntimeActionCount(&learned.runtime)
+	if actionCount <= 0 || actionCount > RL_ACTION_COUNT {
 		_ = nn.PolicyRuntimeDestroy(&learned.runtime)
 		return false
 	}
+	learned.actionCount = actionCount
 	learned.modelTag = LearnedPolicyTag(bytes)
 	learned.ready = true
 	return true
@@ -147,23 +155,22 @@ LearnedManageOtherTowns :: proc(w: ^World, kingdom, capital: int, brain: ^AIBrai
 			_ = KingdomIssueCommand(w, kingdom, CommandChooseMilestone{town = townSlot, option = option})
 		}
 		AITownEconomy(w, kingdom, townSlot, &counts[townSlot], brain)
-		AITryCombatBuilding(w, kingdom, townSlot, &counts[townSlot])
+		AITryCombatBuilding(w, kingdom, townSlot, &counts[townSlot], brain)
 	}
 }
 
-// The scripted half of a learned kingdom: timer-driven orders, technology,
-// non-capital town economy and the capital's combat building. The trainer calls
-// the same proc for its learner, so the training seat is the hybrid the game
-// actually deploys instead of a stripped-down variant.
-// Runs every tick: the order timers and their ability use.
+// The scripted half of a learned kingdom is now only bookkeeping and the
+// economy of every town except the capital. Everything else a player can do —
+// researching a branch, firing an order, raising a bridge or a wall — is an
+// action the policy must pick for itself, so the model is measured against the
+// same rulebook the scripted AI and the human play by.
+// Runs every tick: keeps the brain's timers ticking for the scripted towns.
 LearnedAssistOrders :: proc(w: ^World, kingdom: int, brain: ^AIBrain, deltaTime: f32) {
 	if w == nil || brain == nil do return
-	_, orders, _, _ := AIBrainTimersUpdate(w, kingdom, deltaTime, brain)
-	if orders do AIUseOrders(w, kingdom)
+	_, _, _, _ = AIBrainTimersUpdate(w, kingdom, deltaTime, brain)
 }
 
-// Runs once per policy decision: technology, non-capital town economy and the
-// capital's combat building.
+// Runs once per policy decision: the other towns only.
 LearnedAssistDecision :: proc(
 	w: ^World,
 	kingdom: int,
@@ -172,9 +179,7 @@ LearnedAssistDecision :: proc(
 	counts: ^[UnitKind]int,
 ) {
 	if w == nil || brain == nil do return
-	AITechUpdate(w, kingdom, brain)
 	LearnedManageOtherTowns(w, kingdom, capital, brain)
-	if capital >= 0 && counts != nil do AITryCombatBuilding(w, kingdom, capital, counts)
 }
 
 LearnedControllerUpdate :: proc(w: ^World, kingdom: int, deltaTime: f32, learned: ^LearnedBrain) {
@@ -193,7 +198,7 @@ LearnedControllerUpdate :: proc(w: ^World, kingdom: int, deltaTime: f32, learned
 	observation: [RL_OBSERVATION_WIDTH]f32
 	RLEncode(w, &snapshot, &observation, RL_DEPLOY_MAX_TICKS)
 	legal, commands := RLCandidates(w, kingdom, opponent, &snapshot)
-	action, _, actionError := nn.PolicyRuntimeAction(&learned.runtime, observation[:], legal[:], .Greedy)
+	action, _, actionError := nn.PolicyRuntimeAction(&learned.runtime, observation[:], legal[:learned.actionCount], .Greedy)
 	if actionError != .None do return
 	if action < 0 || action >= RL_ACTION_COUNT || !legal[action] do return
 	if action != int(RLAction.Wait) {

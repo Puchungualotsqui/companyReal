@@ -233,6 +233,11 @@ TownUnitOrder :: proc(w: ^World, unitSlot: int) -> WarriorOrder {
 	if town.orderCount == 0 do return WarriorGarrison{}
 
 	kind := UnitKindOf(unit.type)
+	// An engineer is not a soldier. Handing a combat builder a field order took it
+	// off every construction site it owned, so the free works the AI placed — and
+	// every wall — sat unfinished forever while the engineer patrolled a border it
+	// had marched to.
+	if kind == .CombatBuilder do return WarriorGarrison{}
 	rank, total := 0, 0
 	for slot in 0..<UNIT_CAPACITY {
 		if !w.unitUsed[slot] do continue

@@ -148,7 +148,7 @@ AIDecide :: proc(w: ^World, kingdom: int, brain: ^AIBrain) {
 		}
 
 		AITownEconomy(w, kingdom, townSlot, &counts[townSlot], brain)
-		AITryCombatBuilding(w, kingdom, townSlot, &counts[townSlot])
+		AITryCombatBuilding(w, kingdom, townSlot, &counts[townSlot], brain)
 	}
 	AITechUpdate(w, kingdom, brain)
 }
@@ -178,6 +178,63 @@ AITechUpdate :: proc(w: ^World, kingdom: int, brain: ^AIBrain) {
 		}
 		if !unlockedAny do break
 	}
+}
+
+// One Crown Insight in the branch the caller picked. The scripted brain spends
+// by its own priority list and the policy spends by action; both end up here, so
+// a learned realm researches exactly the way a player does.
+AIAdvanceTech :: proc(w: ^World, kingdom: int, branch: CrownBranch) -> bool {
+	for tech in CROWN_BRANCH_TECHS[branch] {
+		if !KingdomCanUnlockTech(w, kingdom, tech) do continue
+		return KingdomUnlockTech(w, kingdom, tech)
+	}
+	return false
+}
+
+// Would spending a point in this branch do anything? Used for the legal mask, so
+// it must not mutate the world.
+AITechBranchAvailable :: proc(w: ^World, kingdom: int, branch: CrownBranch) -> bool {
+	for tech in CROWN_BRANCH_TECHS[branch] {
+		if KingdomCanUnlockTech(w, kingdom, tech) do return true
+	}
+	return false
+}
+
+// An own town that is being attacked and is not already covered by the capital's
+// warriors, or -1. A town holds one order, so this is also how a defender decides
+// between marching out and holding the wall.
+AIDefendTarget :: proc(w: ^World, kingdom, fromTown: int) -> int {
+	if !WorldTownExists(w, kingdom, fromTown) do return -1
+	from := &w.kingdoms[kingdom].towns[fromTown]
+	best := -1
+	bestThreats := 0
+	for townSlot in 0 ..< TOWN_CAPACITY {
+		if !w.kingdoms[kingdom].townUsed[townSlot] || townSlot == fromTown do continue
+		town := &w.kingdoms[kingdom].towns[townSlot]
+		if from.defendOrders[kingdom][townSlot] do continue
+		threats := 0
+		for other in 0 ..< KINGDOM_SLOTS {
+			if other == kingdom do continue
+			for attackerTown in 0 ..< TOWN_CAPACITY {
+				if town.attackedBy[other][attackerTown] do threats += 1
+			}
+		}
+		if threats == 0 && town.alarmActive do threats = 1
+		if threats <= bestThreats do continue
+		best = townSlot
+		bestThreats = threats
+	}
+	return best
+}
+
+// An existing defend order the capital can withdraw, or -1.
+AIExistingDefendTarget :: proc(w: ^World, kingdom, fromTown: int) -> int {
+	if !WorldTownExists(w, kingdom, fromTown) do return -1
+	from := &w.kingdoms[kingdom].towns[fromTown]
+	for townSlot in 0 ..< TOWN_CAPACITY {
+		if from.defendOrders[kingdom][townSlot] do return townSlot
+	}
+	return -1
 }
 
 // How often the stranded probe reruns. Terrain and holdings change slowly, and
@@ -241,31 +298,155 @@ AI_ORDER_PRIORITY := [len(ALL_ORDER_KINDS)]OrderKind{
 AIUseOrders :: proc(w: ^World, kingdom: int) {
 	if !KingdomHasWar(w, kingdom) do return
 	for kind in AI_ORDER_PRIORITY {
-		if OrderSourceReadyCount(w, kingdom, kind) <= 0 do continue
-		if kind == .Blockade {
-			if AIUseBlockade(w, kingdom) do return
-			continue
-		}
-		hazard := kind == .GlacierShell || kind == .WaterBomber ||
-			kind == .MiasmaBarrage || kind == .NapalmBarrage
-		if kind == .NapalmBarrage && WorldWeatherEffects(w).fireSpread < d32.HALF do continue
-		for other in 0 ..< KINGDOMS_CAPACITY {
-			if !KingdomAtWar(w, kingdom, other) do continue
-			targetTown := AINearestTownOf(w, other, kingdom)
-			if targetTown < 0 do continue
-			town := &w.kingdoms[other].towns[targetTown]
-			x := d32.FromInt(i32(town.x+2))
-			y := d32.FromInt(i32(town.y+2))
-			if hazard && !AIOrderHazardClear(w, kingdom, x, y, OrderRadius(kind)) do continue
-			if KingdomIssueCommand(
-				w,
-				kingdom,
-				CommandUseOrder{kind = kind, x = x, y = y},
-			) {
-				return
-			}
+		x, y, targetOk := AIOrderTarget(w, kingdom, kind)
+		if !targetOk do continue
+		if KingdomIssueCommand(
+			w,
+			kingdom,
+			CommandUseOrder{kind = kind, x = x, y = y},
+		) {
+			return
 		}
 	}
+}
+
+// Orders fall into two families that a player also thinks of separately: siege
+// works that only damage enemies, and weather that damages everything standing
+// in the circle. The learned contract offers one action per family, the scripted
+// brain walks its own priority list, and both ask this table for targets.
+AIOrderGroup :: enum {
+	Siege,
+	Weather,
+}
+
+AI_ORDER_GROUP_SIEGE := [3]OrderKind{.Starfall, .SiegeTremor, .GiantMortar}
+AI_ORDER_GROUP_WEATHER := [4]OrderKind{.NapalmBarrage, .MiasmaBarrage, .GlacierShell, .WaterBomber}
+
+AIOrderGroupKinds :: proc(group: AIOrderGroup) -> []OrderKind {
+	switch group {
+	case .Siege:
+		return AI_ORDER_GROUP_SIEGE[:]
+	case .Weather:
+		return AI_ORDER_GROUP_WEATHER[:]
+	}
+	unreachable()
+}
+
+// The first ready order of a family and where it should land.
+AIOrderGroupTarget :: proc(
+	w: ^World,
+	kingdom: int,
+	group: AIOrderGroup,
+) -> (kind: OrderKind, x, y: d32.Value, ok: bool) {
+	for candidate in AIOrderGroupKinds(group) {
+		targetX, targetY, targetOk := AIOrderTarget(w, kingdom, candidate)
+		if !targetOk do continue
+		return candidate, targetX, targetY, true
+	}
+	return .Starfall, 0, 0, false
+}
+
+// Where one order kind should land, or false when it has no business firing.
+AIOrderTarget :: proc(w: ^World, kingdom: int, kind: OrderKind) -> (x, y: d32.Value, ok: bool) {
+	if OrderSourceReadyCount(w, kingdom, kind) <= 0 do return 0, 0, false
+	if kind == .Blockade do return AIBlockadeTarget(w, kingdom)
+	if kind == .NapalmBarrage && WorldWeatherEffects(w).fireSpread < d32.HALF do return 0, 0, false
+	hazard := kind == .GlacierShell || kind == .WaterBomber ||
+		kind == .MiasmaBarrage || kind == .NapalmBarrage
+
+	// Bombs used to fall on the middle of the nearest enemy town: a thousand hit
+	// points of hall, while the army that would defend it stood outside. Damage
+	// orders now look for the largest hostile cluster first and only fall back to
+	// the town when the enemy has nothing in the field.
+	clusterX, clusterY, clusterFound := AIHostileCluster(w, kingdom)
+	if clusterFound && AIOrderAwayFromOwnTowns(w, kingdom, clusterX, clusterY) &&
+		(!hazard || AIOrderHazardClear(w, kingdom, clusterX, clusterY, OrderRadius(kind))) {
+		return clusterX, clusterY, true
+	}
+	for other in 0 ..< KINGDOMS_CAPACITY {
+		if !KingdomAtWar(w, kingdom, other) do continue
+		targetTown := AINearestTownOf(w, other, kingdom)
+		if targetTown < 0 do continue
+		town := &w.kingdoms[other].towns[targetTown]
+		townX := d32.FromInt(i32(town.x+2))
+		townY := d32.FromInt(i32(town.y+2))
+		if hazard && !AIOrderHazardClear(w, kingdom, townX, townY, OrderRadius(kind)) do continue
+		return townX, townY, true
+	}
+	return 0, 0, false
+}
+
+// Damage orders are only worth their cooldown when they land on troops. Find the
+// densest knot of rival warriors: for each enemy warrior, count its neighbours
+// inside a short span and keep the biggest group.
+AI_ORDER_CLUSTER_MIN :: 3
+AI_ORDER_CLUSTER_SPAN :: 4
+
+AIHostileCluster :: proc(w: ^World, kingdom: int) -> (x, y: d32.Value, found: bool) {
+	worldWidthRaw := i64(w.maxX)*d32.SCALE
+	worldHeightRaw := i64(w.maxY)*d32.SCALE
+	spanRaw := i64(AI_ORDER_CLUSTER_SPAN)*d32.SCALE
+	spanSquared := u64(spanRaw) * u64(spanRaw)
+	best := 0
+	for unitSlot in 0 ..< UNIT_CAPACITY {
+		if !w.unitUsed[unitSlot] || w.units[unitSlot].type == nil do continue
+		other := w.units[unitSlot].kingdome
+		if other == kingdom || other == NEUTRAL_KINGDOM do continue
+		if !KingdomAtWar(w, kingdom, other) do continue
+		if UnitHiddenInside(w, unitSlot) do continue
+		if !AIKindIsWarrior(UnitKindOf(w.units[unitSlot].type)) do continue
+		count := 0
+		for neighbour in 0 ..< UNIT_CAPACITY {
+			if !w.unitUsed[neighbour] || w.units[neighbour].type == nil do continue
+			if w.units[neighbour].kingdome != other do continue
+			if UnitHiddenInside(w, neighbour) do continue
+			if !AIKindIsWarrior(UnitKindOf(w.units[neighbour].type)) do continue
+			distanceSquared, valid := d32.WrappedDistanceSquared(
+				w.units[unitSlot].x,
+				w.units[unitSlot].y,
+				w.units[neighbour].x,
+				w.units[neighbour].y,
+				worldWidthRaw,
+				worldHeightRaw,
+			)
+			if !valid do continue
+			if distanceSquared <= spanSquared do count += 1
+		}
+		if count >= AI_ORDER_CLUSTER_MIN && count > best {
+			best = count
+			x = w.units[unitSlot].x
+			y = w.units[unitSlot].y
+			found = true
+		}
+	}
+	return x, y, found
+}
+
+// Never drop a barrage on our own rooftops.
+AI_ORDER_OWN_TOWN_CLEARANCE :: 12
+
+AIOrderAwayFromOwnTowns :: proc(w: ^World, kingdom: int, x, y: d32.Value) -> bool {
+	worldWidthRaw := i64(w.maxX)*d32.SCALE
+	worldHeightRaw := i64(w.maxY)*d32.SCALE
+	clearanceRaw := i64(AI_ORDER_OWN_TOWN_CLEARANCE)*d32.SCALE
+	clearanceSquared := u64(clearanceRaw) * u64(clearanceRaw)
+	for townSlot in 0 ..< TOWN_CAPACITY {
+		if !w.kingdoms[kingdom].townUsed[townSlot] do continue
+		town := &w.kingdoms[kingdom].towns[townSlot]
+		townX := d32.FromInt(i32(town.x+2))
+		townY := d32.FromInt(i32(town.y+2))
+		distanceSquared, valid := d32.WrappedDistanceSquared(
+			townX,
+			townY,
+			x,
+			y,
+			worldWidthRaw,
+			worldHeightRaw,
+		)
+		if !valid do continue
+		if distanceSquared <= clearanceSquared do return false
+	}
+	return true
 }
 
 // Flood, gas, fire and ice ignore kingdoms. Do not drop one on the assault.
@@ -294,22 +475,16 @@ AIOrderHazardClear :: proc(w: ^World, kingdom: int, x, y: d32.Value, radius: d32
 }
 
 // Blockades only matter on coastal towns that are not already cut off.
-AIUseBlockade :: proc(w: ^World, kingdom: int) -> bool {
+AIBlockadeTarget :: proc(w: ^World, kingdom: int) -> (x, y: d32.Value, ok: bool) {
 	for other in 0 ..< KINGDOMS_CAPACITY {
 		if !KingdomAtWar(w, kingdom, other) do continue
 		targetTown := AINearestTownOf(w, other, kingdom, coastalOnly = true)
 		if targetTown < 0 do continue
 		town := &w.kingdoms[other].towns[targetTown]
 		if town.blockadeUntilTick > WorldCurrentTick(w) do continue
-		if KingdomIssueCommand(
-			w,
-			kingdom,
-			CommandUseOrder{kind = .Blockade, x = d32.FromInt(i32(town.x+2)), y = d32.FromInt(i32(town.y+2))},
-		) {
-			return true
-		}
+		return d32.FromInt(i32(town.x+2)), d32.FromInt(i32(town.y+2)), true
 	}
-	return false
+	return 0, 0, false
 }
 
 AIKindIsWarrior :: proc(kind: UnitKind) -> bool {
@@ -545,17 +720,42 @@ AITownEconomy :: proc(
 		if AIQueueConversion(w, kingdom, townSlot, bestRole) do return
 	}
 
-	if _, wanted := AICombatBuildingChoice(w, kingdom, townSlot); wanted {
-		if counts[.CombatBuilder]+AIPendingTo(w, kingdom, townSlot, .CombatBuilder) < 1 {
+	if AIWantsCombatBuilder(w, kingdom, townSlot, brain) {
+		target := AICombatBuilderTarget(w, kingdom, townSlot, brain)
+		active := counts[.CombatBuilder]+AIPendingTo(w, kingdom, townSlot, .CombatBuilder)
+		if active < target {
 			_ = AIQueueConversion(w, kingdom, townSlot, .CombatBuilder)
 		}
 	}
 }
 
-MilestoneOptionWarriorWeight :: proc(option: MilestoneOption) -> int {
+// What an unlock opens, not how many unit kinds the tier happens to list.
+// Order sources are the only way the high orders reach the field, movement
+// decides whether a realm can leave its island at all, and fortifications
+// change what an army can do to a town. Weighting units alone made every tier
+// with the same warrior count a coin flip, so a realm that won the flip for
+// Rangers never built a bridge, a wall or a cannon in its life.
+AIUnlockValue :: proc(kind: BuildingKind) -> int {
+	switch kind {
+	case .Bridge:
+		return 3
+	case .MagicSchool, .AlchemistWorkshop, .SiegeWorkshop, .FireworksGuild, .StarfallSpire, .Harbor, .GiantMortar:
+		return 2
+	case .Wall, .Cannon, .Watchtower, .ArcheryRange, .GiantPen, .TurtlePen, .ThievesGuild:
+		return 1
+	case .Path, .Granary, .TownHall, .Home, .Farmland, .DistrictHall:
+		return 0
+	}
+	unreachable()
+}
+
+MilestoneOptionWeight :: proc(option: MilestoneOption) -> int {
 	weight := 0
 	for kind in UnitKind {
-		if kind in option.units && AIKindIsWarrior(kind) do weight += 1
+		if kind in option.units && AIKindIsWarrior(kind) do weight += 2
+	}
+	for kind in BuildingKind {
+		if kind in option.unlocks do weight += AIUnlockValue(kind)
 	}
 	return weight
 }
@@ -570,8 +770,18 @@ AIChooseMilestoneOption :: proc(
 
 	optionA := TOWN_ERA_REWARDS[town.milestonesChosen][0]
 	optionB := TOWN_ERA_REWARDS[town.milestonesChosen][1]
-	weightA := MilestoneOptionWarriorWeight(optionA)
-	weightB := MilestoneOptionWarriorWeight(optionB)
+	// A realm that cannot walk to anyone takes the bridge every time: in that
+	// match no other reward in the tier changes anything as much as the ability
+	// to leave home, and it is the difference between a rival that can be met
+	// and one that is never seen again.
+	if AIStranded(w, kingdom, brain) {
+		bridgeA := .Bridge in optionA.unlocks
+		bridgeB := .Bridge in optionB.unlocks
+		if bridgeA && !bridgeB do return 0
+		if bridgeB && !bridgeA do return 1
+	}
+	weightA := MilestoneOptionWeight(optionA)
+	weightB := MilestoneOptionWeight(optionB)
 
 	prefer := 0
 	if brain.aggression > 550_000 {
@@ -595,6 +805,28 @@ AICombatBuildingChoice :: proc(w: ^World, kingdom, townSlot: int) -> (BuildingKi
 	return .Wall, false
 }
 
+// Engineers are villagers too, so the town only converts another one when there
+// is real work queued. A chain and a tower at the same time need two pairs of
+// hands; one engineer would starve the other work for the length of a crossing.
+AICombatBuilderTarget :: proc(w: ^World, kingdom, townSlot: int, brain: ^AIBrain) -> int {
+	target := 1
+	if AIBridgeNeeded(w, kingdom, townSlot, brain) do target = 2
+	pending := 0
+	for slot in 0 ..< COMBAT_SITE_CAPACITY {
+		if !w.combatSiteUsed[slot] || w.combatSites.kingdom[slot] != kingdom do continue
+		pending += 1
+	}
+	if pending >= 2 do target = 2
+	return target
+}
+
+AIWantsCombatBuilder :: proc(w: ^World, kingdom, townSlot: int, brain: ^AIBrain) -> bool {
+	if AIBridgeNeeded(w, kingdom, townSlot, brain) do return true
+	if _, _, wallOk := AIWallTarget(w, kingdom, townSlot); wallOk do return true
+	if _, wanted := AICombatBuildingChoice(w, kingdom, townSlot); wanted do return true
+	return false
+}
+
 AICombatSitePending :: proc(w: ^World, kingdom, townSlot: int, kind: BuildingKind) -> bool {
 	for slot in 0 ..< COMBAT_SITE_CAPACITY {
 		if !w.combatSiteUsed[slot] do continue
@@ -606,33 +838,417 @@ AICombatSitePending :: proc(w: ^World, kingdom, townSlot: int, kind: BuildingKin
 	return false
 }
 
+// ---------------------------------------------------------------------------
+// Bridges
+// ---------------------------------------------------------------------------
+
+// A bridge chain is the only way a realm that cannot sail reaches a neighbour
+// across water, and the game raises bridges one tile at a time because a
+// builder has to stand beside the site. The planner therefore runs a short
+// breadth-first search over water: it walks out from the shore (or from the end
+// of a chain already standing), stops when it touches land that is closer to
+// the goal, and returns the first water tile of that crossing.
+AI_BRIDGE_TILES :: 48
+AI_BRIDGE_PLAN_TICKS :: u64(24)
+AI_BRIDGE_GIVE_UP_TICKS :: u64(4800)
+AI_BRIDGE_PROGRESS :: 6
+AI_BRIDGE_LEADING_MARGIN :: 6
+AI_BRIDGE_SHORE_SCAN :: 10
+AI_BRIDGE_SEARCH_NODES :: 640
+AI_BRIDGE_SEEDS :: 128
+AI_BRIDGE_DIRECTIONS := [4][2]int{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}
+
+AIBridgeStep :: struct {
+	index:  int,
+	parent: int,
+	depth:  int,
+	// The walkable tile this stretch of water starts from. The landing test
+	// needs it: a shore you can already walk to is not the far side of a
+	// crossing, it is your own coast.
+	anchorX, anchorY: int,
+}
+
+// True when a land unit can already walk from one tile to the other. Bridges,
+// own walls and paths all count, which is exactly the question being asked:
+// would this bridge connect two places, or pave a coast that is already joined.
+AIBridgeWalkReaches :: proc(w: ^World, kingdom, fromX, fromY, toX, toY: int) -> bool {
+	if fromX == toX && fromY == toY do return true
+	path: [dynamic]int
+	defer delete(path)
+	return AStar(w, Knight{}, kingdom, fromX, fromY, toX, toY, &path)
+}
+
+AIWrappedDelta :: proc(from, to, size: int) -> int {
+	delta := to-from
+	if delta > size/2 do delta -= size
+	if delta < -size/2 do delta += size
+	return delta
+}
+
+AIBridgeMark :: proc(bits: []u8, index: int) -> bool {
+	byte := index/8
+	mask := u8(1) << u8(index%8)
+	if bits[byte] & mask != 0 do return true
+	bits[byte] |= mask
+	return false
+}
+
+// The nearest rival town is the goal. The chain is not scenery: it exists so
+// that the army has somewhere to march.
+AIBridgeGoal :: proc(w: ^World, kingdom: int) -> (x, y: int, ok: bool) {
+	capital := w.kingdoms[kingdom].capitalSlot
+	if capital < 0 || !w.kingdoms[kingdom].townUsed[capital] do return 0, 0, false
+	originX, originY, originOk := UnitFindTownReturnPoint(w, kingdom, capital)
+	if !originOk do return 0, 0, false
+	bestDistance: i64
+	for other in 0 ..< KINGDOMS_CAPACITY {
+		if other == kingdom || other == NEUTRAL_KINGDOM || !w.kingdomUsed[other] do continue
+		for townSlot in 0 ..< TOWN_CAPACITY {
+			if !w.kingdoms[other].townUsed[townSlot] do continue
+			townX, townY, townOk := UnitFindTownReturnPoint(w, other, townSlot)
+			if !townOk do continue
+			dx := i64(AIWrappedDelta(originX, townX, int(w.maxX)))
+			dy := i64(AIWrappedDelta(originY, townY, int(w.maxY)))
+			distance := dx*dx+dy*dy
+			if ok && distance >= bestDistance do continue
+			x, y, bestDistance, ok = townX, townY, distance, true
+		}
+	}
+	return
+}
+
+// True when this realm needs a chain and has not just failed to find one.
+AIBridgeNeeded :: proc(w: ^World, kingdom, townSlot: int, brain: ^AIBrain) -> bool {
+	if brain == nil do return false
+	town := &w.kingdoms[kingdom].towns[townSlot]
+	if ! (.Bridge in town.unlockedBuildings) do return false
+	// A realm that can sail, or that can already march to a rival, does not
+	// pave the sea. Water crossing is a precondition, not a hobby. This is
+	// cached, so it is also the cheapest reason to stop looking.
+	if !AIStranded(w, kingdom, brain) do return false
+	if brain.bridgeTiles >= AI_BRIDGE_TILES do return false
+	if WorldCurrentTick(w) < brain.bridgeGaveUp+AI_BRIDGE_GIVE_UP_TICKS do return false
+	capital := w.kingdoms[kingdom].capitalSlot
+	if capital < 0 || !w.kingdoms[kingdom].townUsed[capital] do return false
+	_, _, goalOk := AIBridgeGoal(w, kingdom)
+	return goalOk
+}
+
+// The next tile of the crossing, the water still to cover, or false when no
+// crossing is worth building.
+AIBridgeNextTile :: proc(w: ^World, kingdom, townSlot: int) -> (x, y: int, span: int, ok: bool) {
+	worldWidth, worldHeight := int(w.maxX), int(w.maxY)
+	if worldWidth <= 0 || worldHeight <= 0 do return 0, 0, 0, false
+	goalX, goalY, goalOk := AIBridgeGoal(w, kingdom)
+	if !goalOk do return 0, 0, 0, false
+
+	seeds: [AI_BRIDGE_SEEDS]int
+	anchorX: [AI_BRIDGE_SEEDS]int
+	anchorY: [AI_BRIDGE_SEEDS]int
+	seedCount := 0
+	// A standing chain seeds the search, so the realm extends one crossing
+	// instead of paving every coastline it owns.
+	for buildingSlot in 0 ..< BUILDING_CAPACITY {
+		if !w.buildingUsed[buildingSlot] do continue
+		if w.buildings.kingdom[buildingSlot] != kingdom do continue
+		if BuildingKindOf(w.buildings[buildingSlot].type) != .Bridge do continue
+		for dir in AI_BRIDGE_DIRECTIONS {
+			if seedCount >= AI_BRIDGE_SEEDS do break
+			nx := WorldWrapCoordinate(w.buildings.x[buildingSlot]+dir[0], worldWidth)
+			ny := WorldWrapCoordinate(w.buildings.y[buildingSlot]+dir[1], worldHeight)
+			if !TileIsWater(WorldTileAt(w, nx, ny).type) do continue
+			if TownCombatConstructionFailure(w, kingdom, townSlot, .Bridge, nx, ny) != .None do continue
+			seeds[seedCount] = nx*worldHeight+ny
+			anchorX[seedCount] = w.buildings.x[buildingSlot]
+			anchorY[seedCount] = w.buildings.y[buildingSlot]
+			seedCount += 1
+		}
+	}
+	if seedCount == 0 {
+		town := &w.kingdoms[kingdom].towns[townSlot]
+		for offsetY in -AI_BRIDGE_SHORE_SCAN ..< AI_BRIDGE_SHORE_SCAN {
+			for offsetX in -AI_BRIDGE_SHORE_SCAN ..< AI_BRIDGE_SHORE_SCAN {
+				if seedCount >= AI_BRIDGE_SEEDS do break
+				nx := WorldWrapCoordinate(town.x+offsetX, worldWidth)
+				ny := WorldWrapCoordinate(town.y+offsetY, worldHeight)
+				if !TileIsWater(WorldTileAt(w, nx, ny).type) do continue
+				shoreX, shoreY := 0, 0
+				shore := false
+				for dir in AI_BRIDGE_DIRECTIONS {
+					sx := WorldWrapCoordinate(nx+dir[0], worldWidth)
+					sy := WorldWrapCoordinate(ny+dir[1], worldHeight)
+					if WorldTileWalkable(w, sx, sy, Knight{}, kingdom) {
+						shore = true
+						shoreX, shoreY = sx, sy
+					}
+				}
+				if !shore do continue
+				if TownCombatConstructionFailure(w, kingdom, townSlot, .Bridge, nx, ny) != .None do continue
+				seeds[seedCount] = nx*worldHeight+ny
+				anchorX[seedCount] = shoreX
+				anchorY[seedCount] = shoreY
+				seedCount += 1
+			}
+		}
+	}
+	if seedCount == 0 do return 0, 0, 0, false
+
+	// Keep only the seeds on the leading edge: the shore, or the end of the
+	// chain, that is already nearest the goal. Without this the search starts
+	// from every water tile along the coast in turn, and the realm paves its
+	// whole shoreline instead of building one road across.
+	bestSeedDistance: i64
+	seedDistances: [AI_BRIDGE_SEEDS]i64
+	for seed, index in seeds[:seedCount] {
+		dx := i64(AIWrappedDelta(seed/worldHeight, goalX, worldWidth))
+		dy := i64(AIWrappedDelta(seed%worldHeight, goalY, worldHeight))
+		seedDistances[index] = dx*dx+dy*dy
+		if bestSeedDistance == 0 || seedDistances[index] < bestSeedDistance {
+			bestSeedDistance = seedDistances[index]
+		}
+	}
+	if bestSeedDistance == 0 do return 0, 0, 0, false
+	leading: [AI_BRIDGE_SEEDS]int
+	leadingCount := 0
+	leadingMargin := i64(AI_BRIDGE_LEADING_MARGIN)*i64(AI_BRIDGE_LEADING_MARGIN)
+	for seed, index in seeds[:seedCount] {
+		if seedDistances[index] > bestSeedDistance+leadingMargin do continue
+		leading[leadingCount] = seed
+		leadingCount += 1
+	}
+	if leadingCount == 0 do return 0, 0, 0, false
+
+	bits, allocationError := make([]u8, (worldWidth*worldHeight+7)/8)
+	if allocationError != nil do return 0, 0, 0, false
+	defer delete(bits)
+
+	steps: [AI_BRIDGE_SEARCH_NODES]AIBridgeStep
+	count := 0
+	for seed, index in leading[:leadingCount] {
+		if AIBridgeMark(bits, seed) do continue
+		if count >= AI_BRIDGE_SEARCH_NODES do break
+		anchorIndex := index
+		for candidate, candidateIndex in seeds[:seedCount] {
+			if candidate == seed {
+				anchorIndex = candidateIndex
+				break
+			}
+		}
+		steps[count] = AIBridgeStep{
+			index = seed, parent = -1, depth = 0,
+			anchorX = anchorX[anchorIndex], anchorY = anchorY[anchorIndex],
+		}
+		count += 1
+	}
+
+	head := 0
+	for head < count {
+		step := steps[head]
+		head += 1
+		tileX := step.index/worldHeight
+		tileY := step.index%worldHeight
+
+		// Landing: water that touches walkable ground the realm cannot already
+		// reach on foot, and closer to the goal than the shore the chain left.
+		// Both tests matter. Without the reach test the chain hugs its own
+		// coast, bridging parallel to a shore it could walk along; without the
+		// progress test it bridges in a circle around its own island.
+		for dir in AI_BRIDGE_DIRECTIONS {
+			nx := WorldWrapCoordinate(tileX+dir[0], worldWidth)
+			ny := WorldWrapCoordinate(tileY+dir[1], worldHeight)
+			if !WorldTileWalkable(w, nx, ny, Knight{}, kingdom) do continue
+			root := step
+			for root.parent >= 0 do root = steps[root.parent]
+			rootX := root.index/worldHeight
+			rootY := root.index%worldHeight
+			rootDX := i64(AIWrappedDelta(rootX, goalX, worldWidth))
+			rootDY := i64(AIWrappedDelta(rootY, goalY, worldHeight))
+			landDX := i64(AIWrappedDelta(nx, goalX, worldWidth))
+			landDY := i64(AIWrappedDelta(ny, goalY, worldHeight))
+			rootDistance := i64(AIIntegerSqrt(u64(rootDX*rootDX+rootDY*rootDY)))
+			landDistance := i64(AIIntegerSqrt(u64(landDX*landDX+landDY*landDY)))
+			if landDistance+AI_BRIDGE_PROGRESS > rootDistance do continue
+			if AIBridgeWalkReaches(w, kingdom, step.anchorX, step.anchorY, nx, ny) do continue
+			return rootX, rootY, step.depth+1, true
+		}
+
+		if step.depth+1 >= AI_BRIDGE_TILES do continue
+		for dir in AI_BRIDGE_DIRECTIONS {
+			if count >= AI_BRIDGE_SEARCH_NODES do break
+			nx := WorldWrapCoordinate(tileX+dir[0], worldWidth)
+			ny := WorldWrapCoordinate(tileY+dir[1], worldHeight)
+			if !TileIsWater(WorldTileAt(w, nx, ny).type) do continue
+			index := nx*worldHeight+ny
+			if AIBridgeMark(bits, index) do continue
+			steps[count] = AIBridgeStep{
+				index = index, parent = head-1, depth = step.depth+1,
+				anchorX = step.anchorX, anchorY = step.anchorY,
+			}
+			count += 1
+		}
+	}
+	return 0, 0, 0, false
+}
+
+// ---------------------------------------------------------------------------
+// Walls
+// ---------------------------------------------------------------------------
+
+// A wall ring is the cheapest thing in the game: one tile, two seconds, no
+// wood. It also stops an army dead, so the AI grows one only where an army is
+// already coming and only up to a budget, which turns into a screen on the
+// threatened side and, after enough visits, most of a ring.
+AI_WALL_RING_MIN :: 5
+AI_WALL_RING_MAX :: 6
+AI_WALL_TOWN_MAX :: 18
+AI_WALL_THREAT_RADIUS :: 26
+
+AIWallAdjacentOwn :: proc(w: ^World, kingdom, x, y: int) -> bool {
+	worldWidth, worldHeight := int(w.maxX), int(w.maxY)
+	for dir in AI_BRIDGE_DIRECTIONS {
+		nx := WorldWrapCoordinate(x+dir[0], worldWidth)
+		ny := WorldWrapCoordinate(y+dir[1], worldHeight)
+		slot := w.tileBuilding[nx*worldHeight+ny]
+		if slot < 0 || slot >= BUILDING_CAPACITY || !w.buildingUsed[slot] do continue
+		if w.buildings.kingdom[slot] != kingdom do continue
+		if BuildingKindOf(w.buildings[slot].type) == .Wall do return true
+	}
+	return false
+}
+
+AIWallTarget :: proc(w: ^World, kingdom, townSlot: int) -> (x, y: int, ok: bool) {
+	if !WorldTownExists(w, kingdom, townSlot) do return 0, 0, false
+	town := &w.kingdoms[kingdom].towns[townSlot]
+	if town.buildingCounts[.Wall] >= AI_WALL_TOWN_MAX do return 0, 0, false
+	worldWidth, worldHeight := int(w.maxX), int(w.maxY)
+
+	// Which way is the threat? The wall goes between the hall and the army.
+	threatX, threatY := 0, 0
+	threatSquared: i64
+	threatFound := false
+	for unitSlot in 0 ..< UNIT_CAPACITY {
+		if !w.unitUsed[unitSlot] || w.units[unitSlot].type == nil do continue
+		other := w.units[unitSlot].kingdome
+		if other == kingdom || other == NEUTRAL_KINGDOM do continue
+		if !KingdomAtWar(w, kingdom, other) do continue
+		if !AIKindIsWarrior(UnitKindOf(w.units[unitSlot].type)) do continue
+		if UnitHiddenInside(w, unitSlot) do continue
+		dx := AIWrappedDelta(town.x, UnitTileX(w, unitSlot), worldWidth)
+		dy := AIWrappedDelta(town.y, UnitTileY(w, unitSlot), worldHeight)
+		if abs(dx) > AI_WALL_THREAT_RADIUS || abs(dy) > AI_WALL_THREAT_RADIUS do continue
+		distance := i64(dx)*i64(dx)+i64(dy)*i64(dy)
+		if threatFound && distance >= threatSquared do continue
+		threatX, threatY, threatSquared = dx, dy, distance
+		threatFound = true
+	}
+	if !threatFound do return 0, 0, false
+
+	bestScore: i64
+	for ring in AI_WALL_RING_MIN ..= AI_WALL_RING_MAX {
+		for offsetY in -ring ..= ring {
+			for offsetX in -ring ..= ring {
+				if max(abs(offsetX), abs(offsetY)) != ring do continue
+				score := i64(offsetX)*i64(threatX)+i64(offsetY)*i64(threatY)
+				if score <= 0 do continue
+				nx := WorldWrapCoordinate(town.x+offsetX, worldWidth)
+				ny := WorldWrapCoordinate(town.y+offsetY, worldHeight)
+				if TownCombatConstructionFailure(w, kingdom, townSlot, .Wall, nx, ny) != .None do continue
+				// A screen, not a picket: join what stands, then face the army.
+				if AIWallAdjacentOwn(w, kingdom, nx, ny) do score += 100_000
+				if ok && score <= bestScore do continue
+				bestScore = score
+				x, y, ok = nx, ny, true
+			}
+		}
+	}
+	return
+}
+
 AITryCombatBuilding :: proc(
 	w: ^World,
 	kingdom, townSlot: int,
 	counts: ^[UnitKind]int,
+	brain: ^AIBrain,
 ) {
 	if counts[.CombatBuilder] <= 0 do return
+	now := WorldCurrentTick(w)
+
+	// A bridge comes first: a chain is the one work that changes what the war is
+	// about, and it must not queue behind a tower that can wait.
+	if AIBridgeNeeded(w, kingdom, townSlot, brain) &&
+		now >= brain.bridgeTick+AI_BRIDGE_PLAN_TICKS &&
+		!AICombatSitePending(w, kingdom, townSlot, .Bridge) {
+		brain.bridgeTick = now
+		bridgeX, bridgeY, bridgeSpan, bridgeOk := AIBridgeNextTile(w, kingdom, townSlot)
+		// Every hop is also a survey. A crossing wider than the budget that is
+		// left is an ocean, not a strait, and no amount of engineering will
+		// finish it: stop on the last islet instead of walking into the sea.
+		if bridgeOk && bridgeSpan > AI_BRIDGE_TILES-brain.bridgeTiles do bridgeOk = false
+		if bridgeOk {
+			brain.bridgeTiles += 1
+			if KingdomIssueCommand(
+				w,
+				kingdom,
+				CommandBuildCombat{town = townSlot, kind = .Bridge, x = bridgeX, y = bridgeY},
+			) {
+				return
+			}
+		} else {
+			// The water is too wide, or the far shore is not where we think.
+			// Rest the plan instead of retrying the same search every pass.
+			brain.bridgeTiles = 0
+			brain.bridgeGaveUp = now
+		}
+	}
+
+	if wallX, wallY, wallOk := AIWallTarget(w, kingdom, townSlot); wallOk {
+		if KingdomIssueCommand(
+			w,
+			kingdom,
+			CommandBuildCombat{town = townSlot, kind = .Wall, x = wallX, y = wallY},
+		) {
+			return
+		}
+	}
+
 	kind, wanted := AICombatBuildingChoice(w, kingdom, townSlot)
 	if !wanted do return
+	if x, y, placed := AICombatWorkSite(w, kingdom, townSlot, kind); placed {
+		_ = KingdomIssueCommand(
+			w,
+			kingdom,
+			CommandBuildCombat{town = townSlot, kind = kind, x = x, y = y},
+		)
+	}
+}
 
+// The ring search a standing work uses: the first valid tile within a short
+// radius of the hall, seeded from the world hash so it stays deterministic.
+AICombatWorkSite :: proc(w: ^World, kingdom, townSlot: int, kind: BuildingKind) -> (x, y: int, ok: bool) {
 	town := &w.kingdoms[kingdom].towns[townSlot]
-
 	width, height := BuildingTileSize(BuildingTypeFromKind(kind))
 	for attempt in 0 ..< 12 {
 		angle := d32.FromRatio(i32(WorldNoiseHashInt(kingdom*17+townSlot, attempt, w.seed+0xC0B1)), AI_RANDOM_Q)
 		distance := d32.Add(d32.FromInt(6), d32.FromRatio(i32(WorldNoiseHashInt(attempt, kingdom, w.seed+0xC0B2))*7, AI_RANDOM_Q))
 		sine, cosine := d32.SinCos(angle)
-		x := WorldWrapCoordinate(int((i64(town.x+2)*d32.SCALE+i64(d32.Raw(d32.Mul(cosine, distance))))/d32.SCALE)-width/2, int(w.maxX))
-		y := WorldWrapCoordinate(int((i64(town.y+2)*d32.SCALE+i64(d32.Raw(d32.Mul(sine, distance))))/d32.SCALE)-height/2, int(w.maxY))
-		if TownCombatConstructionFailure(w, kingdom, townSlot, kind, x, y) != .None do continue
-		if KingdomIssueCommand(
-			w,
-			kingdom,
-			CommandBuildCombat{town = townSlot, kind = kind, x = x, y = y},
-		) {
-			return
-		}
+		candidateX := WorldWrapCoordinate(int((i64(town.x+2)*d32.SCALE+i64(d32.Raw(d32.Mul(cosine, distance))))/d32.SCALE)-width/2, int(w.maxX))
+		candidateY := WorldWrapCoordinate(int((i64(town.y+2)*d32.SCALE+i64(d32.Raw(d32.Mul(sine, distance))))/d32.SCALE)-height/2, int(w.maxY))
+		if TownCombatConstructionFailure(w, kingdom, townSlot, kind, candidateX, candidateY) != .None do continue
+		return candidateX, candidateY, true
 	}
+	return 0, 0, false
+}
+
+// One bridge tile, if this realm can reach one and has the engineer to raise it.
+// Shared by the scripted planner and the learned contract so both place their
+// crossings the same way.
+AIBridgePlacement :: proc(w: ^World, kingdom, townSlot: int) -> (x, y: int, ok: bool) {
+	if !WorldTownExists(w, kingdom, townSlot) do return 0, 0, false
+	town := &w.kingdoms[kingdom].towns[townSlot]
+	if ! (.Bridge in town.unlockedBuildings) do return 0, 0, false
+	if AICombatSitePending(w, kingdom, townSlot, .Bridge) do return 0, 0, false
+	bridgeX, bridgeY, _, bridgeOk := AIBridgeNextTile(w, kingdom, townSlot)
+	return bridgeX, bridgeY, bridgeOk
 }
 
 AITownCount :: proc(w: ^World, kingdom: int) -> int {

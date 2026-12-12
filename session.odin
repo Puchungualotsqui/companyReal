@@ -171,7 +171,7 @@ CommandEncodedSize :: proc(command: KingdomCommand) -> int {
 	switch _ in command {
 	case CommandQueueConversion, CommandRemoveConversion:
 		return 1+4*4
-	case CommandChooseMilestone, CommandFoundTown, CommandFuseTown, CommandDeclareWar, CommandMakePeace, CommandUseOrder:
+	case CommandChooseMilestone, CommandFoundTown, CommandFuseTown, CommandDeclareWar, CommandMakePeace, CommandUseOrder, CommandAdvanceTech:
 		return 1+4*3
 	case CommandBuildCombat:
 		return 1+4*4
@@ -240,6 +240,10 @@ CommandEncode :: proc(buf: []u8, command: KingdomCommand) -> (used: int, ok: boo
 		WirePutI32(&writer, i32(cmd.kind))
 		WirePutI32(&writer, d32.Raw(cmd.x))
 		WirePutI32(&writer, d32.Raw(cmd.y))
+	case CommandAdvanceTech:
+		WirePutI32(&writer, i32(cmd.branch))
+		WirePutI32(&writer, 0)
+		WirePutI32(&writer, 0)
 	}
 	return writer.pos, writer.ok
 }
@@ -368,6 +372,12 @@ CommandDecode :: proc(buf: []u8) -> (command: KingdomCommand, used: int, ok: boo
 			x = d32.FromRaw(x),
 			y = d32.FromRaw(y),
 		}
+	case 13:
+		branch := WireGetI32(&reader)
+		_ = WireGetI32(&reader)
+		_ = WireGetI32(&reader)
+		if !reader.ok || branch < 0 || branch > i32(max(CrownBranch)) do return nil, 0, false
+		command = CommandAdvanceTech{branch = CrownBranch(branch)}
 	case:
 		return nil, 0, false
 	}

@@ -4,6 +4,29 @@ import "d32"
 
 COMBAT_SITE_CAPACITY :: 256
 
+// Combat works cost no wood, so reach is the only thing that bounds them. A
+// work must stand within this many tiles of a building the kingdom already
+// holds, which keeps a player from dropping a cannon next to an enemy hall and
+// still lets a bridge chain extend its own claim one tile at a time.
+COMBAT_CLAIM_RADIUS :: 24
+
+// True when some building of this kingdom stands close enough to the footprint
+// to justify paying builders for it.
+CombatSiteClaimed :: proc(w: ^World, kingdomSlot, x, y, width, height: int) -> bool {
+	worldWidth, worldHeight := int(w.maxX), int(w.maxY)
+	if worldWidth <= 0 || worldHeight <= 0 do return false
+	for offsetY in -COMBAT_CLAIM_RADIUS ..< height+COMBAT_CLAIM_RADIUS {
+		wrappedY := WorldWrapCoordinate(y+offsetY, worldHeight)
+		for offsetX in -COMBAT_CLAIM_RADIUS ..< width+COMBAT_CLAIM_RADIUS {
+			wrappedX := WorldWrapCoordinate(x+offsetX, worldWidth)
+			slot := w.tileBuilding[wrappedX*worldHeight+wrappedY]
+			if slot < 0 || slot >= BUILDING_CAPACITY || !w.buildingUsed[slot] do continue
+			if w.buildings.kingdom[slot] == kingdomSlot do return true
+		}
+	}
+	return false
+}
+
 // Combat builders are almost harmless: they only lash out when something
 // hostile happens to stand on top of them.
 COMBAT_BUILDER_DEFEND_RADIUS :: d32.Value((18*d32.SCALE+5)/10)
@@ -78,6 +101,8 @@ TownCombatConstructionFailure :: proc(w: ^World, kingdomSlot, townSlot: int, kin
 	if !WorldBuildingValid(w, x, y, BuildingTypeFromKind(kind)) do return .InvalidTerrain
 	if CombatSiteOverlaps(w, x, y, kind) do return .CombatSiteOverlap
 	if TownConstructionSiteOverlaps(w, x, y, kind) do return .ConstructionOverlap
+	width, height := BuildingTileSize(BuildingTypeFromKind(kind))
+	if !CombatSiteClaimed(w, kingdomSlot, x, y, width, height) do return .Unclaimed
 	return .None
 }
 

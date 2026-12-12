@@ -3699,6 +3699,8 @@ UIPlacementFailureText :: proc(failure: PlacementFailure) -> cstring {
 		return "Not a combat building"
 	case .NotUnlocked:
 		return "Not unlocked"
+	case .Unclaimed:
+		return "Too far from your land"
 	}
 	return ""
 }

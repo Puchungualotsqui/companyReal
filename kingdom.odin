@@ -710,6 +710,7 @@ PlacementFailure :: enum {
 	TooClose,
 	NotCombat,
 	NotUnlocked,
+	Unclaimed,
 }
 
 // Cheap checks for the placement preview. Reachability is validated once when

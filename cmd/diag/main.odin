@@ -8,6 +8,9 @@
 //
 // Usage:
 //   odin run cmd/diag -- --map-size 1024 --kingdoms 2 --seed 1 --ticks 16000
+//   ... --islands 8            # override the generated island count
+//   ... --every 4000           # report every N ticks
+//   ... --sites                # dump combat sites and every bridge coordinate
 package diag
 
 import game "../.."
@@ -27,6 +30,7 @@ Options :: struct {
 	learned:   bool,
 	islands:   int,
 	humanFirst: bool,
+	siteDebug: bool,
 }
 
 main :: proc() {
@@ -54,6 +58,8 @@ main :: proc() {
 			index += 1
 		case "--human-first":
 			options.humanFirst = true
+		case "--sites":
+			options.siteDebug = true
 		case "--every":
 			if parsed, ok := strconv.parse_int(value); ok do options.reportEvery = parsed
 			index += 1
@@ -143,7 +149,7 @@ main :: proc() {
 			lastKingdom[slot] = w.units.kingdome[slot]
 		}
 		if (tick+1)%options.reportEvery == 0 {
-			printState(w, tick+1)
+			printState(w, tick+1, options.siteDebug)
 			fmt.printf(
 				"  spawns/deaths: k0=%d/%d k1=%d/%d k2=%d/%d k3=%d/%d\n",
 				spawns[0],
@@ -157,7 +163,7 @@ main :: proc() {
 			)
 		}
 	}
-	printState(w, options.ticks)
+	printState(w, options.ticks, options.siteDebug)
 	printFinal(w)
 }
 
@@ -256,7 +262,7 @@ printMapSummary :: proc(w: ^game.World, options: Options) {
 	}
 }
 
-printState :: proc(w: ^game.World, tick: int) {
+printState :: proc(w: ^game.World, tick: int, siteDebug: bool) {
 	fmt.printf("tick=%d day=%.1f gameOver=%v\n", tick, game.WorldTimeOfDay(w), w.gameOver)
 	for kingdom in 0..<game.KINGDOMS_CAPACITY {
 		if !w.kingdomUsed[kingdom] do continue
@@ -280,6 +286,53 @@ printState :: proc(w: ^game.World, tick: int) {
 			if other == kingdom || !w.kingdomUsed[other] do continue
 			if game.KingdomsMet(w, kingdom, other) do contacts += 1
 			if game.KingdomAtWar(w, kingdom, other) do wars += 1
+		}
+		walls := 0
+		bridges := 0
+		works := 0
+		for buildingSlot in 0..<game.BUILDING_CAPACITY {
+			if !w.buildingUsed[buildingSlot] do continue
+			if w.buildings.kingdom[buildingSlot] != kingdom do continue
+			switch game.BuildingKindOf(w.buildings[buildingSlot].type) {
+			case .Wall:
+				walls += 1
+			case .Bridge:
+				bridges += 1
+				if siteDebug {
+					bx, by := w.buildings.x[buildingSlot], w.buildings.y[buildingSlot]
+					shore := false
+					for oy in -1..=1 do for ox in -1..=1 {
+						sx := game.WorldWrapCoordinate(bx+ox, int(w.maxX))
+						sy := game.WorldWrapCoordinate(by+oy, int(w.maxY))
+						if !game.TileIsWater(w.ground[sx][sy].type) do shore = true
+					}
+					fmt.printf("    bridge k%d at (%d,%d) shore=%v\n", kingdom, bx, by, shore)
+				}
+			case .Cannon, .Watchtower, .GiantMortar, .FireworksGuild, .StarfallSpire:
+				works += 1
+			case .TownHall, .Home, .Farmland, .ArcheryRange, .MagicSchool, .GiantPen, .SiegeWorkshop, .TurtlePen, .ThievesGuild, .Path, .DistrictHall, .Harbor, .Granary, .AlchemistWorkshop:
+			}
+		}
+		combatSites := 0
+		for siteSlot in 0..<game.COMBAT_SITE_CAPACITY {
+			if !w.combatSiteUsed[siteSlot] do continue
+			if w.combatSites.kingdom[siteSlot] == kingdom do combatSites += 1
+		}
+		if siteDebug {
+			for siteSlot in 0..<game.COMBAT_SITE_CAPACITY {
+				if !w.combatSiteUsed[siteSlot] do continue
+				if w.combatSites.kingdom[siteSlot] != kingdom do continue
+				fmt.printf(
+					"    site k%d town=%d kind=%v at (%d,%d) work=%d townExists=%v\n",
+					kingdom,
+					w.combatSites.town[siteSlot],
+					w.combatSites.kind[siteSlot],
+					w.combatSites.x[siteSlot],
+					w.combatSites.y[siteSlot],
+					d32.ToInt(w.combatSites.work[siteSlot]),
+					game.WorldTownExists(w, kingdom, w.combatSites.town[siteSlot]),
+				)
+			}
 		}
 		hall := ""
 		capitalSlot := w.kingdoms[kingdom].capitalSlot
@@ -321,7 +374,7 @@ printState :: proc(w: ^game.World, tick: int) {
 		fmt.printf(
 			"  k%d towns=%d coastal=%d citizens=%d insight=%d contacts=%d wars=%d"+
 			" military=%d villagers=%d explorers=%d turtles=%d turtlePens=%d"+
-			" boats=%v seaPower=%v\n",
+			" boats=%v seaPower=%v walls=%d bridges=%d works=%d combatSites=%d engineers=%d\n",
 			kingdom,
 			game.KingdomTownCount(w, kingdom),
 			w.kingdoms[kingdom].coastalTownCount,
@@ -336,6 +389,11 @@ printState :: proc(w: ^game.World, tick: int) {
 			turtlePen,
 			game.KingdomHasTech(w, kingdom, .CoastalBoats),
 			game.KingdomHasTech(w, kingdom, .SeaPower),
+			walls,
+			bridges,
+			works,
+			combatSites,
+			snapshot.counts[.CombatBuilder],
 		)
 		fmt.println(hall)
 	}

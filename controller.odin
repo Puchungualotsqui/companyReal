@@ -31,6 +31,17 @@ AIBrain :: struct {
 	landRouteTick:  u64,
 	landRouteValid: bool,
 	landRouteOpen:  bool,
+	// A bridge chain is planned one tile at a time, because a builder can only
+	// reach a site that touches something walkable. The plan remembers which
+	// rival it is creeping toward and how many tiles it has already paid for, so
+	// a long ocean is abandoned instead of being paved forever.
+	bridgeTick:    u64,
+	bridgeGoal:    int,
+	bridgeTiles:   int,
+	bridgeGaveUp:  u64,
+	// Walls are cheap and free, so they need a budget per town and per war.
+	wallTownTick:  u64,
+	wallCount:     int,
 }
 
 // All state-changing actions pass through this command layer. The UI emits
@@ -50,6 +61,7 @@ KingdomCommand :: union {
 	CommandDeclareWar,
 	CommandMakePeace,
 	CommandUseOrder,
+	CommandAdvanceTech,
 }
 
 CommandQueueConversion :: struct {
@@ -123,6 +135,12 @@ CommandMakePeace :: struct {
 CommandUseOrder :: struct {
 	kind: OrderKind,
 	x, y: d32.Value,
+}
+
+// Spend one Crown Insight in a branch. The policy owns research once a realm is
+// learned, so it needs the same command the technology panel emits.
+CommandAdvanceTech :: struct {
+	branch: CrownBranch,
 }
 
 // UI commands wait for the next tick. AI commands are issued inside its periodic
@@ -297,6 +315,7 @@ CommandKindTag :: proc(command: KingdomCommand) -> u8 {
 	case CommandDeclareWar: return 10
 	case CommandMakePeace: return 11
 	case CommandUseOrder: return 12
+	case CommandAdvanceTech: return 13
 	}
 	return 0
 }
@@ -355,6 +374,8 @@ CommandHash :: proc(command: KingdomCommand) -> u64 {
 		WorldHashValue(&hash, cmd.kind)
 		WorldHashValue(&hash, cmd.x)
 		WorldHashValue(&hash, cmd.y)
+	case CommandAdvanceTech:
+		WorldHashValue(&hash, cmd.branch)
 	}
 	return hash
 }
@@ -419,6 +440,8 @@ KingdomIssueCommand :: proc(
 		result = TownFuse(w, kingdom, cmd.town, cmd.targetKingdom, cmd.targetTown)
 	case CommandBuildCombat:
 		result = TownStartCombatConstruction(w, kingdom, cmd.town, cmd.kind, cmd.x, cmd.y)
+	case CommandAdvanceTech:
+		result = AIAdvanceTech(w, kingdom, cmd.branch)
 	case CommandAttackTown:
 		result = TownStartAttack(w, kingdom, cmd.town, cmd.targetKingdom, cmd.targetTown)
 	case CommandDefendTown:

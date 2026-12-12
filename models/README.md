@@ -27,11 +27,22 @@ pool index 0 is always the scripted `AIBrain`, and index `1..N` are files here i
 sorted order. Each kingdom picks its entry from `WorldNoiseHashInt(kingdom, 73,
 w.seed)`, so a match mixes scripted and learned kingdoms deterministically.
 
-A learned kingdom runs `LearnedBrain`, a hybrid: the policy owns capital
-conversions (including advanced units and combat builders), milestones, war and
-peace, attacks, cancels and `FoundTown`; the scripted brain keeps technology,
-orders and non-capital town economy. Everything the policy does is expressed as
-ordinary `KingdomCommand`s, identical to player input.
+A learned kingdom runs `LearnedBrain`, a hybrid whose scripted half is only
+bookkeeping: the policy owns capital conversions (including advanced units and
+combat builders), milestones, war and peace, attacks, cancels, `FoundTown`, the
+capital's real estate — bridge tiles, walls and combat works — and now also
+research (one action per branch), both ability-order families, `DefendTown`,
+`CancelDefend` and `FuseTown`. The scripted brain keeps the decision timers and
+the non-capital town economy. Everything the policy does is expressed as ordinary
+`KingdomCommand`s, identical to player input.
+
+A policy file records how many action kinds it was trained with, and its input
+width is fixed by the observation set. A policy from before the real-estate and
+research observation features is rejected at load: retrain it. A policy trained
+after them with a shorter action vector still loads and plays, with the kinds it
+never learned masked out; a policy with more action kinds than the running build
+is rejected. The action dimension is reserved at 64 slots, so adding a tool later
+only changes the legal mask and never invalidates a checkpoint.
 
 `--developed-start` is a trainer-only curriculum. Policies trained with it see
 developed towns and unlocked advanced units at tick 0 and can behave poorly from
@@ -106,5 +117,9 @@ promoting, and prefer wider episodes over longer runs: a benchmark where most
 episodes truncate says almost nothing about which policy is stronger.
 
 A policy that wins by elimination still has to survive the real game economy.
-The learned seat has no building, technology or job assignment actions, so a
-long match can stall at a fixed economic ceiling regardless of policy quality.
+The learned seat spends its own Crown Insights and does not assign jobs in its
+non-capital towns, so a policy that never chooses research can stall at a fixed
+economic ceiling; that is now a policy failure the reward can punish rather than
+a missing action. What the policy owns at the capital is real estate and the
+spending of insights: it decides when a bridge or a wall is worth an engineer and
+which branch is worth a crown.

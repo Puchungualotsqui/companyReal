@@ -33,10 +33,30 @@ RLAction :: enum {
 	AttackIndependent,
 	CancelOpponentAttack,
 	CancelIndependentAttack,
-	Count,
+	BuildBridge,
+	BuildWall,
+	BuildWork,
+	AdvanceTechSeafaring,
+	AdvanceTechProvisioning,
+	AdvanceTechIndustry,
+	AdvanceTechStatecraft,
+	AdvanceTechWarfare,
+	FireSiegeOrder,
+	FireWeatherOrder,
+	DefendTown,
+	CancelDefend,
+	FuseTown,
+	// No Count member: the enum names the actions this build implements, and the
+	// slot budget below is what the policy's output layer is sized from.
 }
 
-RL_ACTION_COUNT :: int(RLAction.Count)
+// The contract reserves more slots than it names. The policy's last layer is
+// RL_ACTION_COUNT wide, so adding a tool inside the reserved range changes only
+// the legal mask, never the tensor shapes, and a checkpoint keeps resuming
+// across contract growth. A named action past RL_ACTION_COUNT is a build error
+// in the mask loop, not a silently mis-sized model.
+RL_ACTION_SLOTS :: 64
+RL_ACTION_COUNT :: RL_ACTION_SLOTS
 RL_DECISION_TICKS :: 16
 // A learned kingdom commits to a war for this long before it may offer peace,
 // mirroring the scripted AI's truce timer. Without it the policy declares war,
@@ -93,6 +113,17 @@ RLFeature :: enum {
 	MilestonePending,
 	AttackingOpponent,
 	AttackingIndependent,
+	// Real estate and research, so the policy can see what its own tools did.
+	Walls,
+	Bridges,
+	Works,
+	CombatSites,
+	OrderSources,
+	TechSeafaring,
+	TechProvisioning,
+	TechIndustry,
+	TechStatecraft,
+	TechWarfare,
 	Count,
 }
 
@@ -276,6 +307,19 @@ RL_CONVERSIONS := [17]RLConversion{
 	{.RecallExplorer, .Explorer, .Villager},
 }
 
+RLTechAction :: struct {
+	action: RLAction,
+	branch: CrownBranch,
+}
+
+RL_TECH_ACTIONS := [5]RLTechAction{
+	{.AdvanceTechSeafaring, .Seafaring},
+	{.AdvanceTechProvisioning, .Provisioning},
+	{.AdvanceTechIndustry, .Industry},
+	{.AdvanceTechStatecraft, .Statecraft},
+	{.AdvanceTechWarfare, .Warfare},
+}
+
 RLCanConvert :: proc(w: ^World, kingdom: int, snapshot: ^RLSnapshot, from, to: UnitKind) -> bool {
 	if snapshot.capital < 0 || snapshot.available[from] <= 0 do return false
 	if !TownUnitAvailable(w, kingdom, snapshot.capital, to) do return false
@@ -387,6 +431,79 @@ RLCandidates :: proc(w: ^World, kingdom, opponentKingdom: int, snapshot: ^RLSnap
 			town = capital, targetKingdom = NEUTRAL_KINGDOM, targetTown = snapshot.independentOrder,
 		}
 	}
+	// Real estate is part of the policy's half of the kingdom. Every one of these
+	// asks a placement helper the scripted AI also uses, so a learned realm builds
+	// bridges, walls and works the way the game means them to be built: the policy
+	// chooses the kind and the moment, the helper chooses the tile.
+	if snapshot.counts[.CombatBuilder] > 0 {
+		if bridgeX, bridgeY, bridgeOk := AIBridgePlacement(w, kingdom, capital); bridgeOk {
+			legal[int(RLAction.BuildBridge)] = true
+			commands[int(RLAction.BuildBridge)] = CommandBuildCombat{
+				town = capital, kind = .Bridge, x = bridgeX, y = bridgeY,
+			}
+		}
+		if wallX, wallY, wallOk := AIWallTarget(w, kingdom, capital); wallOk {
+			legal[int(RLAction.BuildWall)] = true
+			commands[int(RLAction.BuildWall)] = CommandBuildCombat{
+				town = capital, kind = .Wall, x = wallX, y = wallY,
+			}
+		}
+		if kind, wanted := AICombatBuildingChoice(w, kingdom, capital); wanted {
+			if workX, workY, workOk := AICombatWorkSite(w, kingdom, capital, kind); workOk {
+				legal[int(RLAction.BuildWork)] = true
+				commands[int(RLAction.BuildWork)] = CommandBuildCombat{
+					town = capital, kind = kind, x = workX, y = workY,
+				}
+			}
+		}
+	}
+	// Research: one action per branch. Spending is never mistimed, so the action
+	// is legal whenever a point can be spent somewhere in that branch.
+	for entry in RL_TECH_ACTIONS {
+		if !AITechBranchAvailable(w, kingdom, entry.branch) do continue
+		legal[int(entry.action)] = true
+		commands[int(entry.action)] = CommandAdvanceTech{branch = entry.branch}
+	}
+	// Ability orders: the policy decides when a cooldown is worth spending. The
+	// target inside the family is still the scripted one.
+	if KingdomHasWar(w, kingdom) {
+		if orderKind, orderX, orderY, orderOk := AIOrderGroupTarget(w, kingdom, .Siege); orderOk {
+			legal[int(RLAction.FireSiegeOrder)] = true
+			commands[int(RLAction.FireSiegeOrder)] = CommandUseOrder{
+				kind = orderKind, x = orderX, y = orderY,
+			}
+		}
+		if orderKind, orderX, orderY, orderOk := AIOrderGroupTarget(w, kingdom, .Weather); orderOk {
+			legal[int(RLAction.FireWeatherOrder)] = true
+			commands[int(RLAction.FireWeatherOrder)] = CommandUseOrder{
+				kind = orderKind, x = orderX, y = orderY,
+			}
+		}
+	}
+	// Defend another own town, or call the guards back.
+	if defendTarget := AIDefendTarget(w, kingdom, capital); defendTarget >= 0 {
+		legal[int(RLAction.DefendTown)] = true
+		commands[int(RLAction.DefendTown)] = CommandDefendTown{
+			town = capital, targetKingdom = kingdom, targetTown = defendTarget,
+		}
+	}
+	if defendTarget := AIExistingDefendTarget(w, kingdom, capital); defendTarget >= 0 {
+		legal[int(RLAction.CancelDefend)] = true
+		commands[int(RLAction.CancelDefend)] = CommandStopDefend{
+			town = capital, targetKingdom = kingdom, targetTown = defendTarget,
+		}
+	}
+	// Fuse with a neighbouring town of the same realm, which is how a player turns
+	// two halls into a district.
+	for otherTown in 0..<TOWN_CAPACITY {
+		if !w.kingdoms[kingdom].townUsed[otherTown] || otherTown == capital do continue
+		if TownFusionFailure(w, kingdom, capital, kingdom, otherTown) != .None do continue
+		legal[int(RLAction.FuseTown)] = true
+		commands[int(RLAction.FuseTown)] = CommandFuseTown{
+			town = capital, targetKingdom = kingdom, targetTown = otherTown,
+		}
+		break
+	}
 	return
 }
 
@@ -460,6 +577,34 @@ RLEncode :: proc(w: ^World, snapshot: ^RLSnapshot, observation: ^[RL_OBSERVATION
 	observation[int(RLFeature.MilestonePending)] = RLFlag(town.milestonePending)
 	observation[int(RLFeature.AttackingOpponent)] = RLFlag(snapshot.opponentOrder >= 0)
 	observation[int(RLFeature.AttackingIndependent)] = RLFlag(snapshot.independentOrder >= 0)
+	walls, bridges, works, orderSources := 0, 0, 0, 0
+	for townSlot in 0..<TOWN_CAPACITY {
+		if !w.kingdoms[snapshot.kingdom].townUsed[townSlot] do continue
+		held := &w.kingdoms[snapshot.kingdom].towns[townSlot]
+		walls += held.buildingCounts[.Wall]
+		bridges += held.buildingCounts[.Bridge]
+		works += held.buildingCounts[.Watchtower]+held.buildingCounts[.Cannon]+
+			held.buildingCounts[.GiantMortar]+held.buildingCounts[.FireworksGuild]+
+			held.buildingCounts[.StarfallSpire]
+		orderSources += held.buildingCounts[.MagicSchool]+held.buildingCounts[.SiegeWorkshop]+
+			held.buildingCounts[.StarfallSpire]+held.buildingCounts[.FireworksGuild]+
+			held.buildingCounts[.AlchemistWorkshop]+held.buildingCounts[.GiantMortar]+
+			held.buildingCounts[.Harbor]
+	}
+	observation[int(RLFeature.Walls)] = RLScale(f32(walls), 24)
+	observation[int(RLFeature.Bridges)] = RLScale(f32(bridges), 24)
+	observation[int(RLFeature.Works)] = RLScale(f32(works), 8)
+	observation[int(RLFeature.OrderSources)] = RLScale(f32(orderSources), 8)
+	pendingSites := 0
+	for siteSlot in 0..<COMBAT_SITE_CAPACITY {
+		if w.combatSiteUsed[siteSlot] && w.combatSites.kingdom[siteSlot] == snapshot.kingdom do pendingSites += 1
+	}
+	observation[int(RLFeature.CombatSites)] = RLScale(f32(pendingSites), 8)
+	observation[int(RLFeature.TechSeafaring)] = RLFlag(KingdomHasTech(w, snapshot.kingdom, .SeaPower))
+	observation[int(RLFeature.TechProvisioning)] = RLFlag(KingdomHasTech(w, snapshot.kingdom, .CropRotation))
+	observation[int(RLFeature.TechIndustry)] = RLFlag(KingdomHasTech(w, snapshot.kingdom, .Carpentry))
+	observation[int(RLFeature.TechStatecraft)] = RLFlag(KingdomHasTech(w, snapshot.kingdom, .Charters))
+	observation[int(RLFeature.TechWarfare)] = RLFlag(KingdomHasTech(w, snapshot.kingdom, .Drill))
 }
 
 RLObserve :: proc(w: ^World, kingdom, opponentKingdom: int, observation: ^[RL_OBSERVATION_WIDTH]f32, maxTicks: int) {
