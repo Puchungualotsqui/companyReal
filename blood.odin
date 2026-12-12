@@ -837,6 +837,9 @@ UnitApplyDamageNow :: proc(
 	}
 
 	if dead {
+		if faction >= 0 && faction < KINGDOMS_CAPACITY {
+			w.unitDeaths[faction][kind] += 1
+		}
 		if w.deferDespawn {
 			append(&w.pendingDespawns, victimSlot)
 		} else {

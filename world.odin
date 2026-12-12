@@ -132,6 +132,14 @@ World :: struct {
 	peerHash: u64,
 	peerHashSeen: bool,
 	desyncDetected: bool,
+	// Balance instrumentation. These are pure read-outs for cmd/balance:
+	// nothing in the simulation reads them, and they are not hashed, so they
+	// cannot influence a match or a replay.
+	commandTally:   [KINGDOMS_CAPACITY]KingdomTally,
+	unitDeaths:     [KINGDOMS_CAPACITY][DamageKind]u64,
+	unitRemovals:   [KINGDOMS_CAPACITY]u64,
+	warsStarted:    u64,
+	warsEnded:      u64,
 }
 
 WorldInit :: proc(w: ^World, maxX, maxY, kingdoms: uint, settings: WorldGenerationSettings) -> bool {
@@ -146,6 +154,11 @@ WorldInit :: proc(w: ^World, maxX, maxY, kingdoms: uint, settings: WorldGenerati
 	w.generationHash = WorldGenerationHash(settings)
 	w.unitCount = 0
 	w.unitFreeHint = 0
+	w.commandTally = {}
+	w.unitDeaths = {}
+	w.unitRemovals = {}
+	w.warsStarted = 0
+	w.warsEnded = 0
 	w.pendingDespawns = make([dynamic]int, 0, UNIT_CAPACITY)
 	w.pendingCommands = make([dynamic]QueuedCommand, 0, 16)
 	w.commandLog = make([dynamic]LoggedCommand, 0, 64)
@@ -396,6 +409,9 @@ UnitDespawn :: proc(w: ^World, slot: int) -> bool {
 	}
 	kingdomSlot := w.units[slot].kingdome
 	townSlot := w.units[slot].town
+	if kingdomSlot >= 0 && kingdomSlot < KINGDOMS_CAPACITY {
+		w.unitRemovals[kingdomSlot] += 1
+	}
 	UnitConversionCancel(w, slot)
 	UnitReleaseHome(w, slot)
 	if WorldTownExists(w, kingdomSlot, townSlot) &&

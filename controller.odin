@@ -150,6 +150,27 @@ CommandSource :: enum {
 	AI, // Recomputed deterministically by every peer
 }
 
+// Read-only counters for the balance harness. Every accepted command lands in
+// exactly one field, so a match can be summarised without the command log,
+// which is trimmed for the session's hash exchange and cannot hold a whole
+// match. Nothing reads these during simulation.
+KingdomTally :: struct {
+	conversions: u64,
+	removals:    u64,
+	milestones:  u64,
+	founded:     u64,
+	fused:       u64,
+	builds:      u64,
+	research:    u64,
+	attacks:     u64,
+	defends:     u64,
+	stopAttacks: u64,
+	stopDefends: u64,
+	wars:        u64,
+	peaces:      u64,
+	orders:      u64,
+}
+
 QueuedCommand :: struct {
 	kingdom:    int,
 	command:    KingdomCommand,
@@ -398,6 +419,25 @@ CommandLogAppend :: proc(
 		origin = origin,
 	})
 	w.commandSequence += 1
+	if accepted && kingdom >= 0 && kingdom < KINGDOMS_CAPACITY {
+		tally := &w.commandTally[kingdom]
+		switch cmd in command {
+		case CommandQueueConversion:     tally.conversions += 1
+		case CommandRemoveConversion:    tally.removals += 1
+		case CommandChooseMilestone:     tally.milestones += 1
+		case CommandFoundTown:           tally.founded += 1
+		case CommandFuseTown:            tally.fused += 1
+		case CommandBuildCombat:         tally.builds += 1
+		case CommandAdvanceTech:         tally.research += 1
+		case CommandAttackTown:          tally.attacks += 1
+		case CommandDefendTown:          tally.defends += 1
+		case CommandStopAttack:          tally.stopAttacks += 1
+		case CommandStopDefend:          tally.stopDefends += 1
+		case CommandDeclareWar:          tally.wars += 1
+		case CommandMakePeace:           tally.peaces += 1
+		case CommandUseOrder:            tally.orders += 1
+		}
+	}
 	if profiler.file == nil do return
 	buffer: [160]u8
 	line := fmt.bprintf(

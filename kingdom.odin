@@ -1558,6 +1558,7 @@ KingdomDeclareWar :: proc(w: ^World, kingdomSlotA, kingdomSlotB: int) -> bool {
 	now := WorldCurrentTick(w)
 	w.kingdoms[kingdomSlotA].warStartTick[kingdomSlotB] = now
 	w.kingdoms[kingdomSlotB].warStartTick[kingdomSlotA] = now
+	w.warsStarted += 1
 	KingdomBreakDefenses(w, kingdomSlotA, kingdomSlotB)
 	if kingdomSlotA == w.observerKingdom {
 		WorldAlertAdd(w, .WarDeclared, kingdomSlotA, -1, kingdomSlotB, 0, 0)
@@ -1583,6 +1584,7 @@ KingdomMakePeace :: proc(w: ^World, kingdomA, kingdomB: int) {
 	w.kingdoms[kingdomB].kingdomWar[kingdomA] = false
 	w.kingdoms[kingdomA].warStartTick[kingdomB] = 0
 	w.kingdoms[kingdomB].warStartTick[kingdomA] = 0
+	w.warsEnded += 1
 
 	for pair in 0..<2 {
 		attacker := kingdomA

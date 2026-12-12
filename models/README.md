@@ -16,9 +16,13 @@ models/
   next/            candidate policies awaiting a benchmark before promotion
 ```
 
-One file per profile name keeps the ranking readable: `balanced`, `aggressive`,
-`economic`, `defensive`. `next/` is staging only — a candidate benchmarked
-against the current pool is either promoted into the flat directory or dropped.
+One file per profile name keeps the ranking readable: `balanced`, `economic`,
+`defensive` (`aggressive` was retired for losing to everything, and the whole
+41-wide pool was deleted when the action and observation contract grew — a
+policy from before that change cannot be loaded, so the pool is rebuilt from the
+first batch trained on the current contract). `next/` is staging only — a
+candidate benchmarked against the current pool is either promoted into the flat
+directory or dropped.
 
 ## How the pool is used in game
 
@@ -89,8 +93,8 @@ AI beats itself.
 Two-policy duels measure something else:
 
 ```sh
-odin run cmd/train -- --duel --policy models/next/balanced.policy \
-  --opponent-policy models/aggressive.policy --eval-episodes 24 \
+odin run cmd/train -- --duel --policy models/next/balanced-c3.policy \
+  --opponent-policy models/next/defensive-c3.policy --eval-episodes 24 \
   --max-ticks 16000 --map-size 128 --profile balanced --developed-start
 ```
 
