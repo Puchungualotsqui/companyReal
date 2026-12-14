@@ -54,14 +54,6 @@ NetEncodeRejectPacket :: proc(buf: []u8, reason: NetRejectReason) -> (used: int,
 	return w.pos, w.ok
 }
 
-NetEncodeRebasePacket :: proc(buf: []u8, tick: u64) -> (used: int, ok: bool) {
-	if len(buf) < SESSION_PACKET_HEADER_BYTES+8 do return 0, false
-	w := WireWrite{buf = buf, ok = true}
-	NetWritePacketHeader(&w, .Rebase, 8)
-	WirePutU64(&w, tick)
-	return w.pos, w.ok
-}
-
 NetEncodeResyncRequestPacket :: proc(buf: []u8) -> (used: int, ok: bool) {
 	if len(buf) < SESSION_PACKET_HEADER_BYTES do return 0, false
 	w := WireWrite{buf = buf, ok = true}
@@ -69,21 +61,28 @@ NetEncodeResyncRequestPacket :: proc(buf: []u8) -> (used: int, ok: bool) {
 	return w.pos, w.ok
 }
 
-NetEncodeResyncBeginPacket :: proc(buf: []u8, targetTick, expectedHash: u64, entryCount: u32) -> (used: int, ok: bool) {
-	if len(buf) < SESSION_PACKET_HEADER_BYTES+20 do return 0, false
+NetEncodeResyncBeginPacket :: proc(
+	buf: []u8,
+	targetTick, expectedHash: u64,
+	entryCount: u32,
+	baseTick: u64,
+) -> (used: int, ok: bool) {
+	if len(buf) < SESSION_PACKET_HEADER_BYTES+28 do return 0, false
 	w := WireWrite{buf = buf, ok = true}
-	NetWritePacketHeader(&w, .ResyncBegin, 20)
+	NetWritePacketHeader(&w, .ResyncBegin, 28)
 	WirePutU64(&w, targetTick)
 	WirePutU64(&w, expectedHash)
 	WirePutU32(&w, entryCount)
+	WirePutU64(&w, baseTick)
 	return w.pos, w.ok
 }
 
-NetEncodeReportPacket :: proc(buf: []u8, tick: u64) -> (used: int, ok: bool) {
-	if len(buf) < SESSION_PACKET_HEADER_BYTES+8 do return 0, false
+NetEncodeReportPacket :: proc(buf: []u8, tick, hash: u64) -> (used: int, ok: bool) {
+	if len(buf) < SESSION_PACKET_HEADER_BYTES+16 do return 0, false
 	w := WireWrite{buf = buf, ok = true}
-	NetWritePacketHeader(&w, .Report, 8)
+	NetWritePacketHeader(&w, .Report, 16)
 	WirePutU64(&w, tick)
+	WirePutU64(&w, hash)
 	return w.pos, w.ok
 }
 
@@ -92,6 +91,13 @@ NetEncodeResyncDonePacket :: proc(buf: []u8, tick: u64) -> (used: int, ok: bool)
 	w := WireWrite{buf = buf, ok = true}
 	NetWritePacketHeader(&w, .ResyncDone, 8)
 	WirePutU64(&w, tick)
+	return w.pos, w.ok
+}
+
+NetEncodeResyncProgressPacket :: proc(buf: []u8) -> (used: int, ok: bool) {
+	if len(buf) < SESSION_PACKET_HEADER_BYTES do return 0, false
+	w := WireWrite{buf = buf, ok = true}
+	NetWritePacketHeader(&w, .ResyncProgress, 0)
 	return w.pos, w.ok
 }
 

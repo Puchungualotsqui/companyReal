@@ -57,6 +57,7 @@ main :: proc() {
 		os.exit(1)
 	}
 	defer DbClose(&serverState.db)
+	DbExpireOrphanedPlaying(&serverState.db)
 	if !RelayInit(&relayState, options.wsPort) {
 		fmt.eprintln("server: could not start relay listener")
 		return

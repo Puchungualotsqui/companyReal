@@ -6,6 +6,7 @@ import "core:sync"
 import sqlite3 "../../odin-sqlite3"
 
 MATCH_STALE_SECONDS :: i64(6 * 60 * 60)
+MATCH_PLAYING_STALE_SECONDS :: i64(7 * 24 * 60 * 60)
 
 Db :: struct {
 	conn:  ^sqlite3.Connection,
@@ -430,16 +431,37 @@ DbAbortMatch :: proc(db: ^Db, matchId: i64) {
 	_ = sqlite3.step(stmt)
 }
 
+DbExpireOrphanedPlaying :: proc(db: ^Db) {
+	sync.lock(&db.mutex)
+	defer sync.unlock(&db.mutex)
+	stmt := DbPrepareLocked(db, "UPDATE matches SET status = 'expired' WHERE status = 'playing';")
+	if stmt != nil {
+		defer sqlite3.finalize(stmt)
+		_ = sqlite3.step(stmt)
+	}
+	cleanup := DbPrepareLocked(
+		db,
+		"DELETE FROM match_keys WHERE match_id IN (SELECT id FROM matches WHERE status = 'expired');",
+	)
+	if cleanup != nil {
+		defer sqlite3.finalize(cleanup)
+		_ = sqlite3.step(cleanup)
+	}
+}
+
 DbExpireStaleMatches :: proc(db: ^Db, now: i64) {
 	sync.lock(&db.mutex)
 	defer sync.unlock(&db.mutex)
 	stmt := DbPrepareLocked(
 		db,
-		"UPDATE matches SET status = 'expired' WHERE status IN ('open', 'full') AND created_at < ?;",
+		"UPDATE matches SET status = 'expired' WHERE (status IN ('open', 'full') AND created_at < ?) OR (status = 'playing' AND created_at < ?);",
 	)
 	if stmt != nil {
 		defer sqlite3.finalize(stmt)
-		if DbBindInt64(stmt, 1, now-MATCH_STALE_SECONDS) do _ = sqlite3.step(stmt)
+		if DbBindInt64(stmt, 1, now-MATCH_STALE_SECONDS) &&
+			DbBindInt64(stmt, 2, now-MATCH_PLAYING_STALE_SECONDS) {
+			_ = sqlite3.step(stmt)
+		}
 	}
 	cleanup := DbPrepareLocked(
 		db,

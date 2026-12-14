@@ -5,7 +5,7 @@ import "d32"
 
 // Session protocol and command wire format. The protocol version is exchanged
 // with the seed so peers reject incompatible builds before simulating.
-SESSION_PROTOCOL_VERSION :: u32(2)
+SESSION_PROTOCOL_VERSION :: u32(5)
 // Commands from peers arrive a couple of ticks ahead of the tick they affect.
 SESSION_INPUT_DELAY_TICKS :: u64(2)
 
@@ -444,12 +444,12 @@ SessionPacketKind :: enum u8 {
 	Welcome       = 4,
 	Tick          = 5,
 	Reject        = 6,
-	Rebase        = 7,
-	ResyncRequest = 8,
-	ResyncBegin   = 9,
-	ResyncChunk   = 10,
-	Report        = 11,
-	ResyncDone    = 12,
+	ResyncRequest = 7,
+	ResyncBegin   = 8,
+	ResyncChunk   = 9,
+	Report         = 10,
+	ResyncDone     = 11,
+	ResyncProgress = 12,
 }
 
 SessionEncodeConfigPacket :: proc(buf: []u8, config: SessionConfig) -> (used: int, ok: bool) {
@@ -590,7 +590,7 @@ WorldReceiveSessionPacket :: proc(w: ^World, buf: []u8) -> bool {
 		if !reader.ok do return false
 		WorldCheckPeerHash(w, tick, hash)
 		return true
-	case .Join, .Welcome, .Tick, .Reject, .Rebase, .ResyncRequest, .ResyncBegin, .ResyncChunk, .Report, .ResyncDone:
+	case .Join, .Welcome, .Tick, .Reject, .ResyncRequest, .ResyncBegin, .ResyncChunk, .Report, .ResyncDone, .ResyncProgress:
 		return false
 	}
 	return false

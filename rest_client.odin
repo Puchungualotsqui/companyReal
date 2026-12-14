@@ -324,6 +324,8 @@ RestTask :: struct {
 	matchId:        i64,
 	winnerKingdom:  int,
 	endTick:        i64,
+	attempts:       u8,
+	readyAtNs:      i64,
 }
 
 REST_WORKER_TASK_CAPACITY :: 16
@@ -394,13 +396,21 @@ RestWorkerRunTask :: proc(worker: ^RestWorker, task: ^RestTask) {
 		worker.startOk = ok
 		sync.unlock(&worker.mutex)
 	case .Report:
-		_ = RestReportResult(
+		outcome := RestReportResult(
 			masterUrl,
 			task.matchId,
 			string(task.hostKey[:]),
 			task.winnerKingdom,
 			task.endTick,
 		)
+		if outcome == .Retry && !sync.atomic_load(&worker.stopping) {
+			task.attempts += 1
+			delaySteps := min(i64(task.attempts), 10)
+			task.readyAtNs = RestWorkerNowNs()+delaySteps*500_000_000
+			sync.lock(&worker.mutex)
+			_ = RestWorkerPushLocked(worker, task^)
+			sync.unlock(&worker.mutex)
+		}
 	case .FetchLobbies:
 		lobbies: [REST_MAX_LOBBIES]RestLobby
 		count, ok := RestFetchOpenMatches(masterUrl, lobbies[:])
@@ -414,21 +424,39 @@ RestWorkerRunTask :: proc(worker: ^RestWorker, task: ^RestTask) {
 	}
 }
 
+RestWorkerNowNs :: proc() -> i64 {
+	return i64(time.to_unix_nanoseconds(time.now()))
+}
+
 RestWorkerThread :: proc(data: rawptr) {
 	worker := cast(^RestWorker)data
-	for !sync.atomic_load(&worker.stopping) {
+	for {
 		task: RestTask
 		hasTask := false
+		now := RestWorkerNowNs()
+		stopping := sync.atomic_load(&worker.stopping)
 		sync.lock(&worker.mutex)
-		if worker.count > 0 {
-			task = worker.tasks[worker.head]
-			worker.tasks[worker.head] = {}
-			worker.head = (worker.head+1)%REST_WORKER_TASK_CAPACITY
+		countOld := worker.count
+		for offset in 0 ..< countOld {
+			index := (worker.head+offset)%REST_WORKER_TASK_CAPACITY
+			candidate := worker.tasks[index]
+			if !stopping && candidate.readyAtNs > now do continue
+			task = candidate
+			for shift in offset ..< countOld-1 {
+				dst := (worker.head+shift)%REST_WORKER_TASK_CAPACITY
+				src := (worker.head+shift+1)%REST_WORKER_TASK_CAPACITY
+				worker.tasks[dst] = worker.tasks[src]
+			}
 			worker.count -= 1
+			freeSlot := (worker.head+worker.count)%REST_WORKER_TASK_CAPACITY
+			worker.tasks[freeSlot] = {}
+			worker.tail = freeSlot
 			hasTask = true
+			break
 		}
 		sync.unlock(&worker.mutex)
 		if !hasTask {
+			if stopping do break
 			time.sleep(5 * time.Millisecond)
 			continue
 		}
@@ -560,14 +588,20 @@ RestWorkerTakeFetch :: proc(worker: ^RestWorker, out: []RestLobby) -> (count: in
 	return count, worker.fetchOk, true
 }
 
-RestReportResult :: proc(masterUrl: string, matchId: i64, hostKey: string, winnerKingdom: int, endTick: i64) -> bool {
-	if len(masterUrl) == 0 || matchId <= 0 || len(hostKey) == 0 do return false
+RestReportOutcome :: enum {
+	Acked,
+	Retry,
+	Rejected,
+}
+
+RestReportResult :: proc(masterUrl: string, matchId: i64, hostKey: string, winnerKingdom: int, endTick: i64) -> RestReportOutcome {
+	if len(masterUrl) == 0 || matchId <= 0 || len(hostKey) == 0 do return .Rejected
 	payload, marshalError := json.marshal(RestResultBody{
 		hostKey = hostKey,
 		winnerKingdom = winnerKingdom,
 		endTick = endTick,
 	})
-	if marshalError != nil do return false
+	if marshalError != nil do return .Rejected
 	defer delete(payload)
 	pathBuffer: [128]u8
 	path := fmt.bprintf(pathBuffer[:], "/api/v1/matches/%d/result", matchId)
@@ -579,5 +613,13 @@ RestReportResult :: proc(masterUrl: string, matchId: i64, hostKey: string, winne
 		string(payload),
 		responseBuffer[:],
 	)
-	return requestOk && status == 200
+	if !requestOk do return .Retry
+	switch status {
+	case 200:
+		return .Acked
+	case 403, 404, 409, 422:
+		return .Rejected
+	case:
+		return .Retry
+	}
 }

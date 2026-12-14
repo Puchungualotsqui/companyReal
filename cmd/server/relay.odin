@@ -11,6 +11,10 @@ RELAY_PING_THRESHOLD :: 2
 RELAY_EXPIRE_INTERVAL_NS :: i64(60_000_000_000)
 RELAY_START_TIMEOUT_NS :: i64(1_000_000_000)
 RELAY_SEND_TIMEOUT :: 2 * time.Second
+RELAY_RECONNECT_TTL_NS :: i64(15 * 60 * 1_000_000_000)
+RELAY_HELLO_WINDOW_NS :: i64(10_000_000_000)
+RELAY_HELLO_MAX_ATTEMPTS :: 16
+RELAY_MAX_CONNECTIONS :: 256
 
 RelayClientConn :: struct {
 	client:        wsserver.ClientID,
@@ -22,9 +26,16 @@ RelayClientConn :: struct {
 }
 
 RelayReconnectSlot :: struct {
-	active: bool,
-	peerId: wsserver.RelayPeerID,
-	token:  [wsserver.RELAY_TOKEN_BYTES]u8,
+	active:    bool,
+	peerId:    wsserver.RelayPeerID,
+	token:     [wsserver.RELAY_TOKEN_BYTES]u8,
+	expiresNs: i64,
+}
+
+RelayHelloGuard :: struct {
+	client:        wsserver.ClientID,
+	windowStartNs: i64,
+	attempts:      int,
 }
 
 RelayRoom :: struct {
@@ -44,6 +55,7 @@ RelayState :: struct {
 	pingThread:   ^thread.Thread,
 	mutex:        sync.Mutex,
 	rooms:        [dynamic]RelayRoom,
+	preAuth:      [RELAY_MAX_CONNECTIONS]RelayHelloGuard,
 	stopping:     bool,
 }
 
@@ -75,6 +87,7 @@ RelayPingThread :: proc(data: rawptr) {
 		if elapsedPing >= RELAY_PING_INTERVAL_NS {
 			elapsedPing = 0
 			_ = wsserver.ServerPingAll(&state.server, RELAY_PING_THRESHOLD)
+			RelayCleanupReconnects(state, RelayNowNano())
 		}
 		if elapsedExpire >= RELAY_EXPIRE_INTERVAL_NS {
 			elapsedExpire = 0
@@ -203,11 +216,15 @@ RelayFindFreePeerId :: proc(room: ^RelayRoom) -> wsserver.RelayPeerID {
 	return 0
 }
 
-RelayFindReconnectSlot :: proc(room: ^RelayRoom, token: []u8) -> int {
+RelayFindReconnectSlot :: proc(room: ^RelayRoom, token: []u8, now: i64) -> int {
 	if len(token) != wsserver.RELAY_TOKEN_BYTES do return 0
 	for id in 1 ..= wsserver.RELAY_MAX_CLIENTS {
 		slot := &room.reconnects[id]
 		if !slot.active do continue
+		if slot.expiresNs != 0 && now > slot.expiresNs {
+			slot^ = {}
+			continue
+		}
 		matches := true
 		for index in 0 ..< wsserver.RELAY_TOKEN_BYTES {
 			if slot.token[index] != token[index] {
@@ -220,20 +237,48 @@ RelayFindReconnectSlot :: proc(room: ^RelayRoom, token: []u8) -> int {
 	return 0
 }
 
-RelayClearInactiveReconnects :: proc(room: ^RelayRoom) {
-	for id in 1 ..= wsserver.RELAY_MAX_CLIENTS {
-		slot := &room.reconnects[id]
-		if !slot.active do continue
-		connected := false
-		for index in 0 ..< room.clientCount {
-			if room.clients[index].peerId == wsserver.RelayPeerID(id) {
-				connected = true
-				break
-			}
+RelayCleanupReconnects :: proc(state: ^RelayState, now: i64) {
+	sync.lock(&state.mutex)
+	for &room in state.rooms {
+		for id in 1 ..= wsserver.RELAY_MAX_CLIENTS {
+			slot := &room.reconnects[id]
+			if slot.active && slot.expiresNs != 0 && now > slot.expiresNs do slot^ = {}
 		}
-		if !connected {
-			slot.active = false
-			slot.token = {}
+	}
+	sync.unlock(&state.mutex)
+}
+
+RelayHelloGuardAllow :: proc(state: ^RelayState, client: wsserver.ClientID, now: i64) -> bool {
+	entry: ^RelayHelloGuard = nil
+	freeEntry: ^RelayHelloGuard = nil
+	oldest: ^RelayHelloGuard = nil
+	for &slot in state.preAuth {
+		if slot.client == client {
+			entry = &slot
+			break
+		}
+		if slot.client == 0 && freeEntry == nil do freeEntry = &slot
+		if oldest == nil || slot.windowStartNs < oldest.windowStartNs do oldest = &slot
+	}
+	if entry == nil {
+		if freeEntry != nil do entry = freeEntry
+		else do entry = oldest
+	}
+	if entry == nil do return false
+	if entry.client != client || now-entry.windowStartNs >= RELAY_HELLO_WINDOW_NS {
+		entry.client = client
+		entry.windowStartNs = now
+		entry.attempts = 0
+	}
+	entry.attempts += 1
+	return entry.attempts <= RELAY_HELLO_MAX_ATTEMPTS
+}
+
+RelayHelloGuardClearLocked :: proc(state: ^RelayState, client: wsserver.ClientID) {
+	for &slot in state.preAuth {
+		if slot.client == client {
+			slot = {}
+			return
 		}
 	}
 }
@@ -276,7 +321,17 @@ RelayHandleHello :: proc(state: ^RelayState, server: ^wsserver.Server, client: w
 		RelaySendError(state, client, .BadMatch)
 		return
 	}
-	if !DbMatchActive(&serverState.db, matchId) {
+	matchActive := DbMatchActive(&serverState.db, matchId)
+	matchStarted := DbMatchStarted(&serverState.db, matchId)
+	if !matchActive && !matchStarted {
+		RelaySendError(state, client, .BadMatch)
+		return
+	}
+	if role == .Host && matchStarted {
+		RelaySendError(state, client, .BadMatch)
+		return
+	}
+	if role == .Client && matchStarted && wsserver.RelayTokenIsZero(token) {
 		RelaySendError(state, client, .BadMatch)
 		return
 	}
@@ -312,7 +367,7 @@ RelayHandleHello :: proc(state: ^RelayState, server: ^wsserver.Server, client: w
 		return
 	}
 	if !wsserver.RelayTokenIsZero(token) {
-		slotPeerId := RelayFindReconnectSlot(room, token)
+		slotPeerId := RelayFindReconnectSlot(room, token, RelayNowNano())
 		if slotPeerId == 0 {
 			RelaySendError(state, client, .BadMatch)
 			return
@@ -344,6 +399,7 @@ RelayHandleHello :: proc(state: ^RelayState, server: ^wsserver.Server, client: w
 			}
 			room.clientCount += 1
 		}
+		slot.expiresNs = 0
 		RelaySendWelcome(state, client, peerId, .Client, slot.token[:])
 		RelaySendPeerEvent(state, room.hostClient, .PeerRejoined, peerId)
 		if oldClient != 0 && oldClient != client do _ = wsserver.ServerCloseClient(server, oldClient)
@@ -371,6 +427,7 @@ RelayHandleHello :: proc(state: ^RelayState, server: ^wsserver.Server, client: w
 	slot := &room.reconnects[peerId]
 	slot.active = true
 	slot.peerId = peerId
+	slot.expiresNs = 0
 	copy(slot.token[:], tokenBuffer[:])
 	room.clients[room.clientCount] = RelayClientConn {
 		client        = client,
@@ -391,6 +448,11 @@ RelayOnMessage :: proc(server: ^wsserver.Server, client: wsserver.ClientID, opco
 	sync.lock(&state.mutex)
 	roomIndex, isHost, clientIndex, found := RelayFindConnection(state, client)
 	if !found {
+		if !RelayHelloGuardAllow(state, client, now) {
+			sync.unlock(&state.mutex)
+			RelaySendError(state, client, .BadMessage)
+			return
+		}
 		RelayHandleHello(state, server, client, payload)
 		sync.unlock(&state.mutex)
 		return
@@ -487,6 +549,7 @@ RelayOnClose :: proc(server: ^wsserver.Server, client: wsserver.ClientID) {
 	hostLeft := false
 	clientLeftPeerId: wsserver.RelayPeerID = 0
 	sync.lock(&state.mutex)
+	RelayHelloGuardClearLocked(state, client)
 	closeLoop: for roomIndex in 0 ..< len(state.rooms) {
 		room := &state.rooms[roomIndex]
 		if room.hostClient == client {
@@ -511,7 +574,6 @@ RelayOnClose :: proc(server: ^wsserver.Server, client: wsserver.ClientID) {
 				if newHost.peerId <= wsserver.RELAY_MAX_CLIENTS {
 					room.reconnects[newHost.peerId] = {}
 				}
-				RelayClearInactiveReconnects(room)
 				newHostKey: [wsserver.RELAY_TOKEN_BYTES]u8
 				ApiGenerateToken(newHostKey[:])
 				DbSetHostKey(&serverState.db, matchId, string(newHostKey[:]))
@@ -552,8 +614,13 @@ RelayOnClose :: proc(server: ^wsserver.Server, client: wsserver.ClientID) {
 			room.clientCount -= 1
 			room.clients[clientIndex] = room.clients[room.clientCount]
 			room.clients[room.clientCount] = {}
-			if !DbMatchStarted(&serverState.db, matchId) && clientLeftPeerId <= wsserver.RELAY_MAX_CLIENTS {
-				room.reconnects[clientLeftPeerId] = {}
+			if clientLeftPeerId <= wsserver.RELAY_MAX_CLIENTS {
+				if !DbMatchStarted(&serverState.db, matchId) {
+					room.reconnects[clientLeftPeerId] = {}
+				} else {
+					slot := &room.reconnects[clientLeftPeerId]
+					if slot.active do slot.expiresNs = RelayNowNano()+RELAY_RECONNECT_TTL_NS
+				}
 			}
 			break closeLoop
 		}

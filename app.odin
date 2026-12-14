@@ -61,6 +61,34 @@ APP_MAP_SIZES := [3]AppMapSize {
 }
 
 APP_MAX_PLAYERS :: NET_MAX_PLAYERS
+RESYNC_JOB_BUDGET_NS :: u64(6_000_000)
+RESYNC_JOB_PROGRESS_NS :: u64(1_000_000_000)
+
+ResyncJobKind :: enum {
+	None,
+	Full,
+	Incremental,
+}
+
+ResyncJob :: struct {
+	active:        bool,
+	kind:          ResyncJobKind,
+	world:         ^World, // New world for Full, existing world for Incremental
+	target:        u64,
+	expectedHash:  u64,
+	tick:          u64,
+	entryIndex:    int,
+	baseTick:      u64,
+	progressNs:    u64,
+}
+
+ResyncStepResult :: enum {
+	Idle,
+	Running,
+	Completed,
+	RetryFull,
+	Failed,
+}
 
 App :: struct {
 	state:           AppState,
@@ -92,9 +120,13 @@ App :: struct {
 	noticeLen:        int,
 	noticeUntil:      f32,
 	wasDesynced:      bool,
-	restWorker:       ^RestWorker,
-	startRequested:   bool,
-	startFailed:      bool,
+	restWorker:        ^RestWorker,
+	startRequested:    bool,
+	startRetryAt:      f32,
+	lobbyFetchPending: bool,
+	lobbyFetchQuiet:   bool,
+	lobbyRefreshAt:    f32,
+	resyncJob:         ResyncJob,
 }
 
 AppInit :: proc() -> App {
@@ -148,17 +180,18 @@ AppNewSeed :: proc() -> u64 {
 }
 
 AppDeinit :: proc(app: ^App) {
-	AppEndGame(app)
-	NetworkDeinit(&app.net)
 	if app.restWorker != nil {
 		RestWorkerDeinit(app.restWorker)
 		free(app.restWorker)
 		app.restWorker = nil
 	}
+	AppEndGame(app)
+	NetworkDeinit(&app.net)
 	WorldUIDeinit()
 }
 
 AppEndGame :: proc(app: ^App) {
+	AppResyncJobCancel(app)
 	NetworkStop(&app.net)
 	app.matchId = 0
 	app.matchReported = false
@@ -168,7 +201,7 @@ AppEndGame :: proc(app: ^App) {
 	app.noticeLen = 0
 	app.wasDesynced = false
 	app.startRequested = false
-	app.startFailed = false
+	app.startRetryAt = 0
 	if !app.hasGame do return
 	WorldRendererDeinit(&app.view.renderer)
 	if app.world != nil {
@@ -330,98 +363,6 @@ AppStartNetworkClient :: proc(app: ^App) -> bool {
 	return true
 }
 
-AppRebuildWorld :: proc(
-	app: ^App,
-	log: []LoggedCommand,
-	replayEnd: u64,
-	verifyTick: u64,
-	expectedHash: u64,
-	verify: bool,
-	keepPending: bool,
-	asHost: bool,
-	claimed: bit_set[0..<KINGDOMS_CAPACITY],
-) -> bool {
-	old := app.world
-	if old == nil do return false
-	config := app.net.clientConfig
-	settings := WorldGenerationSettingsForMatch(config.seed, int(config.width))
-	if WorldGenerationHash(settings) != config.generationHash do return false
-	local := config.spectator ? -1 : int(config.localKingdom)
-	newWorld := new(World)
-	if !WorldInit(newWorld, uint(config.width), uint(config.height), uint(config.kingdomCount), settings) {
-		WorldDeinit(newWorld)
-		free(newWorld)
-		return false
-	}
-	WorldConfigureRemoteGame(newWorld, config.humanKingdoms, local, config.spectator)
-	FogUpdate(newWorld)
-	newWorld.networkActive = true
-	newWorld.networkHost = asHost
-	newWorld.networkTickAllowed = false
-
-	entryIndex := 0
-	verified := !verify
-	if verify && verifyTick == 0 {
-		localHash := SessionHashWithState(newWorld, WorldStateHash(newWorld, false))
-		if localHash != expectedHash {
-			WorldDeinit(newWorld)
-			free(newWorld)
-			return false
-		}
-		verified = true
-	}
-	for tick := u64(1); tick <= replayEnd; tick += 1 {
-		for entryIndex < len(log) {
-			entry := log[entryIndex]
-			if entry.tick > tick do break
-			if entry.tick == tick && entry.source == .Human {
-				_ = WorldQueueCommandScheduled(newWorld, entry.kingdom, entry.command, entry.tick, entry.origin)
-			}
-			entryIndex += 1
-		}
-		WorldTick(newWorld)
-		if verify && tick == verifyTick {
-			localHash := SessionHashWithState(newWorld, WorldStateHash(newWorld, false))
-			if localHash != expectedHash {
-				WorldDeinit(newWorld)
-				free(newWorld)
-				return false
-			}
-			verified = true
-		}
-	}
-	if !verified || newWorld.simulationTick != replayEnd {
-		WorldDeinit(newWorld)
-		free(newWorld)
-		return false
-	}
-	if asHost {
-		WorldConfigureMigrationHost(newWorld, claimed)
-		if !config.spectator && local >= 0 {
-			newWorld.playerKingdom = local
-			newWorld.observerKingdom = local
-		} else {
-			newWorld.playerKingdom = -1
-			newWorld.observerKingdom = -1
-		}
-		FogUpdate(newWorld)
-	}
-	if keepPending {
-		for queued in old.pendingCommands {
-			if queued.targetTick > replayEnd {
-				append(&newWorld.pendingCommands, queued)
-			}
-		}
-	}
-	newWorld.localCommandOrigin = old.localCommandOrigin
-	WorldRendererDeinit(&app.view.renderer)
-	WorldDeinit(old)
-	free(old)
-	app.world = newWorld
-	app.view = WorldViewInit(newWorld)
-	return true
-}
-
 AppQueueHeldCommands :: proc(app: ^App, afterTick: u64) {
 	if app.world == nil do return
 	for entry in app.net.heldCommands {
@@ -431,76 +372,22 @@ AppQueueHeldCommands :: proc(app: ^App, afterTick: u64) {
 	resize(&app.net.heldCommands, 0)
 }
 
-AppResyncClientFromOwnLog :: proc(app: ^App) -> bool {
-	old := app.world
-	if old == nil do return false
-	verifyTick := app.net.resyncTick
-	expectedHash := app.net.resyncHash
-	if verifyTick == 0 || verifyTick > old.simulationTick do return false
-	if !AppRebuildWorld(app, old.commandLog[:], old.simulationTick, verifyTick, expectedHash, true, true, false, {}) {
-		return false
+AppQueueResyncTail :: proc(app: ^App, log: []LoggedCommand, afterTick: u64) {
+	if app.world == nil do return
+	for entry in log {
+		if entry.tick <= afterTick || !entry.accepted || entry.source != .Human do continue
+		_ = WorldQueueCommandScheduled(app.world, entry.kingdom, entry.command, entry.tick, entry.origin)
 	}
-	app.net.resyncRequested = false
-	app.net.resyncTick = 0
-	app.net.resyncHash = 0
-	app.net.clientTickSent = false
-	app.net.clientPhase = .World
-	app.world.desyncDetected = false
-	app.wasDesynced = false
-	AppSetNotice(app, "State resynchronized.", 4.0)
-	return true
+	AppQueueHeldCommands(app, afterTick)
 }
 
-AppApplyClientRebase :: proc(app: ^App) -> bool {
-	old := app.world
-	if old == nil do return false
-	target := app.net.rebaseTick
-	if old.simulationTick != target {
-		if !AppRebuildWorld(app, old.commandLog[:], target, 0, 0, false, false, false, {}) do return false
-	} else {
-		resize(&old.pendingCommands, 0)
-		resize(&old.outgoingCommands, 0)
-	}
-	AppQueueHeldCommands(app, target)
-	app.net.rebaseRequested = false
-	app.net.rebaseTick = 0
-	app.net.migrationHold = false
-	app.net.holdSinceNs = 0
-	app.net.hostTickSeen = false
-	app.net.hostLastTickNs = 0
-	app.net.clientTickSent = false
-	app.net.lastClientTickSent = 0
-	app.net.clientPhase = .World
-	app.net.hostHashes = {}
-	app.net.localHashes = {}
-	app.net.lastHashTick = 0
-	app.net.resyncRequested = false
-	app.net.resyncTick = 0
-	app.net.resyncHash = 0
-	app.net.resyncAwaitingHost = false
-	app.net.hostResyncActive = false
-	app.net.hostResyncComplete = false
-	app.net.hostResyncExpected = 0
-	resize(&app.net.hostResyncLog, 0)
-	app.world.desyncDetected = false
-	app.wasDesynced = false
-	_ = NetworkClientSendResyncDone(&app.net, target)
-	AppSetNotice(app, "Host migrated; session resynchronized.", 4.0)
-	return true
-}
-
-AppApplyHostResync :: proc(app: ^App) -> bool {
-	target := app.net.hostResyncTarget
-	expectedHash := app.net.hostResyncHash
-	if !AppRebuildWorld(app, app.net.hostResyncLog[:], target, target, expectedHash, true, false, false, {}) {
-		return false
-	}
-	AppQueueHeldCommands(app, target)
+AppCompleteHostResync :: proc(app: ^App, target: u64) {
 	app.net.hostResyncActive = false
 	app.net.hostResyncComplete = false
 	app.net.hostResyncExpected = 0
 	app.net.hostResyncTarget = 0
 	app.net.hostResyncHash = 0
+	app.net.hostResyncBase = 0
 	resize(&app.net.hostResyncLog, 0)
 	app.net.migrationHold = false
 	app.net.holdSinceNs = 0
@@ -516,11 +403,132 @@ AppApplyHostResync :: proc(app: ^App) -> bool {
 	app.net.hostHashes = {}
 	app.net.localHashes = {}
 	app.net.lastHashTick = 0
-	app.world.desyncDetected = false
+	if app.world != nil do app.world.desyncDetected = false
 	app.wasDesynced = false
 	_ = NetworkClientSendResyncDone(&app.net, target)
 	AppSetNotice(app, "State resynchronized.", 4.0)
-	return true
+}
+
+AppResyncJobCancel :: proc(app: ^App) {
+	job := &app.resyncJob
+	if job.kind == .Full && job.world != nil {
+		WorldDeinit(job.world)
+		free(job.world)
+	}
+	job^ = {}
+}
+
+AppStepResyncJob :: proc(app: ^App) -> ResyncStepResult {
+	job := &app.resyncJob
+	if !job.active do return .Idle
+	if job.world == nil do return .Failed
+	startNs := NetworkNowNs()
+	log := app.net.hostResyncLog[:]
+	for job.tick <= job.target {
+		for job.entryIndex < len(log) {
+			entry := log[job.entryIndex]
+			if entry.tick > job.tick do break
+			if entry.tick == job.tick && entry.source == .Human {
+				_ = WorldQueueCommandScheduled(job.world, entry.kingdom, entry.command, entry.tick, entry.origin)
+			}
+			job.entryIndex += 1
+		}
+		WorldTick(job.world)
+		job.tick += 1
+		if NetworkNowNs()-startNs >= RESYNC_JOB_BUDGET_NS do break
+	}
+	now := NetworkNowNs()
+	if now-job.progressNs >= RESYNC_JOB_PROGRESS_NS {
+		job.progressNs = now
+		_ = NetworkClientSendResyncProgress(&app.net)
+	}
+	if job.tick <= job.target do return .Running
+	target := job.target
+	expectedHash := job.expectedHash
+	kind := job.kind
+	localHash := SessionHashWithState(job.world, WorldStateHash(job.world, false))
+	if job.world.simulationTick != target || localHash != expectedHash {
+		if kind == .Full {
+			AppResyncJobCancel(app)
+			return .Failed
+		}
+		job^ = {}
+		NetworkClientRequestResync(&app.net)
+		return .RetryFull
+	}
+	if kind == .Full {
+		old := app.world
+		newWorld := job.world
+		job^ = {}
+		WorldRendererDeinit(&app.view.renderer)
+		if old != nil {
+			WorldDeinit(old)
+			free(old)
+		}
+		app.world = newWorld
+		app.view = WorldViewInit(newWorld)
+	}
+	AppQueueResyncTail(app, log, target)
+	AppCompleteHostResync(app, target)
+	app.resyncJob = {}
+	return .Completed
+}
+
+AppStartHostResyncJob :: proc(app: ^App) -> ResyncStepResult {
+	if app.resyncJob.active do return AppStepResyncJob(app)
+	old := app.world
+	if old == nil do return .Failed
+	target := app.net.hostResyncTarget
+	expectedHash := app.net.hostResyncHash
+	baseTick := app.net.hostResyncBase
+	if baseTick > 0 && old.simulationTick != baseTick {
+		NetworkClientRequestResync(&app.net)
+		return .RetryFull
+	}
+	if baseTick > 0 {
+		resize(&old.pendingCommands, 0)
+		resize(&old.outgoingCommands, 0)
+		app.resyncJob = ResyncJob {
+			active       = true,
+			kind         = .Incremental,
+			world        = old,
+			target       = target,
+			expectedHash = expectedHash,
+			tick         = baseTick+1,
+			entryIndex   = 0,
+			baseTick     = baseTick,
+			progressNs   = NetworkNowNs(),
+		}
+		return AppStepResyncJob(app)
+	}
+	config := app.net.clientConfig
+	settings := WorldGenerationSettingsForMatch(config.seed, int(config.width))
+	if WorldGenerationHash(settings) != config.generationHash do return .Failed
+	local := config.spectator ? -1 : int(config.localKingdom)
+	newWorld := new(World)
+	if !WorldInit(newWorld, uint(config.width), uint(config.height), uint(config.kingdomCount), settings) {
+		WorldDeinit(newWorld)
+		free(newWorld)
+		return .Failed
+	}
+	WorldConfigureRemoteGame(newWorld, config.humanKingdoms, local, config.spectator)
+	FogUpdate(newWorld)
+	newWorld.networkActive = true
+	newWorld.networkHost = false
+	newWorld.networkTickAllowed = false
+	newWorld.localCommandOrigin = old.localCommandOrigin
+	app.resyncJob = ResyncJob {
+		active       = true,
+		kind         = .Full,
+		world        = newWorld,
+		target       = target,
+		expectedHash = expectedHash,
+		tick         = 1,
+		entryIndex   = 0,
+		baseTick     = 0,
+		progressNs   = NetworkNowNs(),
+	}
+	return AppStepResyncJob(app)
 }
 
 AppHostFinishMigration :: proc(app: ^App) -> bool {
@@ -538,25 +546,20 @@ AppHostFinishMigration :: proc(app: ^App) -> bool {
 	if local >= 0 && local < KINGDOMS_CAPACITY do claimed += {local}
 	for peer in app.net.peers {
 		if !peer.connected || !peer.assigned || !peer.tickSeen do continue
-		if peer.completedTick < target do target = peer.completedTick
+		if peer.completedTick > target do target = peer.completedTick
 		if peer.kingdom >= 0 && peer.kingdom < KINGDOMS_CAPACITY do claimed += {peer.kingdom}
 	}
-	if old.simulationTick != target {
-		if !AppRebuildWorld(app, old.commandLog[:], target, 0, 0, false, false, true, claimed) do return false
+	for old.simulationTick < target do WorldTick(old)
+	WorldConfigureMigrationHost(old, claimed)
+	if local >= 0 && local < KINGDOMS_CAPACITY {
+		old.playerKingdom = local
+		old.observerKingdom = local
 	} else {
-		WorldConfigureMigrationHost(old, claimed)
-		if local >= 0 && local < KINGDOMS_CAPACITY {
-			old.playerKingdom = local
-			old.observerKingdom = local
-		} else {
-			old.playerKingdom = -1
-			old.observerKingdom = -1
-		}
-		FogUpdate(old)
+		old.playerKingdom = -1
+		old.observerKingdom = -1
 	}
-	world := app.world
-	if world == nil do return false
-	resize(&world.pendingCommands, 0)
+	FogUpdate(old)
+	world := old
 	resize(&world.outgoingCommands, 0)
 	world.networkActive = true
 	world.networkHost = true
@@ -596,10 +599,9 @@ AppHostFinishMigration :: proc(app: ^App) -> bool {
 	app.net.resyncTick = 0
 	app.net.resyncHash = 0
 	app.net.resyncAwaitingHost = false
-	app.net.rebaseRequested = false
-	app.net.rebaseTick = 0
 	app.net.hostResyncActive = false
 	app.net.hostResyncComplete = false
+	app.net.hostResyncBase = 0
 	app.net.hostResyncExpected = 0
 	resize(&app.net.hostResyncLog, 0)
 	app.net.clientPhase = .World
@@ -607,22 +609,10 @@ AppHostFinishMigration :: proc(app: ^App) -> bool {
 		peer := &app.net.peers[index]
 		if !peer.connected || !peer.assigned do continue
 		peer.ready = true
-		peer.completedTick = target
-		peer.tickSeen = false
-		peer.resyncing = true
-		peer.resyncTick = target
-		peer.resyncSince = NetworkNowNs()
-		peer.resyncSending = false
-		peer.resyncSendIndex = 0
-		peer.resyncSendCursor = 0
-		peer.resyncSendPace = 0
-		peer.resyncEntryCount = 0
-		peer.stallSince = 0
-		peer.hashes = {}
+		baseTick := peer.completedTick
+		if baseTick > target do baseTick = 0
+		_ = NetworkHostStartResync(&app.net, world, index, baseTick)
 	}
-	buffer: [SESSION_PACKET_HEADER_BYTES+8]u8
-	used, encoded := NetEncodeRebasePacket(buffer[:], target)
-	if encoded do _ = NetworkHostSendRaw(&app.net, 0, 0, buffer[:used])
 	app.wasDesynced = false
 	AppSetNotice(app, "You are now the host.", 4.0)
 	return true
@@ -687,25 +677,34 @@ AppPollRestWorker :: proc(app: ^App) {
 	if startDone && app.state == .HostLobby && app.startRequested {
 		app.startRequested = false
 		if startOk {
+			app.startRetryAt = 0
 			NetworkHostBeginMatch(&app.net)
 			AppSetStatus(app, "")
 			app.state = .Playing
 		} else {
-			app.startFailed = true
-			AppSetStatus(app, "The master server rejected the match start.")
+			app.startRetryAt = app.menuTime+2.0
+			AppSetStatus(app, "The master server rejected the match start; retrying...")
 		}
 	}
 	lobbies: [REST_MAX_LOBBIES]RestLobby
 	count, fetchOk, fetchDone := RestWorkerTakeFetch(app.restWorker, lobbies[:])
-	if fetchDone && app.state == .JoinGame {
-		app.lobbies = lobbies
-		app.lobbyCount = fetchOk ? count : 0
-		if !fetchOk {
-			AppSetStatus(app, "Master server unreachable.")
-		} else if count == 0 {
-			AppSetStatus(app, "No open matches.")
-		} else {
-			AppSetStatus(app, "")
+	if fetchDone {
+		app.lobbyFetchPending = false
+		if app.state == .JoinGame {
+			if fetchOk {
+				app.lobbies = lobbies
+				app.lobbyCount = count
+				if !app.lobbyFetchQuiet {
+					if count == 0 {
+						AppSetStatus(app, "No open matches.")
+					} else {
+						AppSetStatus(app, "")
+					}
+				}
+			} else if !app.lobbyFetchQuiet {
+				app.lobbyCount = 0
+				AppSetStatus(app, "Master server unreachable.")
+			}
 		}
 	}
 }
@@ -786,6 +785,19 @@ AppUpdate :: proc(app: ^App, deltaTime: f32) {
 		}
 
 		if app.world.networkActive {
+			if app.net.role == .Client && app.resyncJob.active {
+				switch AppStepResyncJob(app) {
+				case .Running, .Completed, .RetryFull:
+					return
+				case .Failed:
+					NetworkClientClearRecovery(&app.net)
+					app.net.clientPhase = .Failed
+					AppSetStatus(app, "Could not resynchronize with the host.")
+					app.overlay = .ConnectionLost
+					return
+				case .Idle:
+				}
+			}
 			NetworkProcessInbox(&app.net, app.world)
 			if app.net.migrationNewHost && NetworkMigrationReady(&app.net) {
 				if !AppHostFinishMigration(app) {
@@ -794,30 +806,22 @@ AppUpdate :: proc(app: ^App, deltaTime: f32) {
 					return
 				}
 			}
-			if app.net.role == .Client && app.net.rebaseRequested {
-				if !AppApplyClientRebase(app) {
-					NetworkClientClearRecovery(&app.net)
-					app.net.clientPhase = .Failed
-					AppSetStatus(app, "Could not rebase the session.")
-					app.overlay = .ConnectionLost
+			if app.net.role == .Client && app.net.hostResyncComplete && !app.resyncJob.active {
+				switch AppStartHostResyncJob(app) {
+				case .Running, .Completed, .RetryFull:
 					return
-				}
-				return
-			}
-			if app.net.role == .Client && app.net.hostResyncComplete {
-				if !AppApplyHostResync(app) {
+				case .Failed:
 					NetworkClientClearRecovery(&app.net)
 					app.net.clientPhase = .Failed
 					AppSetStatus(app, "Could not resynchronize with the host.")
 					app.overlay = .ConnectionLost
 					return
+				case .Idle:
 				}
-				return
 			}
-			if app.net.role == .Client && app.net.resyncRequested && !app.net.migrationHold {
-				if !AppResyncClientFromOwnLog(app) {
-					NetworkClientRequestResync(&app.net)
-				}
+			if app.net.role == .Client && app.net.resyncRequested && !app.net.migrationHold &&
+				!app.net.resyncAwaitingHost {
+				NetworkClientRequestResync(&app.net)
 			}
 			NetworkComputeTickGate(&app.net, app.world)
 		}
@@ -1052,7 +1056,7 @@ AppMenuUpdate :: proc(app: ^App) {
 		if AppMenuClicked(joinGame, true) {
 			app.lobbyCount = 0
 			AppSetStatus(app, "")
-			AppRefreshLobbies(app)
+			AppRefreshLobbies(app, false)
 			app.state = .JoinGame
 			return
 		}
@@ -1124,6 +1128,9 @@ AppJoinUpdate :: proc(app: ^App) {
 		app.state = .MainMenu
 		return
 	}
+	if !app.lobbyFetchPending && app.menuTime >= app.lobbyRefreshAt {
+		AppRefreshLobbies(app, true)
+	}
 	for {
 		character := rl.GetCharPressed()
 		if character <= 0 do break
@@ -1157,7 +1164,7 @@ AppJoinUpdate :: proc(app: ^App) {
 		return
 	}
 	if AppMenuClicked(AppJoinFindRect(panel), true) {
-		AppRefreshLobbies(app)
+		AppRefreshLobbies(app, false)
 		return
 	}
 	for index in 0 ..< app.lobbyCount {
@@ -1179,7 +1186,7 @@ AppHostLobbyUpdate :: proc(app: ^App) {
 	NetworkProcessInbox(&app.net, app.world)
 	NetworkHostUpdateLobby(&app.net, app.world)
 	if NetworkHostAllReady(&app.net) {
-		if !app.startRequested && !app.startFailed {
+		if !app.startRequested && app.menuTime >= app.startRetryAt {
 			app.startRequested = true
 			if !RestWorkerEnqueueStart(
 				app.restWorker,
@@ -1188,7 +1195,7 @@ AppHostLobbyUpdate :: proc(app: ^App) {
 				app.hostKey[:app.hostKeyLen],
 			) {
 				app.startRequested = false
-				app.startFailed = true
+				app.startRetryAt = app.menuTime+2.0
 				AppSetStatus(app, "Could not reach the master server.")
 			} else {
 				AppSetStatus(app, "Starting match...")
@@ -1233,17 +1240,30 @@ AppConnectingUpdate :: proc(app: ^App) {
 	}
 }
 
-AppRefreshLobbies :: proc(app: ^App) {
-	app.lobbyCount = 0
+AppRefreshLobbies :: proc(app: ^App, quiet: bool) {
+	app.lobbyRefreshAt = app.menuTime+3.0
+	if !quiet {
+		app.lobbyCount = 0
+		AppSetStatus(app, "Searching for open games...")
+	}
 	if len(app.masterUrl) == 0 {
-		AppSetStatus(app, "No master server configured.")
+		if !quiet do AppSetStatus(app, "No master server configured.")
 		return
 	}
-	if app.restWorker == nil || !RestWorkerEnqueueFetchLobbies(app.restWorker, app.masterUrl) {
-		AppSetStatus(app, "Could not query the master server.")
+	if app.restWorker == nil {
+		if !quiet do AppSetStatus(app, "Could not query the master server.")
 		return
 	}
-	AppSetStatus(app, "Searching for open games...")
+	if app.lobbyFetchPending {
+		if !quiet do app.lobbyFetchQuiet = false
+		return
+	}
+	if !RestWorkerEnqueueFetchLobbies(app.restWorker, app.masterUrl) {
+		if !quiet do AppSetStatus(app, "Could not query the master server.")
+		return
+	}
+	app.lobbyFetchPending = true
+	app.lobbyFetchQuiet = quiet
 }
 
 AppReportMatchResult :: proc(app: ^App) {
@@ -1352,47 +1372,58 @@ AppConnectionLostOverlayUpdate :: proc(app: ^App) {
 	panel := AppSpectatorPanelRect()
 	reconnectRect, menuRect := AppConnectionLostButtonRects(panel)
 	attempting := app.net.resuming || app.net.migrationHold || app.net.hostResyncActive ||
-		app.net.rebaseRequested || app.net.hostResyncComplete
+		app.net.hostResyncComplete || app.resyncJob.active
 	wasAttempting := attempting
+	specificFailure := false
 	if app.world != nil && app.world.networkActive && app.net.role != .None {
-		NetworkProcessInbox(&app.net, app.world)
-		if app.net.role == .Host && app.net.migrationNewHost && NetworkMigrationReady(&app.net) {
-			if AppHostFinishMigration(app) {
+		if app.net.role == .Client && app.resyncJob.active {
+			switch AppStepResyncJob(app) {
+			case .Completed:
 				app.overlay = .None
 				AppSetStatus(app, "")
 				return
-			}
-			AppSetStatus(app, "Host migration failed.")
-		}
-		if app.net.role == .Client {
-			if app.net.migrationHold && app.net.holdSinceNs != 0 &&
-				NetworkNowNs()-app.net.holdSinceNs >= NETWORK_RESYNC_TIMEOUT_NS {
-				NetworkClientClearRecovery(&app.net)
-				app.net.clientPhase = .Disconnected
-				AppSetStatus(app, "Reconnect failed.")
-			} else if app.net.hostResyncComplete {
-				if AppApplyHostResync(app) {
-					app.overlay = .None
-					AppSetStatus(app, "")
-					return
-				}
+			case .Failed:
 				NetworkClientClearRecovery(&app.net)
 				app.net.clientPhase = .Failed
 				AppSetStatus(app, "Could not resynchronize with the host.")
-			} else if app.net.rebaseRequested {
-				if AppApplyClientRebase(app) {
+				specificFailure = true
+			case .Running, .RetryFull, .Idle:
+			}
+		} else {
+			NetworkProcessInbox(&app.net, app.world)
+			if app.net.role == .Host && app.net.migrationNewHost && NetworkMigrationReady(&app.net) {
+				if AppHostFinishMigration(app) {
 					app.overlay = .None
 					AppSetStatus(app, "")
 					return
 				}
-				NetworkClientClearRecovery(&app.net)
-				app.net.clientPhase = .Failed
-				AppSetStatus(app, "Could not rebase the session.")
+				AppSetStatus(app, "Host migration failed.")
+			}
+			if app.net.role == .Client {
+				if app.net.migrationHold && app.net.holdSinceNs != 0 &&
+					NetworkNowNs()-app.net.holdSinceNs >= NETWORK_RESYNC_TIMEOUT_NS {
+					NetworkClientClearRecovery(&app.net)
+					app.net.clientPhase = .Disconnected
+					AppSetStatus(app, "Reconnect failed.")
+				} else if app.net.hostResyncComplete && !app.resyncJob.active {
+					switch AppStartHostResyncJob(app) {
+					case .Completed:
+						app.overlay = .None
+						AppSetStatus(app, "")
+						return
+					case .Failed:
+						NetworkClientClearRecovery(&app.net)
+						app.net.clientPhase = .Failed
+						AppSetStatus(app, "Could not resynchronize with the host.")
+						specificFailure = true
+					case .Running, .RetryFull, .Idle:
+					}
+				}
 			}
 		}
 		attempting = app.net.resuming || app.net.migrationHold || app.net.hostResyncActive ||
-			app.net.rebaseRequested || app.net.hostResyncComplete
-		if wasAttempting && !attempting && app.net.role == .Client &&
+			app.net.hostResyncComplete || app.resyncJob.active
+		if wasAttempting && !attempting && !specificFailure && app.net.role == .Client &&
 			(app.net.clientPhase == .Failed || app.net.clientPhase == .Disconnected) {
 			if app.net.rejectReason == .Kicked {
 				AppSetStatus(app, "You were removed from the match.")
