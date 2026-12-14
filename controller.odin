@@ -11,9 +11,13 @@ Controller :: union {
 	Human,
 	AIBrain,
 	LearnedBrain,
+	NetworkAI,
 }
 
 Human :: struct {}
+
+// AI kingdom driven by the host; commands arrive over the session link.
+NetworkAI :: struct {}
 
 AIBrain :: struct {
 	decisionTimer:      d32.Value,
@@ -194,12 +198,23 @@ WorldQueueCommand :: proc(w: ^World, kingdom: int, command: KingdomCommand) -> b
 	if kingdom < 0 || kingdom >= KINGDOMS_CAPACITY || !w.kingdomUsed[kingdom] do return false
 	origin := w.localCommandOrigin[kingdom]
 	w.localCommandOrigin[kingdom] += 1
+	targetTick := WorldCurrentTick(w)+SESSION_INPUT_DELAY_TICKS
 	append(&w.pendingCommands, QueuedCommand {
 		kingdom = kingdom,
 		command = command,
-		targetTick = WorldCurrentTick(w)+SESSION_INPUT_DELAY_TICKS,
+		targetTick = targetTick,
 		origin = origin,
 	})
+	if w.networkActive {
+		append(&w.outgoingCommands, LoggedCommand {
+			tick = targetTick,
+			kingdom = kingdom,
+			command = command,
+			accepted = true,
+			source = .Human,
+			origin = origin,
+		})
+	}
 	return true
 }
 
@@ -465,6 +480,7 @@ KingdomIssueCommand :: proc(
 	if kingdom < 0 || kingdom >= KINGDOMS_CAPACITY || !w.kingdomUsed[kingdom] {
 		return false
 	}
+	if source == .AI && w.networkHost do return WorldQueueCommand(w, kingdom, command)
 
 	result := false
 	switch cmd in command {
@@ -520,7 +536,7 @@ WorldControllersDeinit :: proc(w: ^World) {
 		switch &controller in w.controllers[kingdom] {
 		case LearnedBrain:
 			LearnedBrainDestroy(&controller)
-		case Human, AIBrain:
+		case Human, AIBrain, NetworkAI:
 		}
 		w.controllers[kingdom] = {}
 	}
@@ -559,6 +575,32 @@ WorldConfigureGame :: proc(
 	}
 }
 
+// Client setup: the host owns AI controllers and streams their commands.
+WorldConfigureRemoteGame :: proc(w: ^World, humanKingdoms: bit_set[0..<KINGDOMS_CAPACITY], localKingdom: int, spectator: bool) {
+	WorldControllersDeinit(w)
+	w.gameOver = false
+	w.winnerKingdom = -1
+	w.playerKingdom = -1
+	w.observerKingdom = -1
+	w.humanKingdoms = {}
+
+	for kingdom in 0 ..< KINGDOMS_CAPACITY {
+		human := kingdom in humanKingdoms && w.kingdomUsed[kingdom]
+		if human {
+			w.controllers[kingdom] = Human{}
+		} else {
+			w.controllers[kingdom] = NetworkAI{}
+		}
+		if human do w.humanKingdoms += {kingdom}
+	}
+
+	if !spectator && localKingdom >= 0 && localKingdom < KINGDOMS_CAPACITY &&
+		localKingdom in w.humanKingdoms {
+		w.playerKingdom = localKingdom
+		w.observerKingdom = localKingdom
+	}
+}
+
 WorldKingdomHuman :: proc(w: ^World, kingdom: int) -> bool {
 	if kingdom < 0 || kingdom >= KINGDOMS_CAPACITY || !w.kingdomUsed[kingdom] { return false }
 	_, human := w.controllers[kingdom].(Human)
@@ -580,13 +622,21 @@ WorldIsSpectating :: proc(w: ^World) -> bool {
 // the "continue watching" flow on victory/defeat. Only the local seat changes,
 // so other peers' kingdoms keep their controllers.
 WorldEnterSpectator :: proc(w: ^World) {
+	if w.networkActive {
+		// Shared ownership cannot change mid-match, so only the local view changes.
+		w.playerKingdom = -1
+		w.observerKingdom = -1
+		WorldAlertClear(w)
+		FogUpdate(w)
+		return
+	}
 	local := w.playerKingdom
 	if local >= 0 && local < KINGDOMS_CAPACITY {
 		w.humanKingdoms -= {local}
 		switch &controller in w.controllers[local] {
 		case LearnedBrain:
 			LearnedBrainDestroy(&controller)
-		case Human, AIBrain:
+		case Human, AIBrain, NetworkAI:
 		}
 		w.controllers[local] = AIBrain{}
 		if w.kingdomUsed[local] do AIStateInit(w, local)
@@ -607,6 +657,8 @@ WorldControllersUpdate :: proc(w: ^World, deltaTime: f32) {
 			AIControllerUpdate(w, kingdom, deltaTime, &controller)
 		case LearnedBrain:
 			LearnedControllerUpdate(w, kingdom, deltaTime, &controller)
+		case NetworkAI:
+			// Host commands arrive through the session link.
 		}
 	}
 }
@@ -623,8 +675,8 @@ WorldCheckGameEnd :: proc(w: ^World) {
 	}
 
 	// A defeated player stops playing immediately, even while AI kingdoms
-	// keep fighting. They may continue as a spectator.
-	if w.playerKingdom >= 0 && !w.kingdomUsed[w.playerKingdom] {
+	// keep fighting. Online peers all end together when one kingdom remains.
+	if !w.networkActive && w.playerKingdom >= 0 && !w.kingdomUsed[w.playerKingdom] {
 		w.gameOver = true
 		w.winnerKingdom = winner
 		return

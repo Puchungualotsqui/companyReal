@@ -448,14 +448,14 @@ OrderTargetValid :: proc(w: ^World, kingdom: int, kind: OrderKind, x, y: d32.Val
 	if !OrderUnlocked(w, kingdom, kind) do return false
 	switch kind {
 	case .GiantMortar, .GlacierShell, .SiegeTremor, .Starfall, .WaterBomber, .MiasmaBarrage, .NapalmBarrage:
-		if kingdom == w.observerKingdom {
+		if !w.networkActive && kingdom == w.observerKingdom {
 			tileX := PositionTile(x, int(w.maxX))
 			tileY := PositionTile(y, int(w.maxY))
 			if !FogTileExplored(w, tileX, tileY) do return false
 		}
 		return true
 	case .Blockade:
-		if kingdom == w.observerKingdom {
+		if !w.networkActive && kingdom == w.observerKingdom {
 			tileX := PositionTile(x, int(w.maxX))
 			tileY := PositionTile(y, int(w.maxY))
 			if !FogTileExplored(w, tileX, tileY) do return false

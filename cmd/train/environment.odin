@@ -256,7 +256,7 @@ TrainingScriptedStart :: proc(env: ^TrainingEnvironment) {
 	switch &controller in w.controllers[TRAIN_KINGDOM] {
 	case game.Human, game.LearnedBrain:
 		scripted = true
-	case game.AIBrain:
+	case game.AIBrain, game.NetworkAI:
 	}
 	if !scripted do return
 	w.controllers[TRAIN_KINGDOM] = game.AIBrain{}

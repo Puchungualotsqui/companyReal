@@ -18,7 +18,7 @@ TrainingDuelNeutralize :: proc(env: ^TrainingEnvironment) {
 	switch &controller in w.controllers[TRAIN_OPPONENT] {
 	case game.LearnedBrain:
 		game.LearnedBrainDestroy(&controller)
-	case game.Human, game.AIBrain:
+	case game.Human, game.AIBrain, game.NetworkAI:
 	}
 	w.controllers[TRAIN_OPPONENT] = game.Human{}
 	w.humanKingdoms += {TRAIN_OPPONENT}

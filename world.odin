@@ -123,8 +123,12 @@ World :: struct {
 	fog: FogOfWar,
 	alerts: AlertFeed,
 	pendingCommands: [dynamic]QueuedCommand, // Applied at the next tick boundary
+	outgoingCommands: [dynamic]LoggedCommand, // Local scheduled commands awaiting send
 	commandLog: [dynamic]LoggedCommand, // Applied commands, for replay and desync checks
 	commandSequence: u32, // Canonical apply order across the whole log
+	networkActive: bool, // Lockstep match shared with remote peers
+	networkHost: bool, // This peer executes AI controllers and broadcasts their commands
+	networkTickAllowed: bool, // Network clock gate for the next tick
 	localCommandOrigin: [KINGDOMS_CAPACITY]u32, // Next origin to stamp on local input
 	peerConfig: SessionConfig, // Remote config, for handshake validation
 	peerConfigSeen: bool,
@@ -161,6 +165,7 @@ WorldInit :: proc(w: ^World, maxX, maxY, kingdoms: uint, settings: WorldGenerati
 	w.warsEnded = 0
 	w.pendingDespawns = make([dynamic]int, 0, UNIT_CAPACITY)
 	w.pendingCommands = make([dynamic]QueuedCommand, 0, 16)
+	w.outgoingCommands = make([dynamic]LoggedCommand, 0, 64)
 	w.commandLog = make([dynamic]LoggedCommand, 0, 64)
 	w.dayTime = f32(WORLD_DAY_LENGTH_SECONDS)*6/24
 	WorldWeatherTransition(w, .Clear)
@@ -235,6 +240,7 @@ WorldDeinit :: proc(w: ^World) {
 	delete(w.terrainChunkRevisions)
 	delete(w.pendingDespawns)
 	delete(w.pendingCommands)
+	delete(w.outgoingCommands)
 	delete(w.commandLog)
 	delete(w.groundStorage)
 	delete(w.ground)

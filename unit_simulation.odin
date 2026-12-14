@@ -213,7 +213,8 @@ UnitFindExplorationTarget :: proc(w: ^World, unitSlot, journey: int) -> (int, in
 	unitX := UnitTileX(w, unitSlot)
 	unitY := UnitTileY(w, unitSlot)
 	unitType := w.units[unitSlot].type
-	isPlayer := w.observerKingdom >= 0 && w.units[unitSlot].kingdome == w.observerKingdom
+	isPlayer := !w.networkActive && w.observerKingdom >= 0 &&
+		w.units[unitSlot].kingdome == w.observerKingdom
 	minDistanceSquared := EXPLORER_SEARCH_MIN_DISTANCE*EXPLORER_SEARCH_MIN_DISTANCE
 	seed := u64(unitSlot)+u64(journey)*7919
 

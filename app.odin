@@ -3,10 +3,14 @@ package main
 import rl "vendor:raylib"
 import "core:fmt"
 import "core:time"
+import wsserver "wsServer"
 
 AppState :: enum {
 	MainMenu,
 	NewGame,
+	JoinGame,
+	HostLobby,
+	Connecting,
 	Playing,
 }
 
@@ -54,20 +58,32 @@ APP_MAP_SIZES := [3]AppMapSize {
 	{"LARGE", 1024},
 }
 
-APP_MAX_PLAYERS :: KINGDOMS_CAPACITY
+APP_MAX_PLAYERS :: NET_MAX_PLAYERS
 
 App :: struct {
-	state:          AppState,
-	overlay:        AppOverlay,
-	result:         GameResult,
-	resultHandled:  bool,
-	quitRequested:  bool,
-	config:         NewGameConfig,
-	world:          ^World,
-	view:           WorldView,
-	hasGame:        bool,
-	crazyWorld:     bool,
-	menuTime:       f32,
+	state:           AppState,
+	overlay:         AppOverlay,
+	result:          GameResult,
+	resultHandled:   bool,
+	quitRequested:   bool,
+	config:          NewGameConfig,
+	world:           ^World,
+	view:            WorldView,
+	hasGame:         bool,
+	crazyWorld:      bool,
+	menuTime:        f32,
+	net:              Network,
+	joinAddress:      [64]u8,
+	joinAddressLen:   int,
+	statusMessage:    [160]u8,
+	statusLen:        int,
+	masterUrl:        string,
+	relayUrl:         string,
+	advertiseAddress: string,
+	matchId:          i64,
+	matchReported:    bool,
+	lobbies:          [REST_MAX_LOBBIES]RestLobby,
+	lobbyCount:       int,
 }
 
 AppInit :: proc() -> App {
@@ -84,7 +100,22 @@ AppInit :: proc() -> App {
 		app.config.slots[index] = AIPlayer{}
 	}
 	app.config.slots[0] = LocalPlayer{}
+	defaultAddress := "1"
+	copy(app.joinAddress[:], defaultAddress)
+	app.joinAddressLen = len(defaultAddress)
+	app.masterUrl, app.relayUrl, app.advertiseAddress = RestConfigFromArgs()
+	NetworkInit(&app.net)
 	return app
+}
+
+AppSetStatus :: proc(app: ^App, message: string) {
+	length := min(len(message), len(app.statusMessage))
+	copy(app.statusMessage[:], message[:length])
+	app.statusLen = length
+}
+
+AppStatusString :: proc(app: ^App) -> string {
+	return string(app.statusMessage[:app.statusLen])
 }
 
 AppNewSeed :: proc() -> u64 {
@@ -95,10 +126,15 @@ AppNewSeed :: proc() -> u64 {
 
 AppDeinit :: proc(app: ^App) {
 	AppEndGame(app)
+	NetworkDeinit(&app.net)
 	WorldUIDeinit()
 }
 
 AppEndGame :: proc(app: ^App) {
+	NetworkStop(&app.net)
+	app.matchId = 0
+	app.matchReported = false
+	app.lobbyCount = 0
 	if !app.hasGame do return
 	WorldRendererDeinit(&app.view.renderer)
 	if app.world != nil {
@@ -115,20 +151,23 @@ AppStartGame :: proc(app: ^App) -> bool {
 	if app.config.playerCount < 2 do return false
 	AppEndGame(app)
 
-	settings := WorldGenerationSettingsDefault()
-	settings.seed = app.config.seed
 	size := APP_MAP_SIZES[clamp(app.config.mapSizeIndex, 0, len(APP_MAP_SIZES)-1)].tiles
 	if app.crazyWorld do size = CRAZY_WORLD_MAP_SIZE
-
-	// Keep the same world density on smaller maps.
-	scale := f32(size)/1024.0
-	settings.islandCount = max(8, int(f32(settings.islandCount)*scale*scale))
-	settings.riverCount = max(4, int(f32(settings.riverCount)*scale*scale))
-	settings.lakeCount = max(4, int(f32(settings.lakeCount)*scale*scale))
-	settings.biomeSize = max(8, int(f32(settings.biomeSize)*scale))
+	settings := WorldGenerationSettingsForMatch(app.config.seed, size)
 
 	world := new(World)
 	kingdomCount := clamp(app.config.playerCount, 2, APP_MAX_PLAYERS)
+	remoteKingdoms := 0
+	for slot in 0 ..< kingdomCount {
+		if _, isRemote := app.config.slots[slot].(RemotePlayer); isRemote {
+			remoteKingdoms += 1
+		}
+	}
+	hostNetworked := remoteKingdoms > 0
+	if hostNetworked && app.crazyWorld {
+		free(world)
+		return false
+	}
 	if !WorldInit(world, uint(size), uint(size), uint(kingdomCount), settings) {
 		WorldDeinit(world)
 		free(world)
@@ -141,7 +180,7 @@ AppStartGame :: proc(app: ^App) -> bool {
 	localKingdom := app.config.spectator ? -1 : 0
 	humanKingdoms: bit_set[0..<KINGDOMS_CAPACITY]
 	if localKingdom >= 0 do humanKingdoms += {localKingdom}
-	for slot in 0..<kingdomCount {
+	for slot in 0 ..< kingdomCount {
 		if _, isRemote := app.config.slots[slot].(RemotePlayer); isRemote {
 			humanKingdoms += {slot}
 		}
@@ -152,10 +191,65 @@ AppStartGame :: proc(app: ^App) -> bool {
 	AssignKingdomColors(localKingdom, localColor, &world.kingdomColors)
 	// Non-human kingdoms get a random AI brain from the match seed.
 	WorldConfigureGame(world, humanKingdoms, localKingdom, app.config.spectator)
+	// The host owns every AI brain, including learned policies.
 	WorldInstallLearnedBrains(world)
 	FogUpdate(world)
-	// Exchange this config with peers instead of regenerating the seed.
 	SessionLog(world)
+
+	if hostNetworked {
+		if len(app.masterUrl) == 0 || len(app.relayUrl) == 0 {
+			WorldDeinit(world)
+			free(world)
+			AppSetStatus(app, "Master and relay servers are required to host.")
+			return false
+		}
+		humanMask := 0
+		for kingdom in 0 ..< kingdomCount {
+			if kingdom in humanKingdoms do humanMask |= 1 << uint(kingdom)
+		}
+		id, registered := RestRegisterMatch(
+			app.masterUrl,
+			RestCreateMatchBody {
+				hostName = "Host",
+				hostAddress = app.advertiseAddress,
+				hostPort = wsserver.RELAY_DEFAULT_PORT,
+				seed = app.config.seed,
+				mapSize = size,
+				playerCount = kingdomCount,
+				humanMask = humanMask,
+			},
+		)
+		if !registered {
+			WorldDeinit(world)
+			free(world)
+			AppSetStatus(app, "Master server unreachable.")
+			return false
+		}
+		app.matchId = id
+		app.matchReported = false
+		world.networkActive = true
+		world.networkHost = true
+		world.networkTickAllowed = false
+		if !NetworkHostStart(&app.net, world, app.matchId, app.relayUrl) {
+			app.matchReported = true
+			_ = RestReportResult(app.masterUrl, app.matchId, -1, 0)
+			app.matchId = 0
+			app.matchReported = false
+			WorldDeinit(world)
+			free(world)
+			AppSetStatus(app, "Could not reach the relay server.")
+			return false
+		}
+		app.world = world
+		app.view = WorldViewInit(world)
+		app.hasGame = true
+		app.state = .HostLobby
+		app.overlay = .None
+		app.result = .None
+		app.resultHandled = false
+		AppSetStatus(app, "Waiting for remote players...")
+		return true
+	}
 
 	app.world = world
 	app.view = WorldViewInit(world)
@@ -164,6 +258,46 @@ AppStartGame :: proc(app: ^App) -> bool {
 	app.overlay = .None
 	app.result = .None
 	app.resultHandled = false
+	return true
+}
+
+AppStartNetworkClient :: proc(app: ^App) -> bool {
+	config := app.net.clientConfig
+	if config.protocolVersion != SESSION_PROTOCOL_VERSION do return false
+	if config.width == 0 || config.width != config.height do return false
+	size := int(config.width)
+	settings := WorldGenerationSettingsForMatch(config.seed, size)
+	if WorldGenerationHash(settings) != config.generationHash do return false
+	kingdomCount := int(config.kingdomCount)
+	if kingdomCount < 2 || kingdomCount > KINGDOMS_CAPACITY do return false
+	spectator := config.spectator
+	localKingdom := spectator ? -1 : int(config.localKingdom)
+	if !spectator {
+		if localKingdom < 0 || localKingdom >= KINGDOMS_CAPACITY do return false
+		if !(localKingdom in config.humanKingdoms) do return false
+	}
+
+	world := new(World)
+	if !WorldInit(world, uint(config.width), uint(config.height), uint(kingdomCount), settings) {
+		WorldDeinit(world)
+		free(world)
+		return false
+	}
+	WorldConfigureRemoteGame(world, config.humanKingdoms, localKingdom, spectator)
+	FogUpdate(world)
+	world.networkActive = true
+	world.networkHost = false
+	world.networkTickAllowed = false
+
+	app.world = world
+	app.view = WorldViewInit(world)
+	app.hasGame = true
+	app.state = .Playing
+	app.overlay = .None
+	app.result = .None
+	app.resultHandled = false
+	app.net.clientPhase = .World
+	SessionLog(world)
 	return true
 }
 
@@ -187,6 +321,12 @@ AppUpdate :: proc(app: ^App, deltaTime: f32) {
 	switch app.state {
 	case .MainMenu, .NewGame:
 		AppMenuUpdate(app)
+	case .JoinGame:
+		AppJoinUpdate(app)
+	case .HostLobby:
+		AppHostLobbyUpdate(app)
+	case .Connecting:
+		AppConnectingUpdate(app)
 	case .Playing:
 		if !app.hasGame do return
 		if app.overlay == .Result {
@@ -202,7 +342,7 @@ AppUpdate :: proc(app: ^App, deltaTime: f32) {
 			return
 		}
 
-		if rl.IsKeyPressed(.ESCAPE) {
+		if !app.world.networkActive && rl.IsKeyPressed(.ESCAPE) {
 			if WorldIsSpectating(app.world) {
 				app.overlay = .SpectatorPause
 				return
@@ -214,18 +354,29 @@ AppUpdate :: proc(app: ^App, deltaTime: f32) {
 			}
 		}
 
+		if app.world.networkActive {
+			NetworkProcessInbox(&app.net, app.world)
+			NetworkComputeTickGate(&app.net, app.world)
+		}
 		worldStamp := ProfilerBegin("World")
 		WorldUpdate(app.world, deltaTime)
 		ProfilerEnd(worldStamp)
+		if app.world.networkActive && app.world.playerKingdom >= 0 &&
+			app.world.observerKingdom >= 0 && !app.world.kingdomUsed[app.world.playerKingdom] {
+			app.world.observerKingdom = -1
+			FogUpdate(app.world)
+		}
 		if app.world.gameOver && !app.resultHandled {
 			app.resultHandled = true
 			app.result = AppResultFromWorld(app.world)
 			app.overlay = .Result
+			AppReportMatchResult(app)
 			return
 		}
 		viewStamp := ProfilerBegin("View")
 		WorldViewUpdate(app.world, &app.view, deltaTime)
 		ProfilerEnd(viewStamp)
+		if app.world.networkActive do NetworkFlush(&app.net, app.world)
 	}
 }
 
@@ -233,6 +384,12 @@ AppDraw :: proc(app: ^App) {
 	switch app.state {
 	case .MainMenu, .NewGame:
 		AppMenuDraw(app)
+	case .JoinGame:
+		AppDrawJoin(app)
+	case .HostLobby:
+		AppDrawHostLobby(app)
+	case .Connecting:
+		AppDrawConnecting(app)
 	case .Playing:
 		if !app.hasGame do return
 		renderStamp := ProfilerBegin("Render")
@@ -255,15 +412,48 @@ AppDraw :: proc(app: ^App) {
 
 // --- menu layout ------------------------------------------------------------
 
-AppMainMenuButtonRects :: proc() -> (newGame, quit: rl.Rectangle) {
+AppMainMenuButtonRects :: proc() -> (newGame, joinGame, quit: rl.Rectangle) {
 	screenWidth := f32(rl.GetScreenWidth())
 	screenHeight := f32(rl.GetScreenHeight())
 	width: f32 = 360
-	height: f32 = 62
+	height: f32 = 58
 	x := (screenWidth-width)*0.5
-	newGame = rl.Rectangle{x, screenHeight*0.56, width, height}
-	quit = rl.Rectangle{x, screenHeight*0.56+height+18, width, height}
+	newGame = rl.Rectangle{x, screenHeight*0.50, width, height}
+	joinGame = rl.Rectangle{x, screenHeight*0.50+height+16, width, height}
+	quit = rl.Rectangle{x, screenHeight*0.50+2*(height+16), width, height}
 	return
+}
+
+AppDialogPanelRect :: proc() -> rl.Rectangle {
+	screenWidth := f32(rl.GetScreenWidth())
+	screenHeight := f32(rl.GetScreenHeight())
+	width: f32 = 640
+	height: f32 = 540
+	return rl.Rectangle{(screenWidth-width)*0.5, (screenHeight-height)*0.5, width, height}
+}
+
+AppJoinAddressRect :: proc(panel: rl.Rectangle) -> rl.Rectangle {
+	return rl.Rectangle{panel.x+40, panel.y+144, panel.width-80, 46}
+}
+
+AppJoinConnectRect :: proc(panel: rl.Rectangle) -> rl.Rectangle {
+	return rl.Rectangle{panel.x+40, panel.y+206, 190, 44}
+}
+
+AppJoinFindRect :: proc(panel: rl.Rectangle) -> rl.Rectangle {
+	return rl.Rectangle{panel.x+250, panel.y+206, 220, 44}
+}
+
+AppJoinBackRect :: proc(panel: rl.Rectangle) -> rl.Rectangle {
+	return rl.Rectangle{panel.x+40, panel.y+panel.height-76, 160, 48}
+}
+
+AppJoinLobbyRowRect :: proc(panel: rl.Rectangle, index: int) -> rl.Rectangle {
+	return rl.Rectangle{panel.x+40, panel.y+312+f32(index)*36, panel.width-80, 30}
+}
+
+AppHostCancelRect :: proc(panel: rl.Rectangle) -> rl.Rectangle {
+	return rl.Rectangle{panel.x+40, panel.y+panel.height-76, 200, 48}
 }
 
 AppSetupPanelRect :: proc() -> rl.Rectangle {
@@ -368,9 +558,15 @@ AppSetupRemoveSlot :: proc(config: ^NewGameConfig, index: int) {
 
 AppMenuUpdate :: proc(app: ^App) {
 	if app.state == .MainMenu {
-		newGame, quit := AppMainMenuButtonRects()
+		newGame, joinGame, quit := AppMainMenuButtonRects()
 		if AppMenuClicked(newGame, true) {
+			AppSetStatus(app, "")
 			app.state = .NewGame
+			return
+		}
+		if AppMenuClicked(joinGame, true) {
+			AppSetStatus(app, "")
+			app.state = .JoinGame
 			return
 		}
 		if AppMenuClicked(quit, true) do app.quitRequested = true
@@ -436,6 +632,159 @@ AppMenuUpdate :: proc(app: ^App) {
 	}
 }
 
+AppJoinUpdate :: proc(app: ^App) {
+	if rl.IsKeyPressed(.ESCAPE) {
+		app.state = .MainMenu
+		return
+	}
+	for {
+		character := rl.GetCharPressed()
+		if character <= 0 do break
+		if character >= '0' && character <= '9' && app.joinAddressLen < len(app.joinAddress) {
+			app.joinAddress[app.joinAddressLen] = u8(character)
+			app.joinAddressLen += 1
+		}
+	}
+	if rl.IsKeyPressed(.BACKSPACE) && app.joinAddressLen > 0 {
+		app.joinAddressLen -= 1
+	}
+	panel := AppDialogPanelRect()
+	connectPressed := rl.IsKeyPressed(.ENTER) ||
+		AppMenuClicked(AppJoinConnectRect(panel), app.joinAddressLen > 0)
+	if connectPressed && app.joinAddressLen > 0 {
+		AppSetStatus(app, "")
+		matchId, valid := RestParseMatchId(string(app.joinAddress[:app.joinAddressLen]))
+		if !valid {
+			AppSetStatus(app, "Enter a valid match id.")
+			return
+		}
+		if len(app.relayUrl) == 0 {
+			AppSetStatus(app, "Relay server is not configured.")
+			return
+		}
+		if NetworkClientStart(&app.net, matchId, app.relayUrl) {
+			app.state = .Connecting
+		} else {
+			AppSetStatus(app, "Could not open the relay connection.")
+		}
+		return
+	}
+	if AppMenuClicked(AppJoinFindRect(panel), true) {
+		AppRefreshLobbies(app)
+		return
+	}
+	for index in 0 ..< app.lobbyCount {
+		if AppMenuClicked(AppJoinLobbyRowRect(panel, index), true) {
+			lobby := &app.lobbies[index]
+			text := fmt.bprintf(app.joinAddress[:], "%d", lobby.id)
+			app.joinAddressLen = len(text)
+			AppSetStatus(app, "Match selected. Press CONNECT.")
+			return
+		}
+	}
+	if AppMenuClicked(AppJoinBackRect(panel), true) {
+		app.state = .MainMenu
+	}
+}
+
+AppHostLobbyUpdate :: proc(app: ^App) {
+	if app.world == nil do return
+	NetworkProcessInbox(&app.net, app.world)
+	if NetworkHostAllReady(&app.net) {
+		NetworkHostBeginMatch(&app.net)
+		AppSetStatus(app, "")
+		app.state = .Playing
+		return
+	}
+	if app.net.relayErrorSet {
+		AppSetStatus(app, "The relay rejected this match.")
+	} else if app.net.role == .Host && !NetworkHostRunning(&app.net) {
+		AppSetStatus(app, "Relay connection failed.")
+	}
+	panel := AppDialogPanelRect()
+	if AppMenuClicked(AppHostCancelRect(panel), true) || rl.IsKeyPressed(.ESCAPE) {
+		if app.matchId > 0 && !app.matchReported {
+			app.matchReported = true
+			_ = RestReportResult(app.masterUrl, app.matchId, -1, 0)
+		}
+		AppEndGame(app)
+		app.state = .NewGame
+	}
+}
+
+AppConnectingUpdate :: proc(app: ^App) {
+	NetworkProcessInbox(&app.net, nil)
+	if app.net.welcomeReady {
+		if AppStartNetworkClient(app) do return
+		AppSetStatus(app, "Could not match the host session config.")
+		app.net.clientPhase = .Failed
+	}
+	panel := AppDialogPanelRect()
+	if AppMenuClicked(AppJoinBackRect(panel), true) || rl.IsKeyPressed(.ESCAPE) {
+		NetworkStop(&app.net)
+		app.state = .JoinGame
+	}
+}
+
+AppRefreshLobbies :: proc(app: ^App) {
+	app.lobbyCount = 0
+	if len(app.masterUrl) == 0 {
+		AppSetStatus(app, "No master server configured.")
+		return
+	}
+	count, ok := RestFetchOpenMatches(app.masterUrl, app.lobbies[:])
+	if !ok {
+		AppSetStatus(app, "Master server unreachable.")
+		return
+	}
+	app.lobbyCount = count
+	if count == 0 {
+		AppSetStatus(app, "No open matches.")
+	} else {
+		AppSetStatus(app, "")
+	}
+}
+
+AppReportMatchResult :: proc(app: ^App) {
+	if app.world == nil || app.net.role != .Host || app.matchId <= 0 || app.matchReported do return
+	app.matchReported = true
+	_ = RestReportResult(
+		app.masterUrl,
+		app.matchId,
+		app.world.winnerKingdom,
+		i64(app.world.simulationTick),
+	)
+}
+
+AppConnectingStatusText :: proc(app: ^App) -> cstring {
+	if app.statusLen > 0 do return fmt.ctprintf("%s", AppStatusString(app))
+	switch app.net.clientPhase {
+	case .Connecting:
+		return "Reaching the host..."
+	case .Joining:
+		return "Joining the match..."
+	case .World:
+		return "Preparing the world..."
+	case .Failed:
+		switch app.net.rejectReason {
+		case .Full:
+			return "The match is full."
+		case .ConfigMismatch:
+			return "Session config mismatch."
+		case .Protocol:
+			return "Version mismatch or host unreachable."
+		case .InvalidMessage:
+			return "The host rejected the session."
+		case .None:
+			return "Connection failed."
+		}
+	case .Disconnected:
+		return "The host disconnected."
+	case .None:
+	}
+	return ""
+}
+
 AppMenuClicked :: proc(rect: rl.Rectangle, enabled: bool) -> bool {
 	if !enabled do return false
 	if !rl.CheckCollisionPointRec(rl.GetMousePosition(), rect) do return false
@@ -487,7 +836,7 @@ AppPauseOverlayUpdate :: proc(app: ^App) {
 
 // --- menu drawing -----------------------------------------------------------
 
-AppMenuDraw :: proc(app: ^App) {
+AppDrawBackdrop :: proc() {
 	screenWidth := f32(rl.GetScreenWidth())
 	screenHeight := f32(rl.GetScreenHeight())
 	rl.DrawRectangleGradientV(
@@ -499,7 +848,6 @@ AppMenuDraw :: proc(app: ^App) {
 		rl.Color{35, 27, 30, 255},
 	)
 
-	// Faction banners at the right edge.
 	barWidth: f32 = 12
 	for color, index in KINGDOM_COLOR_PALETTE {
 		alpha := u8(32+index*3)
@@ -513,12 +861,124 @@ AppMenuDraw :: proc(app: ^App) {
 		rl.Rectangle{0, screenHeight-3, screenWidth, 3},
 		rl.Color{UI_COLOR_GOLD.r, UI_COLOR_GOLD.g, UI_COLOR_GOLD.b, 90},
 	)
+}
 
+AppDrawDialogPanel :: proc(panel: rl.Rectangle, title, subtitle: cstring) {
+	rl.DrawRectangleRec(panel, UI_COLOR_BG)
+	rl.DrawRectangleLinesEx(panel, 2, UI_COLOR_BORDER)
+	rl.DrawRectangleLinesEx(
+		rl.Rectangle{panel.x+3, panel.y+3, panel.width-6, panel.height-6},
+		1,
+		UI_COLOR_BORDER_INNER,
+	)
+	UITitle(title, panel.x+40, panel.y+18, UI_COLOR_GOLD)
+	UIText(subtitle, panel.x+40, panel.y+56, UI_COLOR_DIM)
+}
+
+AppMenuDraw :: proc(app: ^App) {
+	AppDrawBackdrop()
 	if app.state == .MainMenu {
 		AppDrawMainMenu(app)
 	} else {
 		AppDrawSetup(app)
 	}
+}
+
+AppDrawJoin :: proc(app: ^App) {
+	AppDrawBackdrop()
+	panel := AppDialogPanelRect()
+	AppDrawDialogPanel(panel, "JOIN GAME", "Pick an open match or enter its id.")
+	UIText("MATCH ID", panel.x+40, panel.y+118, UI_COLOR_GOLD)
+	addressRect := AppJoinAddressRect(panel)
+	rl.DrawRectangleRec(addressRect, UI_COLOR_BUTTON_OFF)
+	rl.DrawRectangleLinesEx(addressRect, 2, UI_COLOR_GOLD)
+	UIText(
+		fmt.ctprintf("%s", string(app.joinAddress[:app.joinAddressLen])),
+		addressRect.x+14,
+		addressRect.y+14,
+		UI_COLOR_TEXT,
+	)
+	AppDrawMenuButton(AppJoinConnectRect(panel), "CONNECT", app.joinAddressLen > 0, false, true)
+	AppDrawMenuButton(AppJoinFindRect(panel), "FIND MATCHES", true, false, false)
+	if app.statusLen > 0 {
+		UIText(fmt.ctprintf("%s", AppStatusString(app)), panel.x+40, panel.y+258, UI_COLOR_ATTACK)
+	}
+	UIText("OPEN MATCHES", panel.x+40, panel.y+284, UI_COLOR_GOLD)
+	for index in 0 ..< app.lobbyCount {
+		lobby := &app.lobbies[index]
+		AppDrawMenuButton(
+			AppJoinLobbyRowRect(panel, index),
+			fmt.ctprintf(
+				"#%d  %s  %d/%d",
+				lobby.id,
+				string(lobby.name[:lobby.nameLen]),
+				lobby.players,
+				lobby.playerCount,
+			),
+			true,
+			false,
+			false,
+		)
+	}
+	AppDrawMenuButton(AppJoinBackRect(panel), "BACK", true, false, false)
+}
+
+AppDrawHostLobby :: proc(app: ^App) {
+	AppDrawBackdrop()
+	panel := AppDialogPanelRect()
+	AppDrawDialogPanel(panel, "HOSTING MATCH", "Waiting for remote players through the relay.")
+	UIText(
+		fmt.ctprintf("MATCH #%d", app.matchId),
+		panel.x+40,
+		panel.y+116,
+		UI_COLOR_GOLD,
+	)
+	UIText(
+		fmt.ctprintf("RELAY  %s", app.relayUrl),
+		panel.x+40,
+		panel.y+156,
+		UI_COLOR_TEXT,
+	)
+	UIText(
+		fmt.ctprintf(
+			"REMOTE PLAYERS  %d / %d",
+			NetworkHostReadyCount(&app.net),
+			NetworkHostExpectedCount(&app.net),
+		),
+		panel.x+40,
+		panel.y+200,
+		UI_COLOR_GOLD,
+	)
+	UIText(
+		"Other players join via the relay using this match id. AI runs on this host.",
+		panel.x+40,
+		panel.y+248,
+		UI_COLOR_DIM,
+	)
+	if app.statusLen > 0 {
+		UIText(fmt.ctprintf("%s", AppStatusString(app)), panel.x+40, panel.y+292, UI_COLOR_DIM)
+	}
+	AppDrawMenuButton(AppHostCancelRect(panel), "CANCEL", true, false, false)
+}
+
+AppDrawConnecting :: proc(app: ^App) {
+	AppDrawBackdrop()
+	panel := AppDialogPanelRect()
+	AppDrawDialogPanel(panel, "CONNECTING", "Joining through the relay.")
+	UIText(
+		fmt.ctprintf("MATCH #%d", app.net.matchId),
+		panel.x+40,
+		panel.y+116,
+		UI_COLOR_TEXT,
+	)
+	UIText(
+		fmt.ctprintf("RELAY  %s", app.relayUrl),
+		panel.x+40,
+		panel.y+152,
+		UI_COLOR_DIM,
+	)
+	UIText(AppConnectingStatusText(app), panel.x+40, panel.y+200, UI_COLOR_GOLD)
+	AppDrawMenuButton(AppJoinBackRect(panel), "BACK", true, false, false)
 }
 
 AppDrawMainMenu :: proc(app: ^App) {
@@ -548,8 +1008,9 @@ AppDrawMainMenu :: proc(app: ^App) {
 		UI_COLOR_DIVIDER,
 	)
 
-	newGame, quit := AppMainMenuButtonRects()
+	newGame, joinGame, quit := AppMainMenuButtonRects()
 	AppDrawMenuButton(newGame, "NEW GAME", true, false, true)
+	AppDrawMenuButton(joinGame, "JOIN GAME", true, false, true)
 	AppDrawMenuButton(quit, "QUIT", true, false, false)
 
 	AppDrawTextCentered(
@@ -625,6 +1086,14 @@ AppDrawSetup :: proc(app: ^App) {
 	UIText("AI brains are random at match start.", panel.x+40, panel.y+438, UI_COLOR_DIM)
 
 	AppDrawSetupPlayers(app, panel)
+	if app.statusLen > 0 {
+		UIText(
+			fmt.ctprintf("%s", AppStatusString(app)),
+			panel.x+40,
+			panel.y+panel.height-112,
+			UI_COLOR_ATTACK,
+		)
+	}
 
 	AppDrawMenuButton(AppSetupStartRect(panel), "START GAME", AppSetupCanStart(app.config), false, true)
 	AppDrawMenuButton(AppSetupBackRect(panel), "BACK", true, false, false)

@@ -94,7 +94,7 @@ TownCombatConstructionFailure :: proc(w: ^World, kingdomSlot, townSlot: int, kin
 	if !BuildingIsCombat(kind) do return .NotCombat
 	town := &w.kingdoms[kingdomSlot].towns[townSlot]
 	if !(kind in town.unlockedBuildings) do return .NotUnlocked
-	if kingdomSlot == w.observerKingdom {
+	if !w.networkActive && kingdomSlot == w.observerKingdom {
 		width, height := BuildingTileSize(BuildingTypeFromKind(kind))
 		if !FogRectExplored(w, x, y, width, height) do return .Unexplored
 	}

@@ -659,7 +659,8 @@ FogUpdate :: proc(w: ^World) {
 		building := &w.buildings[buildingSlot]
 		width, height := BuildingTileSize(building.type)
 		if FogRectVisible(w, building.x, building.y, width, height) {
-			KingdomMeet(w, observer, building.kingdom)
+			// Online peers must agree on contact, so only the spatial pass meets kingdoms.
+			if !w.networkActive do KingdomMeet(w, observer, building.kingdom)
 			FogSnapshotBuilding(w, buildingSlot)
 		}
 	}
@@ -672,7 +673,7 @@ FogUpdate :: proc(w: ^World) {
 				if !site.active do continue
 				width, height := BuildingTileSize(BuildingTypeFromKind(site.kind))
 				if !FogRectVisible(w, site.x, site.y, width, height) do continue
-				KingdomMeet(w, observer, kingdomSlot)
+				if !w.networkActive do KingdomMeet(w, observer, kingdomSlot)
 				FogSnapshotConstruction(w, kingdomSlot, townSlot, site)
 			}
 		}
@@ -695,7 +696,7 @@ FogUpdate :: proc(w: ^World) {
 		x := UnitTileX(w, unitSlot)
 		y := UnitTileY(w, unitSlot)
 		if !FogTileVisible(w, x, y) do continue
-		KingdomMeet(w, observer, kingdomSlot)
+		if !w.networkActive do KingdomMeet(w, observer, kingdomSlot)
 		visibleEnemy[kingdomSlot] = true
 		if !w.fog.enemyAlerted[kingdomSlot] {
 			w.fog.enemyAlerted[kingdomSlot] = true

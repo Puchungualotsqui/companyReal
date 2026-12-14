@@ -440,6 +440,10 @@ SessionPacketKind :: enum u8 {
 	Config   = 0,
 	Commands = 1,
 	Hash     = 2,
+	Join     = 3,
+	Welcome  = 4,
+	Tick     = 5,
+	Reject   = 6,
 }
 
 SessionEncodeConfigPacket :: proc(buf: []u8, config: SessionConfig) -> (used: int, ok: bool) {
@@ -580,6 +584,8 @@ WorldReceiveSessionPacket :: proc(w: ^World, buf: []u8) -> bool {
 		if !reader.ok do return false
 		WorldCheckPeerHash(w, tick, hash)
 		return true
+	case .Join, .Welcome, .Tick, .Reject:
+		return false
 	}
 	return false
 }

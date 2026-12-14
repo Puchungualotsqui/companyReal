@@ -168,12 +168,10 @@ AITechUpdate :: proc(w: ^World, kingdom: int, brain: ^AIBrain) {
 	for _ in 0..<3 {
 		unlockedAny := false
 		for branch in priorities {
-			for tech in CROWN_BRANCH_TECHS[branch] {
-				if !KingdomCanUnlockTech(w, kingdom, tech) do continue
-				if KingdomUnlockTech(w, kingdom, tech) {
-					unlockedAny = true
-					break
-				}
+			if !AITechBranchAvailable(w, kingdom, branch) do continue
+			if KingdomIssueCommand(w, kingdom, CommandAdvanceTech{branch = branch}) {
+				unlockedAny = true
+				break
 			}
 		}
 		if !unlockedAny do break

@@ -1470,6 +1470,10 @@ WorldUpdate :: proc(w: ^World, deltaTime: f32) {
 
 	w.simulationAccumulator += stepTime
 	for w.simulationAccumulator >= TOWN_SIMULATION_STEP {
+		if w.networkActive && !w.networkTickAllowed {
+			w.simulationAccumulator = min(w.simulationAccumulator, TOWN_SIMULATION_STEP)
+			break
+		}
 		WorldTick(w)
 		w.simulationAccumulator -= TOWN_SIMULATION_STEP
 	}

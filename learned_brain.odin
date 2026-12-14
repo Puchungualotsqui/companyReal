@@ -120,7 +120,7 @@ WorldInstallLearnedBrains :: proc(w: ^World) {
 				switch &learned in w.controllers[kingdom] {
 				case LearnedBrain:
 					installed = LearnedBrainInit(&learned, path, w.seed, kingdom)
-				case Human, AIBrain:
+				case Human, AIBrain, NetworkAI:
 				}
 				if installed {
 					fmt.printf("AI kingdom %d uses %s\n", kingdom, path)
@@ -129,11 +129,11 @@ WorldInstallLearnedBrains :: proc(w: ^World) {
 				switch &learned in w.controllers[kingdom] {
 				case LearnedBrain:
 					LearnedBrainDestroy(&learned)
-				case Human, AIBrain:
+				case Human, AIBrain, NetworkAI:
 				}
 				w.controllers[kingdom] = brain
 			}
-		case Human, LearnedBrain:
+		case Human, LearnedBrain, NetworkAI:
 		}
 	}
 }

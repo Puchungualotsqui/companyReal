@@ -71,6 +71,18 @@ WorldGenerationSettingsDefault :: proc() -> WorldGenerationSettings {
 	}
 }
 
+// Map size scales the feature counts so smaller worlds keep the same density.
+WorldGenerationSettingsForMatch :: proc(seed: u64, size: int) -> WorldGenerationSettings {
+	settings := WorldGenerationSettingsDefault()
+	settings.seed = seed
+	scale := f32(size)/1024.0
+	settings.islandCount = max(8, int(f32(settings.islandCount)*scale*scale))
+	settings.riverCount = max(4, int(f32(settings.riverCount)*scale*scale))
+	settings.lakeCount = max(4, int(f32(settings.lakeCount)*scale*scale))
+	settings.biomeSize = max(8, int(f32(settings.biomeSize)*scale))
+	return settings
+}
+
 // Peers compare this fingerprint so silent setting edits cannot split a session.
 WorldGenerationHash :: proc(settings: WorldGenerationSettings) -> u64 {
 	hash: u64 = 0xcbf29ce484222325

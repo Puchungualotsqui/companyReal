@@ -1,8 +1,7 @@
 # Things to do
 - RL AI: shared contract, in-game `LearnedBrain`, deterministic model-pool assignment, advanced units, expansion, and hybrid scripted fallback are implemented; the contract now covers the whole player tool set (real estate, research, orders, defence, fusion), so the next step is a trained batch on it
-- Menu: Civilization-style player slots with add/remove and AI/Remote toggles are implemented; network transport for Remote slots is still TODO
+- Menu: Civilization-style player slots with add/remove and AI/Remote toggles are implemented; remote slots now use a WebSocket lockstep session and the host runs every AI controller (scripted and learned RL) and streams its commands to peers
 - save and load
-- Multiplayer, ENet could be used
  
 # Ideas
 
@@ -29,3 +28,11 @@
 - The learned contract now gives the policy every tool a player has: raise a bridge, a wall or a work, spend a Crown Insight in any of the five branches, fire either order family, defend another town or call the guards back, and fuse two halls into a district. A learned realm is therefore no longer propped up by the scripted brain researching for it or firing its abilities; only the non-capital towns and the brain's timers stay scripted. The action dimension is reserved at `RL_ACTION_SLOTS` (64) so adding a tool later changes only the legal mask, while the observation set (`Walls`, `Bridges`, `Works`, `CombatSites`, `OrderSources`, five `Tech*` flags) is what pins a policy's input width, so models trained before this change must be retrained rather than reused.
 - Balance is measured, not argued. `./tools/balance.sh` runs `cmd/balance` over a fixed seed block (40 seeds, 256 map, 2 kingdoms, 20000 ticks) with the scripted brain in every seat — no policy involved — and writes `tools/logs/balance/<label>.csv` with one row per match: winner, end tick, contact tick, wars started/ended, orders fired, eras, damage deaths by kind, and per-kingdom towns/population/food shortage/walls/bridges/works/techs. The counters behind it are read-outs only: nothing in the simulation reads them and they are not hashed, so adding them cannot change a match. Compare runs with `tools/balance_report.py before.csv after.csv`, always on the same seed block; `removals_other` is units consumed rather than killed (settlers spent on a founding, mostly).
 - Profiling is opt-in at compile time: `odin build . -define:PROFILING=true` enables instrumentation, `profiler.log` and the periodic `WORLD HASH` (which costs a few ms on a large map). It is disabled by default.
+
+## Multiplayer
+
+- Max four players per match. The VPS runs only matchmaking (REST + SQLite) and the WebSocket relay (`wsServer`); one player's game hosts the match and pays the simulation/AI cost. No player listens on an inbound port or opens a P2P connection: the host and clients both connect outbound to the relay.
+- Synchronization: peers exchange scheduled `KingdomCommand`s with a two-tick input delay, sync completed ticks each tick, and compare hashes every 16 ticks. Network hashes skip controller state because only the host simulates every `AIBrain`/`LearnedBrain`; clients hold `NetworkAI` placeholders and apply the host's commands as ordinary session input.
+- Hosting: New Game, set one or more non-local slots to `REMOTE`, then START GAME. The host registers a match with the master, connects to the relay with that match id, and waits in a lobby until every remote slot joins, then starts. If the host is a spectator, all human slots are remote.
+- Joining: Main Menu -> JOIN GAME, select an open lobby or type its match id, then CONNECT. `--master <url>` sets the master/relay host (default `http://127.0.0.1:8080`), `--relay <url>` sets the WebSocket relay URL (default `ws://127.0.0.1:7777`, matching the master host in a VPS deployment).
+- VPS server: `odin build cmd/server` builds the REST API (`odin-http`), SQLite storage (`odin-sqlite3`), and the WebSocket relay (`wsServer`). Run it with `server --port 8080 --ws-port 7777 --db companiaReal.db`. REST endpoints: `GET /health`, `GET/POST /api/v1/matches`, `GET /api/v1/matches/<id>`, `POST /api/v1/matches/<id>/join`, `POST /api/v1/matches/<id>/result`. The relay forwards host broadcasts/unicasts to clients and wraps client packets for the host; the host reports the final winner and tick.

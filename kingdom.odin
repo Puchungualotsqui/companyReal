@@ -719,7 +719,7 @@ TownFoundingFailure :: proc(w: ^World, kingdomSlot, townSlot, x, y: int) -> Plac
 	if !WorldTownExists(w, kingdomSlot, townSlot) do return .NoTown
 	town := &w.kingdoms[kingdomSlot].towns[townSlot]
 	if TownConstructionKindCount(w, kingdomSlot, townSlot, .TownHall) > 0 do return .AlreadyFounding
-	if kingdomSlot == w.observerKingdom {
+	if !w.networkActive && kingdomSlot == w.observerKingdom {
 		width, height := BuildingTileSize(TownHall{})
 		if !FogRectExplored(w, x, y, width, height) do return .Unexplored
 	}

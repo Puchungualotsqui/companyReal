@@ -335,7 +335,8 @@ WorldHashTown :: proc(hash: ^u64, town: ^Town) {
 }
 
 // Call only at a quiescent simulation boundary, not during parallel updates.
-WorldStateHash :: proc(w: ^World) -> u64 {
+// Network matches exclude controller state because only the host runs AI.
+WorldStateHash :: proc(w: ^World, includeControllers := true) -> u64 {
 	hash: u64 = 0xcbf29ce484222325
 	WorldHashValue(&hash, WORLD_STATE_VERSION)
 	WorldHashValue(&hash, w.seed)
@@ -406,42 +407,46 @@ WorldStateHash :: proc(w: ^World) -> u64 {
 	}
 	WorldHashValue(&hash, w.scarTiles)
 	WorldHashValue(&hash, w.terrainChunkRevisions)
-	for slot in 0..<KINGDOMS_CAPACITY {
-		if w.controllers[slot] == nil {
-			WorldHashValue(&hash, i64(-1))
-			continue
-		}
-		switch &controller in w.controllers[slot] {
-		case Human:
-			WorldHashValue(&hash, i64(0))
-		case AIBrain:
-			WorldHashValue(&hash, i64(1))
-			WorldHashValue(&hash, controller.decisionTimer)
-			WorldHashValue(&hash, controller.orderTimer)
-			WorldHashValue(&hash, controller.diplomacyTimer)
-			WorldHashValue(&hash, controller.expandTimer)
-			WorldHashValue(&hash, controller.aggression)
-			WorldHashValue(&hash, controller.expansion)
-			WorldHashValue(&hash, controller.warCommitUntilTick)
-			WorldHashValue(&hash, controller.truceUntilTick)
-			WorldHashValue(&hash, controller.truceKingdom)
-			WorldHashValue(&hash, controller.landRouteTick)
-			WorldHashValue(&hash, controller.landRouteValid)
-			WorldHashValue(&hash, controller.landRouteOpen)
-		case LearnedBrain:
-			WorldHashValue(&hash, i64(2))
-			WorldHashValue(&hash, controller.modelTag)
-			WorldHashValue(&hash, controller.ready)
-			WorldHashValue(&hash, controller.runtime.randomState)
-			WorldHashValue(&hash, controller.brain.decisionTimer)
-			WorldHashValue(&hash, controller.brain.orderTimer)
-			WorldHashValue(&hash, controller.brain.diplomacyTimer)
-			WorldHashValue(&hash, controller.brain.expandTimer)
-			WorldHashValue(&hash, controller.brain.aggression)
-			WorldHashValue(&hash, controller.brain.expansion)
-			WorldHashValue(&hash, controller.brain.warCommitUntilTick)
-			WorldHashValue(&hash, controller.brain.truceUntilTick)
-			WorldHashValue(&hash, controller.brain.truceKingdom)
+	if includeControllers {
+		for slot in 0..<KINGDOMS_CAPACITY {
+			if w.controllers[slot] == nil {
+				WorldHashValue(&hash, i64(-1))
+				continue
+			}
+			switch &controller in w.controllers[slot] {
+			case Human:
+				WorldHashValue(&hash, i64(0))
+			case AIBrain:
+				WorldHashValue(&hash, i64(1))
+				WorldHashValue(&hash, controller.decisionTimer)
+				WorldHashValue(&hash, controller.orderTimer)
+				WorldHashValue(&hash, controller.diplomacyTimer)
+				WorldHashValue(&hash, controller.expandTimer)
+				WorldHashValue(&hash, controller.aggression)
+				WorldHashValue(&hash, controller.expansion)
+				WorldHashValue(&hash, controller.warCommitUntilTick)
+				WorldHashValue(&hash, controller.truceUntilTick)
+				WorldHashValue(&hash, controller.truceKingdom)
+				WorldHashValue(&hash, controller.landRouteTick)
+				WorldHashValue(&hash, controller.landRouteValid)
+				WorldHashValue(&hash, controller.landRouteOpen)
+			case LearnedBrain:
+				WorldHashValue(&hash, i64(2))
+				WorldHashValue(&hash, controller.modelTag)
+				WorldHashValue(&hash, controller.ready)
+				WorldHashValue(&hash, controller.runtime.randomState)
+				WorldHashValue(&hash, controller.brain.decisionTimer)
+				WorldHashValue(&hash, controller.brain.orderTimer)
+				WorldHashValue(&hash, controller.brain.diplomacyTimer)
+				WorldHashValue(&hash, controller.brain.expandTimer)
+				WorldHashValue(&hash, controller.brain.aggression)
+				WorldHashValue(&hash, controller.brain.expansion)
+				WorldHashValue(&hash, controller.brain.warCommitUntilTick)
+				WorldHashValue(&hash, controller.brain.truceUntilTick)
+				WorldHashValue(&hash, controller.brain.truceKingdom)
+			case NetworkAI:
+				WorldHashValue(&hash, i64(3))
+			}
 		}
 	}
 	for slot in 0..<UNIT_CAPACITY {
