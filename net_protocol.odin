@@ -12,6 +12,7 @@ NetRejectReason :: enum u8 {
 	Full,
 	ConfigMismatch,
 	InvalidMessage,
+	Kicked,
 }
 
 NetWritePacketHeader :: proc(w: ^WireWrite, kind: SessionPacketKind, length: u32) {
@@ -51,4 +52,67 @@ NetEncodeRejectPacket :: proc(buf: []u8, reason: NetRejectReason) -> (used: int,
 	NetWritePacketHeader(&w, .Reject, 1)
 	WirePutU8(&w, u8(reason))
 	return w.pos, w.ok
+}
+
+NetEncodeRebasePacket :: proc(buf: []u8, tick: u64) -> (used: int, ok: bool) {
+	if len(buf) < SESSION_PACKET_HEADER_BYTES+8 do return 0, false
+	w := WireWrite{buf = buf, ok = true}
+	NetWritePacketHeader(&w, .Rebase, 8)
+	WirePutU64(&w, tick)
+	return w.pos, w.ok
+}
+
+NetEncodeResyncRequestPacket :: proc(buf: []u8) -> (used: int, ok: bool) {
+	if len(buf) < SESSION_PACKET_HEADER_BYTES do return 0, false
+	w := WireWrite{buf = buf, ok = true}
+	NetWritePacketHeader(&w, .ResyncRequest, 0)
+	return w.pos, w.ok
+}
+
+NetEncodeResyncBeginPacket :: proc(buf: []u8, targetTick, expectedHash: u64, entryCount: u32) -> (used: int, ok: bool) {
+	if len(buf) < SESSION_PACKET_HEADER_BYTES+20 do return 0, false
+	w := WireWrite{buf = buf, ok = true}
+	NetWritePacketHeader(&w, .ResyncBegin, 20)
+	WirePutU64(&w, targetTick)
+	WirePutU64(&w, expectedHash)
+	WirePutU32(&w, entryCount)
+	return w.pos, w.ok
+}
+
+NetEncodeReportPacket :: proc(buf: []u8, tick: u64) -> (used: int, ok: bool) {
+	if len(buf) < SESSION_PACKET_HEADER_BYTES+8 do return 0, false
+	w := WireWrite{buf = buf, ok = true}
+	NetWritePacketHeader(&w, .Report, 8)
+	WirePutU64(&w, tick)
+	return w.pos, w.ok
+}
+
+NetEncodeResyncDonePacket :: proc(buf: []u8, tick: u64) -> (used: int, ok: bool) {
+	if len(buf) < SESSION_PACKET_HEADER_BYTES+8 do return 0, false
+	w := WireWrite{buf = buf, ok = true}
+	NetWritePacketHeader(&w, .ResyncDone, 8)
+	WirePutU64(&w, tick)
+	return w.pos, w.ok
+}
+
+NetEncodeResyncChunkPacket :: proc(buf: []u8, entries: []LoggedCommand) -> (used: int, count: int, ok: bool) {
+	if len(buf) < SESSION_PACKET_HEADER_BYTES+4 do return 0, 0, false
+	w := WireWrite{buf = buf, ok = true}
+	NetWritePacketHeader(&w, .ResyncChunk, 0)
+	WirePutU32(&w, 0)
+	count = 0
+	for entry in entries {
+		if w.pos+SESSION_COMMAND_MAX_BYTES > len(buf) do break
+		entryUsed, entryOk := LoggedCommandEncode(buf[w.pos:], entry)
+		if !entryOk do break
+		w.pos += entryUsed
+		count += 1
+	}
+	if count == 0 do return 0, 0, false
+	payloadLength := u32(w.pos-SESSION_PACKET_HEADER_BYTES)
+	for index in 0 ..< 4 {
+		buf[5+index] = u8(payloadLength >> (8*u32(index)))
+		buf[9+index] = u8(u32(count) >> (8*u32(index)))
+	}
+	return w.pos, count, true
 }

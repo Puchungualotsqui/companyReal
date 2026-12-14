@@ -10,6 +10,7 @@ import http "../../odin-http"
 SERVER_MAX_PLAYERS :: 4
 SERVER_MAX_KINGDOMS :: 5
 API_MAX_BODY_BYTES :: 64 * 1024
+API_TOKEN_CHARS :: 32
 
 ApiContext :: struct {
 	active:  bool,
@@ -24,30 +25,27 @@ ServerState :: struct {
 }
 
 CreateMatchResponse :: struct {
-	id:     i64,
-	status: string,
+	id:      i64,
+	status:  string,
+	hostKey: string,
 }
 
 ListMatchesResponse :: struct {
 	matches: []MatchInfo,
 }
 
-JoinMatchRequest :: struct {
-	name: string,
-}
-
-JoinMatchResponse :: struct {
-	matchId:     i64,
-	kingdom:     int,
-	hostAddress: string,
-	hostPort:    int,
-	seed:        u64,
-	mapSize:     int,
-}
-
 ResultRequest :: struct {
+	hostKey:       string,
 	winnerKingdom: int,
 	endTick:       i64,
+}
+
+StartMatchRequest :: struct {
+	hostKey: string,
+}
+
+StartMatchResponse :: struct {
+	ok: bool,
 }
 
 ResultResponse :: struct {
@@ -65,9 +63,25 @@ HealthResponse :: struct {
 }
 
 serverState: ServerState
+apiTokenSequence: u32
 
 ApiNowSeconds :: proc() -> i64 {
 	return i64(time.to_unix_nanoseconds(time.now())/1_000_000_000)
+}
+
+ApiGenerateToken :: proc(out: []u8) {
+	if len(out) < API_TOKEN_CHARS do return
+	sequence := sync.atomic_add(&apiTokenSequence, 1)
+	seed := u64(time.to_unix_nanoseconds(time.now())) ~ u64(sequence)*0x9E3779B97F4A7C15
+	seed ~= 0xD1B54A32D192ED03
+	if seed == 0 do seed = 1
+	alphabet := "0123456789abcdef"
+	for index in 0 ..< API_TOKEN_CHARS/2 {
+		seed = seed*6364136223846793005+1442695040888963407
+		value := u8(seed >> 56)
+		out[index*2] = alphabet[value >> 4]
+		out[index*2+1] = alphabet[value & 0x0f]
+	}
 }
 
 ApiContextAcquire :: proc(res: ^http.Response, matchId: i64) -> ^ApiContext {
@@ -105,6 +119,8 @@ ApiRespondMatchError :: proc(res: ^http.Response, err: DbMatchError) {
 		ApiRespondError(res, .Conflict, "match is full")
 	case .Finished:
 		ApiRespondError(res, .Conflict, "match is already finished")
+	case .Forbidden:
+		ApiRespondError(res, .Forbidden, "invalid host key")
 	case .Database:
 		ApiRespondError(res, .Internal_Server_Error, "database error")
 	}
@@ -130,11 +146,11 @@ ApiValidateCreateMatch :: proc(request: CreateMatchRequest) -> string {
 	if request.mapSize < 64 || request.mapSize > 4096 {
 		return "mapSize is out of range"
 	}
-	if request.playerCount < 2 || request.playerCount > SERVER_MAX_PLAYERS {
-		return "playerCount must be 2..4"
+	if request.playerCount < 1 || request.playerCount > SERVER_MAX_PLAYERS {
+		return "playerCount must be 1..4"
 	}
-	if request.humanMask < 0 || request.humanMask >= (1 << uint(request.playerCount)) {
-		return "humanMask has bits outside playerCount"
+	if request.humanMask < 0 || request.humanMask >= (1 << uint(SERVER_MAX_PLAYERS)) {
+		return "humanMask is out of range"
 	}
 	return ""
 }
@@ -158,12 +174,18 @@ ApiCreateMatchBody :: proc(userData: rawptr, body: http.Body, err: http.Body_Err
 		ApiRespondError(res, .Unprocessable_Content, problem)
 		return
 	}
-	id, ok := DbCreateMatch(&serverState.db, request, ApiNowSeconds())
+	hostKey: [API_TOKEN_CHARS]u8
+	ApiGenerateToken(hostKey[:])
+	id, ok := DbCreateMatch(&serverState.db, request, ApiNowSeconds(), string(hostKey[:]))
 	if !ok {
 		ApiRespondError(res, .Internal_Server_Error, "could not store match")
 		return
 	}
-	_ = http.respond_json(res, CreateMatchResponse{id = id, status = "open"}, .Created)
+	_ = http.respond_json(
+		res,
+		CreateMatchResponse{id = id, status = "open", hostKey = string(hostKey[:])},
+		.Created,
+	)
 }
 
 ApiListMatches :: proc(req: ^http.Request, res: ^http.Response) {
@@ -195,7 +217,7 @@ ApiGetMatch :: proc(req: ^http.Request, res: ^http.Response) {
 	_ = http.respond_json(res, info)
 }
 
-ApiJoinMatch :: proc(req: ^http.Request, res: ^http.Response) {
+ApiStartMatch :: proc(req: ^http.Request, res: ^http.Response) {
 	matchId, ok := ApiParseMatchId(req)
 	if !ok {
 		ApiRespondError(res, .Bad_Request, "invalid match id")
@@ -206,10 +228,10 @@ ApiJoinMatch :: proc(req: ^http.Request, res: ^http.Response) {
 		ApiRespondError(res, .Service_Unavailable, "server is busy")
 		return
 	}
-	http.body(req, API_MAX_BODY_BYTES, rawptr(ctx), ApiJoinMatchBody)
+	http.body(req, API_MAX_BODY_BYTES, rawptr(ctx), ApiStartMatchBody)
 }
 
-ApiJoinMatchBody :: proc(userData: rawptr, body: http.Body, err: http.Body_Error) {
+ApiStartMatchBody :: proc(userData: rawptr, body: http.Body, err: http.Body_Error) {
 	ctx := cast(^ApiContext)userData
 	defer ApiContextRelease(ctx)
 	res := ctx.res
@@ -217,33 +239,22 @@ ApiJoinMatchBody :: proc(userData: rawptr, body: http.Body, err: http.Body_Error
 		http.respond(res, http.body_error_status(err))
 		return
 	}
-	request: JoinMatchRequest
-	defer if len(request.name) > 0 {delete(request.name)}
+	request: StartMatchRequest
+	defer if len(request.hostKey) > 0 {delete(request.hostKey)}
 	if json.unmarshal_string(body, &request) != nil {
 		ApiRespondError(res, .Unprocessable_Content, "invalid JSON body")
 		return
 	}
-	if len(request.name) == 0 || len(request.name) > 64 {
-		ApiRespondError(res, .Unprocessable_Content, "name must be 1..64 characters")
+	if len(request.hostKey) != API_TOKEN_CHARS {
+		ApiRespondError(res, .Unprocessable_Content, "hostKey must be 32 characters")
 		return
 	}
-	result, dbErr := DbJoinMatch(&serverState.db, ctx.matchId, request.name)
+	dbErr := DbStartMatch(&serverState.db, ctx.matchId, request.hostKey)
 	if dbErr != .None {
 		ApiRespondMatchError(res, dbErr)
 		return
 	}
-	defer DbMatchJoinDestroy(&result)
-	_ = http.respond_json(
-		res,
-		JoinMatchResponse{
-			matchId = ctx.matchId,
-			kingdom = result.kingdom,
-			hostAddress = result.hostAddress,
-			hostPort = result.hostPort,
-			seed = result.seed,
-			mapSize = result.mapSize,
-		},
-	)
+	_ = http.respond_json(res, StartMatchResponse{ok = true})
 }
 
 ApiFinishMatch :: proc(req: ^http.Request, res: ^http.Response) {
@@ -269,8 +280,13 @@ ApiFinishMatchBody :: proc(userData: rawptr, body: http.Body, err: http.Body_Err
 		return
 	}
 	request: ResultRequest
+	defer if len(request.hostKey) > 0 {delete(request.hostKey)}
 	if json.unmarshal_string(body, &request) != nil {
 		ApiRespondError(res, .Unprocessable_Content, "invalid JSON body")
+		return
+	}
+	if len(request.hostKey) != API_TOKEN_CHARS {
+		ApiRespondError(res, .Unprocessable_Content, "hostKey must be 32 characters")
 		return
 	}
 	if request.winnerKingdom < -1 || request.winnerKingdom > SERVER_MAX_KINGDOMS-1 {
@@ -281,7 +297,13 @@ ApiFinishMatchBody :: proc(userData: rawptr, body: http.Body, err: http.Body_Err
 		ApiRespondError(res, .Unprocessable_Content, "endTick must not be negative")
 		return
 	}
-	dbErr := DbFinishMatch(&serverState.db, ctx.matchId, request.winnerKingdom, request.endTick)
+	dbErr := DbFinishMatch(
+		&serverState.db,
+		ctx.matchId,
+		request.hostKey,
+		request.winnerKingdom,
+		request.endTick,
+	)
 	if dbErr != .None {
 		ApiRespondMatchError(res, dbErr)
 		return
@@ -312,7 +334,7 @@ ApiSetupRoutes :: proc(router: ^http.Router) {
 		}),
 	)
 	http.route_get(router, "/api/v1/matches/(%d+)", http.handler(ApiGetMatch))
-	http.route_post(router, "/api/v1/matches/(%d+)/join", http.handler(ApiJoinMatch))
+	http.route_post(router, "/api/v1/matches/(%d+)/start", http.handler(ApiStartMatch))
 	http.route_post(router, "/api/v1/matches/(%d+)/result", http.handler(ApiFinishMatch))
 	http.route_all(
 		router,

@@ -6,7 +6,10 @@ import "core:net"
 import "core:os"
 import "core:strconv"
 import "core:strings"
+import "core:sync"
+import "core:thread"
 import "core:time"
+import wsserver "wsServer"
 
 REST_DEFAULT_MASTER_URL :: "http://127.0.0.1:8080"
 REST_DEFAULT_RELAY_URL :: "ws://127.0.0.1:7777"
@@ -15,18 +18,20 @@ REST_HTTP_MAX_RESPONSE :: 32 * 1024
 REST_MAX_LOBBIES :: 4
 
 RestCreateMatchBody :: struct {
-	hostName:    string,
-	hostAddress: string,
-	hostPort:    int,
-	seed:        u64,
-	mapSize:     int,
-	playerCount: int,
-	humanMask:   int,
+	hostName:     string,
+	hostAddress:  string,
+	hostPort:     int,
+	seed:         u64,
+	mapSize:      int,
+	playerCount:  int,
+	humanMask:    int,
+	hostIsPlayer: bool,
 }
 
 RestCreateResponse :: struct {
-	id:     i64,
-	status: string,
+	id:      i64,
+	status:  string,
+	hostKey: string,
 }
 
 RestMatchInfo :: struct {
@@ -46,21 +51,21 @@ RestListResponse :: struct {
 	matches: []RestMatchInfo,
 }
 
-RestResultBody :: struct {
-	winnerKingdom: int,
-	endTick:       i64,
+RestStartBody :: struct {
+	hostKey: string,
 }
 
-RestResultResponse :: struct {
-	ok: bool,
+RestResultBody :: struct {
+	hostKey:       string,
+	winnerKingdom: int,
+	endTick:       i64,
 }
 
 RestLobby :: struct {
 	id:          i64,
 	name:        [32]u8,
 	nameLen:     int,
-	address:     [80]u8,
-	addressLen:  int,
+	mapSize:     int,
 	players:     int,
 	playerCount: int,
 }
@@ -222,8 +227,8 @@ RestDestroyList :: proc(list: ^RestListResponse) {
 	list^ = {}
 }
 
-RestRegisterMatch :: proc(masterUrl: string, request: RestCreateMatchBody) -> (id: i64, ok: bool) {
-	if len(masterUrl) == 0 do return 0, false
+RestRegisterMatch :: proc(masterUrl: string, request: RestCreateMatchBody, hostKey: []u8) -> (id: i64, ok: bool) {
+	if len(masterUrl) == 0 || len(hostKey) == 0 do return 0, false
 	payload, marshalError := json.marshal(request)
 	if marshalError != nil do return 0, false
 	defer delete(payload)
@@ -237,9 +242,32 @@ RestRegisterMatch :: proc(masterUrl: string, request: RestCreateMatchBody) -> (i
 	)
 	if !requestOk || status != 201 do return 0, false
 	parsed: RestCreateResponse
-	defer if len(parsed.status) > 0 {delete(parsed.status)}
+	defer {
+		if len(parsed.status) > 0 do delete(parsed.status)
+		if len(parsed.hostKey) > 0 do delete(parsed.hostKey)
+	}
 	if json.unmarshal_string(string(body), &parsed) != nil do return 0, false
+	if len(parsed.hostKey) != len(hostKey) do return 0, false
+	copy(hostKey, parsed.hostKey)
 	return parsed.id, parsed.id > 0
+}
+
+RestStartMatch :: proc(masterUrl: string, matchId: i64, hostKey: string) -> bool {
+	if len(masterUrl) == 0 || matchId <= 0 || len(hostKey) == 0 do return false
+	payload, marshalError := json.marshal(RestStartBody{hostKey = hostKey})
+	if marshalError != nil do return false
+	defer delete(payload)
+	pathBuffer: [128]u8
+	path := fmt.bprintf(pathBuffer[:], "/api/v1/matches/%d/start", matchId)
+	responseBuffer: [256]u8
+	status, _, requestOk := RestHttpRequest(
+		masterUrl,
+		"POST",
+		path,
+		string(payload),
+		responseBuffer[:],
+	)
+	return requestOk && status == 200
 }
 
 RestFetchOpenMatches :: proc(masterUrl: string, out: []RestLobby) -> (count: int, ok: bool) {
@@ -263,19 +291,279 @@ RestFetchOpenMatches :: proc(masterUrl: string, out: []RestLobby) -> (count: int
 		entry.id = match.id
 		entry.nameLen = min(len(match.hostName), len(entry.name))
 		copy(entry.name[:], match.hostName[:entry.nameLen])
-		addressBuffer: [80]u8
-		address := fmt.bprintf(addressBuffer[:], "%s:%d", match.hostAddress, match.hostPort)
-		entry.addressLen = min(len(address), len(entry.address))
-		copy(entry.address[:], address[:entry.addressLen])
+		entry.mapSize = match.mapSize
 		entry.players = match.joinedPlayers
 		entry.playerCount = match.playerCount
 	}
 	return count, true
 }
 
-RestReportResult :: proc(masterUrl: string, matchId: i64, winnerKingdom: int, endTick: i64) -> bool {
-	if len(masterUrl) == 0 || matchId <= 0 do return false
+RestTaskKind :: enum {
+	None,
+	Register,
+	Start,
+	Report,
+	FetchLobbies,
+}
+
+RestTask :: struct {
+	kind:           RestTaskKind,
+	masterUrl:      [160]u8,
+	masterUrlLen:   int,
+	hostName:       [64]u8,
+	hostNameLen:    int,
+	hostAddress:    [128]u8,
+	hostAddressLen: int,
+	hostPort:       int,
+	seed:           u64,
+	mapSize:        int,
+	playerCount:    int,
+	humanMask:      int,
+	hostIsPlayer:   bool,
+	hostKey:        [wsserver.RELAY_TOKEN_BYTES]u8,
+	matchId:        i64,
+	winnerKingdom:  int,
+	endTick:        i64,
+}
+
+REST_WORKER_TASK_CAPACITY :: 16
+
+RestWorker :: struct {
+	mutex:        sync.Mutex,
+	thread:       ^thread.Thread,
+	stopping:     bool,
+	tasks:        [REST_WORKER_TASK_CAPACITY]RestTask,
+	head:         int,
+	tail:         int,
+	count:        int,
+	registerDone: bool,
+	registerOk:   bool,
+	registerId:   i64,
+	registerKey:  [wsserver.RELAY_TOKEN_BYTES]u8,
+	startDone:    bool,
+	startOk:      bool,
+	fetchDone:    bool,
+	fetchOk:      bool,
+	lobbyCount:   int,
+	lobbies:      [REST_MAX_LOBBIES]RestLobby,
+}
+
+RestTaskSetText :: proc(dst: []u8, text: string) -> int {
+	length := min(len(text), len(dst))
+	if length > 0 do copy(dst[:length], text[:length])
+	return length
+}
+
+RestWorkerPushLocked :: proc(worker: ^RestWorker, task: RestTask) -> bool {
+	if worker.count >= REST_WORKER_TASK_CAPACITY do return false
+	worker.tasks[worker.tail] = task
+	worker.tail = (worker.tail+1)%REST_WORKER_TASK_CAPACITY
+	worker.count += 1
+	return true
+}
+
+RestWorkerRunTask :: proc(worker: ^RestWorker, task: ^RestTask) {
+	masterUrl := string(task.masterUrl[:task.masterUrlLen])
+	switch task.kind {
+	case .Register:
+		key: [wsserver.RELAY_TOKEN_BYTES]u8
+		id, ok := RestRegisterMatch(
+			masterUrl,
+			RestCreateMatchBody {
+				hostName     = string(task.hostName[:task.hostNameLen]),
+				hostAddress  = string(task.hostAddress[:task.hostAddressLen]),
+				hostPort     = task.hostPort,
+				seed         = task.seed,
+				mapSize      = task.mapSize,
+				playerCount  = task.playerCount,
+				humanMask    = task.humanMask,
+				hostIsPlayer = task.hostIsPlayer,
+			},
+			key[:],
+		)
+		sync.lock(&worker.mutex)
+		worker.registerDone = true
+		worker.registerOk = ok
+		worker.registerId = id
+		worker.registerKey = key
+		sync.unlock(&worker.mutex)
+	case .Start:
+		ok := RestStartMatch(masterUrl, task.matchId, string(task.hostKey[:]))
+		sync.lock(&worker.mutex)
+		worker.startDone = true
+		worker.startOk = ok
+		sync.unlock(&worker.mutex)
+	case .Report:
+		_ = RestReportResult(
+			masterUrl,
+			task.matchId,
+			string(task.hostKey[:]),
+			task.winnerKingdom,
+			task.endTick,
+		)
+	case .FetchLobbies:
+		lobbies: [REST_MAX_LOBBIES]RestLobby
+		count, ok := RestFetchOpenMatches(masterUrl, lobbies[:])
+		sync.lock(&worker.mutex)
+		worker.fetchDone = true
+		worker.fetchOk = ok
+		worker.lobbyCount = count
+		worker.lobbies = lobbies
+		sync.unlock(&worker.mutex)
+	case .None:
+	}
+}
+
+RestWorkerThread :: proc(data: rawptr) {
+	worker := cast(^RestWorker)data
+	for !sync.atomic_load(&worker.stopping) {
+		task: RestTask
+		hasTask := false
+		sync.lock(&worker.mutex)
+		if worker.count > 0 {
+			task = worker.tasks[worker.head]
+			worker.tasks[worker.head] = {}
+			worker.head = (worker.head+1)%REST_WORKER_TASK_CAPACITY
+			worker.count -= 1
+			hasTask = true
+		}
+		sync.unlock(&worker.mutex)
+		if !hasTask {
+			time.sleep(5 * time.Millisecond)
+			continue
+		}
+		RestWorkerRunTask(worker, &task)
+	}
+}
+
+RestWorkerInit :: proc(worker: ^RestWorker) -> bool {
+	worker^ = {}
+	sync.atomic_store(&worker.stopping, false)
+	worker.thread = thread.create_and_start_with_data(rawptr(worker), RestWorkerThread)
+	return worker.thread != nil
+}
+
+RestWorkerDeinit :: proc(worker: ^RestWorker) {
+	if worker == nil do return
+	if worker.thread != nil {
+		sync.atomic_store(&worker.stopping, true)
+		thread.join(worker.thread)
+		thread.destroy(worker.thread)
+		worker.thread = nil
+	}
+}
+
+RestWorkerEnqueueRegister :: proc(
+	worker: ^RestWorker,
+	masterUrl, hostName, hostAddress: string,
+	hostPort: int,
+	seed: u64,
+	mapSize, playerCount, humanMask: int,
+	hostIsPlayer: bool,
+) -> bool {
+	if worker == nil || worker.thread == nil do return false
+	task := RestTask {
+		kind         = .Register,
+		hostPort     = hostPort,
+		seed         = seed,
+		mapSize      = mapSize,
+		playerCount  = playerCount,
+		humanMask    = humanMask,
+		hostIsPlayer = hostIsPlayer,
+	}
+	task.masterUrlLen = RestTaskSetText(task.masterUrl[:], masterUrl)
+	task.hostNameLen = RestTaskSetText(task.hostName[:], hostName)
+	task.hostAddressLen = RestTaskSetText(task.hostAddress[:], hostAddress)
+	sync.lock(&worker.mutex)
+	worker.registerDone = false
+	pushed := RestWorkerPushLocked(worker, task)
+	sync.unlock(&worker.mutex)
+	return pushed
+}
+
+RestWorkerEnqueueStart :: proc(worker: ^RestWorker, masterUrl: string, matchId: i64, hostKey: []u8) -> bool {
+	if worker == nil || worker.thread == nil || matchId <= 0 do return false
+	if len(hostKey) != wsserver.RELAY_TOKEN_BYTES do return false
+	task := RestTask{kind = .Start, matchId = matchId}
+	task.masterUrlLen = RestTaskSetText(task.masterUrl[:], masterUrl)
+	RestTaskSetText(task.hostKey[:], string(hostKey))
+	sync.lock(&worker.mutex)
+	worker.startDone = false
+	pushed := RestWorkerPushLocked(worker, task)
+	sync.unlock(&worker.mutex)
+	return pushed
+}
+
+RestWorkerTakeStart :: proc(worker: ^RestWorker) -> (ok: bool, done: bool) {
+	if worker == nil do return false, false
+	sync.lock(&worker.mutex)
+	defer sync.unlock(&worker.mutex)
+	if !worker.startDone do return false, false
+	worker.startDone = false
+	return worker.startOk, true
+}
+
+RestWorkerEnqueueReport :: proc(
+	worker: ^RestWorker,
+	masterUrl: string,
+	matchId: i64,
+	hostKey: []u8,
+	winnerKingdom: int,
+	endTick: i64,
+) -> bool {
+	if worker == nil || worker.thread == nil || matchId <= 0 do return false
+	if len(hostKey) != wsserver.RELAY_TOKEN_BYTES do return false
+	task := RestTask {
+		kind          = .Report,
+		matchId       = matchId,
+		winnerKingdom = winnerKingdom,
+		endTick       = endTick,
+	}
+	task.masterUrlLen = RestTaskSetText(task.masterUrl[:], masterUrl)
+	RestTaskSetText(task.hostKey[:], string(hostKey))
+	sync.lock(&worker.mutex)
+	pushed := RestWorkerPushLocked(worker, task)
+	sync.unlock(&worker.mutex)
+	return pushed
+}
+
+RestWorkerEnqueueFetchLobbies :: proc(worker: ^RestWorker, masterUrl: string) -> bool {
+	if worker == nil || worker.thread == nil do return false
+	task := RestTask{kind = .FetchLobbies}
+	task.masterUrlLen = RestTaskSetText(task.masterUrl[:], masterUrl)
+	sync.lock(&worker.mutex)
+	worker.fetchDone = false
+	pushed := RestWorkerPushLocked(worker, task)
+	sync.unlock(&worker.mutex)
+	return pushed
+}
+
+RestWorkerTakeRegister :: proc(worker: ^RestWorker, outId: ^i64, outKey: []u8) -> (ok: bool, done: bool) {
+	if worker == nil do return false, false
+	sync.lock(&worker.mutex)
+	defer sync.unlock(&worker.mutex)
+	if !worker.registerDone do return false, false
+	worker.registerDone = false
+	if outId != nil do outId^ = worker.registerId
+	RestTaskSetText(outKey, string(worker.registerKey[:]))
+	return worker.registerOk, true
+}
+
+RestWorkerTakeFetch :: proc(worker: ^RestWorker, out: []RestLobby) -> (count: int, ok: bool, done: bool) {
+	if worker == nil do return 0, false, false
+	sync.lock(&worker.mutex)
+	defer sync.unlock(&worker.mutex)
+	if !worker.fetchDone do return 0, false, false
+	worker.fetchDone = false
+	count = min(worker.lobbyCount, len(out))
+	for index in 0 ..< count do out[index] = worker.lobbies[index]
+	return count, worker.fetchOk, true
+}
+
+RestReportResult :: proc(masterUrl: string, matchId: i64, hostKey: string, winnerKingdom: int, endTick: i64) -> bool {
+	if len(masterUrl) == 0 || matchId <= 0 || len(hostKey) == 0 do return false
 	payload, marshalError := json.marshal(RestResultBody{
+		hostKey = hostKey,
 		winnerKingdom = winnerKingdom,
 		endTick = endTick,
 	})

@@ -5,19 +5,22 @@ import "core:strings"
 import "core:sync"
 import sqlite3 "../../odin-sqlite3"
 
+MATCH_STALE_SECONDS :: i64(6 * 60 * 60)
+
 Db :: struct {
 	conn:  ^sqlite3.Connection,
 	mutex: sync.Mutex,
 }
 
 CreateMatchRequest :: struct {
-	hostName:    string,
-	hostAddress: string,
-	hostPort:    int,
-	seed:        u64,
-	mapSize:     int,
-	playerCount: int,
-	humanMask:   int,
+	hostName:     string,
+	hostAddress:  string,
+	hostPort:     int,
+	seed:         u64,
+	mapSize:      int,
+	playerCount:  int,
+	humanMask:    int,
+	hostIsPlayer: bool,
 }
 
 MatchInfo :: struct {
@@ -36,19 +39,12 @@ MatchInfo :: struct {
 	endTick:       i64,
 }
 
-MatchJoinResult :: struct {
-	kingdom:     int,
-	hostAddress: string,
-	hostPort:    int,
-	seed:        u64,
-	mapSize:     int,
-}
-
 DbMatchError :: enum {
 	None,
 	NotFound,
 	Full,
 	Finished,
+	Forbidden,
 	Database,
 }
 
@@ -88,11 +84,9 @@ CREATE TABLE IF NOT EXISTS matches (
 	winner_kingdom INTEGER NOT NULL DEFAULT -1,
 	end_tick INTEGER NOT NULL DEFAULT 0
 );
-CREATE TABLE IF NOT EXISTS match_players (
-	match_id INTEGER NOT NULL,
-	kingdom INTEGER NOT NULL,
-	name TEXT NOT NULL,
-	PRIMARY KEY (match_id, kingdom)
+CREATE TABLE IF NOT EXISTS match_keys (
+	match_id INTEGER PRIMARY KEY,
+	host_key TEXT NOT NULL
 );
 `
 	if !DbExecSql(db, schema) {
@@ -176,17 +170,64 @@ DbMatchInfoDestroy :: proc(info: ^MatchInfo) {
 	info^ = {}
 }
 
-DbMatchJoinDestroy :: proc(result: ^MatchJoinResult) {
-	delete(result.hostAddress)
-	result^ = {}
+DbValidateHostKeyLocked :: proc(db: ^Db, matchId: i64, hostKey: string) -> bool {
+	stmt := DbPrepareLocked(db, "SELECT 1 FROM match_keys WHERE match_id = ? AND host_key = ?;")
+	if stmt == nil do return false
+	defer sqlite3.finalize(stmt)
+	if !DbBindInt64(stmt, 1, matchId) || !DbBindText(stmt, 2, hostKey) do return false
+	return sqlite3.step(stmt) == .Row
 }
 
-DbCreateMatch :: proc(db: ^Db, request: CreateMatchRequest, now: i64) -> (id: i64, ok: bool) {
+DbValidateHostKey :: proc(db: ^Db, matchId: i64, hostKey: string) -> bool {
+	sync.lock(&db.mutex)
+	defer sync.unlock(&db.mutex)
+	return DbValidateHostKeyLocked(db, matchId, hostKey)
+}
+
+DbMatchStarted :: proc(db: ^Db, matchId: i64) -> bool {
+	sync.lock(&db.mutex)
+	defer sync.unlock(&db.mutex)
+	stmt := DbPrepareLocked(db, "SELECT 1 FROM matches WHERE id = ? AND status = 'playing';")
+	if stmt == nil do return false
+	defer sqlite3.finalize(stmt)
+	if !DbBindInt64(stmt, 1, matchId) do return false
+	return sqlite3.step(stmt) == .Row
+}
+
+DbSetHostKey :: proc(db: ^Db, matchId: i64, hostKey: string) {
 	sync.lock(&db.mutex)
 	defer sync.unlock(&db.mutex)
 	stmt := DbPrepareLocked(
 		db,
-		"INSERT INTO matches (host_name, host_address, host_port, seed, map_size, player_count, human_mask, status, joined_players, created_at, winner_kingdom, end_tick) VALUES (?, ?, ?, ?, ?, ?, ?, 'open', 1, ?, -1, 0);",
+		"INSERT OR REPLACE INTO match_keys (match_id, host_key) VALUES (?, ?);",
+	)
+	if stmt == nil do return
+	defer sqlite3.finalize(stmt)
+	if !DbBindInt64(stmt, 1, matchId) || !DbBindText(stmt, 2, hostKey) do return
+	_ = sqlite3.step(stmt)
+}
+
+DbMatchActive :: proc(db: ^Db, matchId: i64) -> bool {
+	sync.lock(&db.mutex)
+	defer sync.unlock(&db.mutex)
+	stmt := DbPrepareLocked(
+		db,
+		"SELECT 1 FROM matches WHERE id = ? AND status IN ('open', 'full');",
+	)
+	if stmt == nil do return false
+	defer sqlite3.finalize(stmt)
+	if !DbBindInt64(stmt, 1, matchId) do return false
+	return sqlite3.step(stmt) == .Row
+}
+
+DbCreateMatch :: proc(db: ^Db, request: CreateMatchRequest, now: i64, hostKey: string) -> (id: i64, ok: bool) {
+	sync.lock(&db.mutex)
+	defer sync.unlock(&db.mutex)
+	joined := 0
+	if request.hostIsPlayer do joined = 1
+	stmt := DbPrepareLocked(
+		db,
+		"INSERT INTO matches (host_name, host_address, host_port, seed, map_size, player_count, human_mask, status, joined_players, created_at, winner_kingdom, end_tick) VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, -1, 0);",
 	)
 	if stmt == nil do return 0, false
 	defer sqlite3.finalize(stmt)
@@ -197,7 +238,8 @@ DbCreateMatch :: proc(db: ^Db, request: CreateMatchRequest, now: i64) -> (id: i6
 		DbBindInt(stmt, 5, request.mapSize) &&
 		DbBindInt(stmt, 6, request.playerCount) &&
 		DbBindInt(stmt, 7, request.humanMask) &&
-		DbBindInt64(stmt, 8, now)
+		DbBindInt(stmt, 8, joined) &&
+		DbBindInt64(stmt, 9, now)
 	if !bound do return 0, false
 	if sqlite3.step(stmt) != .Done do return 0, false
 
@@ -211,14 +253,14 @@ DbCreateMatch :: proc(db: ^Db, request: CreateMatchRequest, now: i64) -> (id: i6
 	}
 	_ = sqlite3.finalize(rowQuery)
 
-	hostRow := DbPrepareLocked(
+	keyStmt := DbPrepareLocked(
 		db,
-		"INSERT INTO match_players (match_id, kingdom, name) VALUES (?, 0, ?);",
+		"INSERT INTO match_keys (match_id, host_key) VALUES (?, ?);",
 	)
-	if hostRow == nil do return 0, false
-	defer sqlite3.finalize(hostRow)
-	if !DbBindInt64(hostRow, 1, id) || !DbBindText(hostRow, 2, request.hostName) do return 0, false
-	if sqlite3.step(hostRow) != .Done do return 0, false
+	if keyStmt == nil do return 0, false
+	defer sqlite3.finalize(keyStmt)
+	if !DbBindInt64(keyStmt, 1, id) || !DbBindText(keyStmt, 2, hostKey) do return 0, false
+	if sqlite3.step(keyStmt) != .Done do return 0, false
 	return id, true
 }
 
@@ -261,60 +303,30 @@ DbGetMatch :: proc(db: ^Db, id: i64) -> (info: MatchInfo, found: bool) {
 	return DbReadMatchRow(stmt), true
 }
 
-DbJoinMatch :: proc(db: ^Db, matchId: i64, name: string) -> (result: MatchJoinResult, err: DbMatchError) {
+DbReserveClientSlot :: proc(db: ^Db, matchId: i64) -> DbMatchError {
 	sync.lock(&db.mutex)
 	defer sync.unlock(&db.mutex)
 	stmt := DbPrepareLocked(
 		db,
-		"SELECT status, player_count, joined_players, host_address, host_port, seed, map_size FROM matches WHERE id = ?;",
+		"SELECT status, player_count, joined_players FROM matches WHERE id = ?;",
 	)
-	if stmt == nil do return {}, .Database
+	if stmt == nil do return .Database
 	if !DbBindInt64(stmt, 1, matchId) {
 		_ = sqlite3.finalize(stmt)
-		return {}, .Database
+		return .Database
 	}
 	if sqlite3.step(stmt) != .Row {
 		_ = sqlite3.finalize(stmt)
-		return {}, .NotFound
+		return .NotFound
 	}
 	status := DbColumnTextClone(stmt, 0)
 	playerCount := int(sqlite3.column_int(stmt, 1))
 	joinedPlayers := int(sqlite3.column_int(stmt, 2))
-	hostAddress := DbColumnTextClone(stmt, 3)
-	hostPort := int(sqlite3.column_int(stmt, 4))
-	seed := u64(sqlite3.column_int64(stmt, 5))
-	mapSize := int(sqlite3.column_int(stmt, 6))
 	_ = sqlite3.finalize(stmt)
-
-	if status == "finished" {
-		delete(status)
-		delete(hostAddress)
-		return {}, .Finished
-	}
+	active := status == "open" || status == "full"
 	delete(status)
-	if joinedPlayers >= playerCount {
-		delete(hostAddress)
-		return {}, .Full
-	}
-	kingdom := joinedPlayers
-
-	insert := DbPrepareLocked(
-		db,
-		"INSERT INTO match_players (match_id, kingdom, name) VALUES (?, ?, ?);",
-	)
-	if insert == nil {
-		delete(hostAddress)
-		return {}, .Database
-	}
-	bound := DbBindInt64(insert, 1, matchId) &&
-		DbBindInt(insert, 2, kingdom) &&
-		DbBindText(insert, 3, name)
-	inserted := bound && sqlite3.step(insert) == .Done
-	_ = sqlite3.finalize(insert)
-	if !inserted {
-		delete(hostAddress)
-		return {}, .Database
-	}
+	if !active do return .Finished
+	if joinedPlayers >= playerCount do return .Full
 
 	update := DbPrepareLocked(
 		db,
@@ -322,43 +334,119 @@ DbJoinMatch :: proc(db: ^Db, matchId: i64, name: string) -> (result: MatchJoinRe
 	)
 	if update == nil || !DbBindInt64(update, 1, matchId) || sqlite3.step(update) != .Done {
 		if update != nil do _ = sqlite3.finalize(update)
-		delete(hostAddress)
-		return {}, .Database
+		return .Database
 	}
 	_ = sqlite3.finalize(update)
-
-	result = MatchJoinResult{
-		kingdom = kingdom,
-		hostAddress = hostAddress,
-		hostPort = hostPort,
-		seed = seed,
-		mapSize = mapSize,
-	}
-	return result, .None
+	return .None
 }
 
-DbFinishMatch :: proc(db: ^Db, matchId: i64, winnerKingdom: int, endTick: i64) -> DbMatchError {
+DbReleaseClientSlot :: proc(db: ^Db, matchId: i64) {
 	sync.lock(&db.mutex)
 	defer sync.unlock(&db.mutex)
 	stmt := DbPrepareLocked(
 		db,
-		"UPDATE matches SET status = 'finished', winner_kingdom = ?, end_tick = ? WHERE id = ? AND status != 'finished';",
+		"UPDATE matches SET joined_players = CASE WHEN joined_players > 0 THEN joined_players - 1 ELSE 0 END, status = CASE WHEN status IN ('open', 'full') AND joined_players - 1 < player_count THEN 'open' ELSE status END WHERE id = ? AND status IN ('open', 'full');",
 	)
+	if stmt == nil do return
+	defer sqlite3.finalize(stmt)
+	if !DbBindInt64(stmt, 1, matchId) do return
+	_ = sqlite3.step(stmt)
+}
+
+DbStartMatch :: proc(db: ^Db, matchId: i64, hostKey: string) -> DbMatchError {
+	sync.lock(&db.mutex)
+	defer sync.unlock(&db.mutex)
+	stmt := DbPrepareLocked(db, "SELECT status FROM matches WHERE id = ?;")
 	if stmt == nil do return .Database
-	bound := DbBindInt(stmt, 1, winnerKingdom) &&
-		DbBindInt64(stmt, 2, endTick) &&
-		DbBindInt64(stmt, 3, matchId)
-	if !bound || sqlite3.step(stmt) != .Done {
+	if !DbBindInt64(stmt, 1, matchId) {
 		_ = sqlite3.finalize(stmt)
 		return .Database
 	}
+	if sqlite3.step(stmt) != .Row {
+		_ = sqlite3.finalize(stmt)
+		return .NotFound
+	}
+	status := DbColumnTextClone(stmt, 0)
 	_ = sqlite3.finalize(stmt)
-	if sqlite3.changes(db.conn) > 0 do return .None
+	defer delete(status)
+	if !DbValidateHostKeyLocked(db, matchId, hostKey) do return .Forbidden
+	if status == "playing" do return .None
+	if status != "open" && status != "full" do return .Finished
 
-	exists := DbPrepareLocked(db, "SELECT 1 FROM matches WHERE id = ?;")
-	if exists == nil do return .Database
-	defer sqlite3.finalize(exists)
-	if !DbBindInt64(exists, 1, matchId) do return .Database
-	if sqlite3.step(exists) == .Row do return .Finished
-	return .NotFound
+	update := DbPrepareLocked(db, "UPDATE matches SET status = 'playing' WHERE id = ?;")
+	if update == nil || !DbBindInt64(update, 1, matchId) || sqlite3.step(update) != .Done {
+		if update != nil do _ = sqlite3.finalize(update)
+		return .Database
+	}
+	_ = sqlite3.finalize(update)
+	return .None
+}
+
+DbFinishMatch :: proc(db: ^Db, matchId: i64, hostKey: string, winnerKingdom: int, endTick: i64) -> DbMatchError {
+	sync.lock(&db.mutex)
+	defer sync.unlock(&db.mutex)
+	stmt := DbPrepareLocked(db, "SELECT status FROM matches WHERE id = ?;")
+	if stmt == nil do return .Database
+	if !DbBindInt64(stmt, 1, matchId) {
+		_ = sqlite3.finalize(stmt)
+		return .Database
+	}
+	if sqlite3.step(stmt) != .Row {
+		_ = sqlite3.finalize(stmt)
+		return .NotFound
+	}
+	status := DbColumnTextClone(stmt, 0)
+	_ = sqlite3.finalize(stmt)
+	defer delete(status)
+	if !DbValidateHostKeyLocked(db, matchId, hostKey) do return .Forbidden
+	if status == "finished" || status == "expired" do return .Finished
+
+	update := DbPrepareLocked(
+		db,
+		"UPDATE matches SET status = 'finished', winner_kingdom = ?, end_tick = ? WHERE id = ?;",
+	)
+	if update == nil ||
+		!DbBindInt(update, 1, winnerKingdom) ||
+		!DbBindInt64(update, 2, endTick) ||
+		!DbBindInt64(update, 3, matchId) ||
+		sqlite3.step(update) != .Done {
+		if update != nil do _ = sqlite3.finalize(update)
+		return .Database
+	}
+	_ = sqlite3.finalize(update)
+	return .None
+}
+
+DbAbortMatch :: proc(db: ^Db, matchId: i64) {
+	sync.lock(&db.mutex)
+	defer sync.unlock(&db.mutex)
+	stmt := DbPrepareLocked(
+		db,
+		"UPDATE matches SET status = 'finished', winner_kingdom = -1, end_tick = 0 WHERE id = ? AND status != 'finished';",
+	)
+	if stmt == nil do return
+	defer sqlite3.finalize(stmt)
+	if !DbBindInt64(stmt, 1, matchId) do return
+	_ = sqlite3.step(stmt)
+}
+
+DbExpireStaleMatches :: proc(db: ^Db, now: i64) {
+	sync.lock(&db.mutex)
+	defer sync.unlock(&db.mutex)
+	stmt := DbPrepareLocked(
+		db,
+		"UPDATE matches SET status = 'expired' WHERE status IN ('open', 'full') AND created_at < ?;",
+	)
+	if stmt != nil {
+		defer sqlite3.finalize(stmt)
+		if DbBindInt64(stmt, 1, now-MATCH_STALE_SECONDS) do _ = sqlite3.step(stmt)
+	}
+	cleanup := DbPrepareLocked(
+		db,
+		"DELETE FROM match_keys WHERE match_id IN (SELECT id FROM matches WHERE status = 'expired');",
+	)
+	if cleanup != nil {
+		defer sqlite3.finalize(cleanup)
+		_ = sqlite3.step(cleanup)
+	}
 }

@@ -2,9 +2,13 @@ package wsserver
 
 RELAY_PROTOCOL_VERSION :: u32(1)
 RELAY_DEFAULT_PORT :: 7777
+RELAY_TOKEN_BYTES :: 32
 RELAY_MAX_CLIENTS :: 4
 RELAY_MAX_ROOMS :: 128
 RELAY_MAX_MESSAGE_BYTES :: 16 * 1024
+RELAY_CLIENT_PACKET_MAX :: 8 * 1024
+RELAY_MAX_MESSAGES_PER_SECOND :: 1024
+RELAY_MAX_BYTES_PER_SECOND :: 512 * 1024
 RELAY_KIND_MIN :: u8(0x80)
 
 RelayPeerID :: u32
@@ -17,6 +21,9 @@ RelayKind :: enum u8 {
 	ClientPacket = 0x84,
 	HostSend     = 0x85,
 	Error        = 0x86,
+	HostChanged  = 0x87,
+	PeerRejoined = 0x88,
+	Kick         = 0x89,
 }
 
 RelayRole :: enum u8 {
@@ -60,41 +67,45 @@ RelayGetI64 :: proc(src: []u8, offset: int) -> i64 {
 	return transmute(i64)raw
 }
 
-RelayEncodeHello :: proc(dst: []u8, matchId: i64, role: RelayRole) -> (used: int, ok: bool) {
-	if len(dst) < 14 do return 0, false
+RelayEncodeHello :: proc(dst: []u8, matchId: i64, role: RelayRole, token: []u8) -> (used: int, ok: bool) {
+	if len(dst) < 14+RELAY_TOKEN_BYTES do return 0, false
 	dst[0] = u8(RelayKind.Hello)
 	RelayPutU32(dst, 1, RELAY_PROTOCOL_VERSION)
 	RelayPutI64(dst, 5, matchId)
 	dst[13] = u8(role)
-	return 14, true
+	for index in 14 ..< 14+RELAY_TOKEN_BYTES do dst[index] = 0
+	if len(token) > 0 do copy(dst[14:14+RELAY_TOKEN_BYTES], token[:min(len(token), RELAY_TOKEN_BYTES)])
+	return 14+RELAY_TOKEN_BYTES, true
 }
 
-RelayDecodeHello :: proc(data: []u8) -> (matchId: i64, role: RelayRole, version: u32, ok: bool) {
-	if len(data) < 14 || RelayKind(data[0]) != .Hello do return 0, .Host, 0, false
+RelayDecodeHello :: proc(data: []u8) -> (matchId: i64, role: RelayRole, version: u32, token: []u8, ok: bool) {
+	if len(data) < 14+RELAY_TOKEN_BYTES || RelayKind(data[0]) != .Hello do return 0, .Host, 0, nil, false
 	version = RelayGetU32(data, 1)
 	matchId = RelayGetI64(data, 5)
 	roleByte := data[13]
-	if roleByte > u8(RelayRole.Client) do return 0, .Host, 0, false
-	return matchId, RelayRole(roleByte), version, true
+	if roleByte > u8(RelayRole.Client) do return 0, .Host, 0, nil, false
+	return matchId, RelayRole(roleByte), version, data[14:14+RELAY_TOKEN_BYTES], true
 }
 
-RelayEncodeWelcome :: proc(dst: []u8, peerId: RelayPeerID, role: RelayRole) -> (used: int, ok: bool) {
-	if len(dst) < 6 do return 0, false
+RelayEncodeWelcome :: proc(dst: []u8, peerId: RelayPeerID, role: RelayRole, token: []u8) -> (used: int, ok: bool) {
+	if len(dst) < 6+RELAY_TOKEN_BYTES do return 0, false
 	dst[0] = u8(RelayKind.Welcome)
 	RelayPutU32(dst, 1, u32(peerId))
 	dst[5] = u8(role)
-	return 6, true
+	for index in 6 ..< 6+RELAY_TOKEN_BYTES do dst[index] = 0
+	if len(token) > 0 do copy(dst[6:6+RELAY_TOKEN_BYTES], token[:min(len(token), RELAY_TOKEN_BYTES)])
+	return 6+RELAY_TOKEN_BYTES, true
 }
 
-RelayDecodeWelcome :: proc(data: []u8) -> (peerId: RelayPeerID, role: RelayRole, ok: bool) {
-	if len(data) < 6 || RelayKind(data[0]) != .Welcome do return 0, .Host, false
+RelayDecodeWelcome :: proc(data: []u8) -> (peerId: RelayPeerID, role: RelayRole, token: []u8, ok: bool) {
+	if len(data) < 6+RELAY_TOKEN_BYTES || RelayKind(data[0]) != .Welcome do return 0, .Host, nil, false
 	roleByte := data[5]
-	if roleByte > u8(RelayRole.Client) do return 0, .Host, false
-	return RelayPeerID(RelayGetU32(data, 1)), RelayRole(roleByte), true
+	if roleByte > u8(RelayRole.Client) do return 0, .Host, nil, false
+	return RelayPeerID(RelayGetU32(data, 1)), RelayRole(roleByte), data[6:6+RELAY_TOKEN_BYTES], true
 }
 
 RelayEncodePeerEvent :: proc(dst: []u8, kind: RelayKind, peerId: RelayPeerID) -> (used: int, ok: bool) {
-	if len(dst) < 5 || (kind != .PeerJoined && kind != .PeerLeft) do return 0, false
+	if len(dst) < 5 || (kind != .PeerJoined && kind != .PeerLeft && kind != .PeerRejoined) do return 0, false
 	dst[0] = u8(kind)
 	RelayPutU32(dst, 1, u32(peerId))
 	return 5, true
@@ -103,7 +114,7 @@ RelayEncodePeerEvent :: proc(dst: []u8, kind: RelayKind, peerId: RelayPeerID) ->
 RelayDecodePeerEvent :: proc(data: []u8) -> (kind: RelayKind, peerId: RelayPeerID, ok: bool) {
 	if len(data) < 5 do return .Hello, 0, false
 	kind = RelayKind(data[0])
-	if kind != .PeerJoined && kind != .PeerLeft do return .Hello, 0, false
+	if kind != .PeerJoined && kind != .PeerLeft && kind != .PeerRejoined do return .Hello, 0, false
 	return kind, RelayPeerID(RelayGetU32(data, 1)), true
 }
 
@@ -144,4 +155,39 @@ RelayEncodeError :: proc(dst: []u8, code: RelayErrorCode) -> (used: int, ok: boo
 RelayDecodeError :: proc(data: []u8) -> (code: RelayErrorCode, ok: bool) {
 	if len(data) < 2 || RelayKind(data[0]) != .Error do return .None, false
 	return RelayErrorCode(data[1]), true
+}
+
+RelayEncodeHostChanged :: proc(dst: []u8, newHostPeerId: RelayPeerID, otherCount: u32, hostKey: []u8) -> (used: int, ok: bool) {
+	if len(dst) < 9+RELAY_TOKEN_BYTES do return 0, false
+	dst[0] = u8(RelayKind.HostChanged)
+	RelayPutU32(dst, 1, u32(newHostPeerId))
+	RelayPutU32(dst, 5, otherCount)
+	for index in 9 ..< 9+RELAY_TOKEN_BYTES do dst[index] = 0
+	if len(hostKey) > 0 do copy(dst[9:9+RELAY_TOKEN_BYTES], hostKey[:min(len(hostKey), RELAY_TOKEN_BYTES)])
+	return 9+RELAY_TOKEN_BYTES, true
+}
+
+RelayDecodeHostChanged :: proc(data: []u8) -> (newHostPeerId: RelayPeerID, otherCount: u32, hostKey: []u8, ok: bool) {
+	if len(data) < 9+RELAY_TOKEN_BYTES || RelayKind(data[0]) != .HostChanged do return 0, 0, nil, false
+	return RelayPeerID(RelayGetU32(data, 1)), RelayGetU32(data, 5), data[9:9+RELAY_TOKEN_BYTES], true
+}
+
+RelayEncodeKick :: proc(dst: []u8, peerId: RelayPeerID) -> (used: int, ok: bool) {
+	if len(dst) < 5 do return 0, false
+	dst[0] = u8(RelayKind.Kick)
+	RelayPutU32(dst, 1, u32(peerId))
+	return 5, true
+}
+
+RelayDecodeKick :: proc(data: []u8) -> (peerId: RelayPeerID, ok: bool) {
+	if len(data) < 5 || RelayKind(data[0]) != .Kick do return 0, false
+	return RelayPeerID(RelayGetU32(data, 1)), true
+}
+
+RelayTokenIsZero :: proc(token: []u8) -> bool {
+	if len(token) == 0 do return true
+	for value in token {
+		if value != 0 do return false
+	}
+	return true
 }

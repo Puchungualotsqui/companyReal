@@ -601,6 +601,42 @@ WorldConfigureRemoteGame :: proc(w: ^World, humanKingdoms: bit_set[0..<KINGDOMS_
 	}
 }
 
+WorldTakeoverByAI :: proc(w: ^World, kingdom: int) {
+	if w == nil || kingdom < 0 || kingdom >= KINGDOMS_CAPACITY || !w.kingdomUsed[kingdom] do return
+	if _, human := w.controllers[kingdom].(Human); !human do return
+	w.controllers[kingdom] = AIBrain{}
+	AIStateInit(w, kingdom)
+}
+
+WorldReturnKingdomToHuman :: proc(w: ^World, kingdom: int) {
+	if w == nil || kingdom < 0 || kingdom >= KINGDOMS_CAPACITY || !w.kingdomUsed[kingdom] do return
+	switch &controller in w.controllers[kingdom] {
+	case LearnedBrain:
+		LearnedBrainDestroy(&controller)
+	case Human, AIBrain, NetworkAI:
+	}
+	w.controllers[kingdom] = Human{}
+}
+
+WorldConfigureMigrationHost :: proc(w: ^World, claimed: bit_set[0..<KINGDOMS_CAPACITY]) {
+	if w == nil do return
+	for kingdom in 0 ..< KINGDOMS_CAPACITY {
+		if !w.kingdomUsed[kingdom] do continue
+		switch &controller in w.controllers[kingdom] {
+		case LearnedBrain:
+			LearnedBrainDestroy(&controller)
+		case Human, AIBrain, NetworkAI:
+		}
+		if kingdom in claimed {
+			w.controllers[kingdom] = Human{}
+		} else {
+			w.controllers[kingdom] = AIBrain{}
+			AIStateInit(w, kingdom)
+		}
+	}
+	WorldInstallLearnedBrains(w)
+}
+
 WorldKingdomHuman :: proc(w: ^World, kingdom: int) -> bool {
 	if kingdom < 0 || kingdom >= KINGDOMS_CAPACITY || !w.kingdomUsed[kingdom] { return false }
 	_, human := w.controllers[kingdom].(Human)

@@ -437,13 +437,19 @@ SESSION_COMMANDS_HEADER_BYTES :: 4 // entry count
 SESSION_COMMAND_MAX_BYTES :: LOGGED_COMMAND_HEADER_BYTES+1+4*4
 
 SessionPacketKind :: enum u8 {
-	Config   = 0,
-	Commands = 1,
-	Hash     = 2,
-	Join     = 3,
-	Welcome  = 4,
-	Tick     = 5,
-	Reject   = 6,
+	Config        = 0,
+	Commands      = 1,
+	Hash          = 2,
+	Join          = 3,
+	Welcome       = 4,
+	Tick          = 5,
+	Reject        = 6,
+	Rebase        = 7,
+	ResyncRequest = 8,
+	ResyncBegin   = 9,
+	ResyncChunk   = 10,
+	Report        = 11,
+	ResyncDone    = 12,
 }
 
 SessionEncodeConfigPacket :: proc(buf: []u8, config: SessionConfig) -> (used: int, ok: bool) {
@@ -584,7 +590,7 @@ WorldReceiveSessionPacket :: proc(w: ^World, buf: []u8) -> bool {
 		if !reader.ok do return false
 		WorldCheckPeerHash(w, tick, hash)
 		return true
-	case .Join, .Welcome, .Tick, .Reject:
+	case .Join, .Welcome, .Tick, .Reject, .Rebase, .ResyncRequest, .ResyncBegin, .ResyncChunk, .Report, .ResyncDone:
 		return false
 	}
 	return false

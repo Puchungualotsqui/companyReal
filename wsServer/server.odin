@@ -323,6 +323,14 @@ ServerGetContext :: proc(server: ^Server) -> rawptr {
 	return server.userContext
 }
 
+ServerIsListening :: proc(server: ^Server) -> (endpoint: net.Endpoint, listening: bool) {
+	sync.lock(&server.mutex)
+	endpoint = server.endpoint
+	listening = server.listener != 0
+	sync.unlock(&server.mutex)
+	return
+}
+
 ServerGetClientEndpoint :: proc(server: ^Server, client: ClientID) -> (endpoint: net.Endpoint, found: bool) {
 	sync.lock(&server.mutex)
 	connection, connectionFound := server.connections[client]
