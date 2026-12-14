@@ -1,3 +1,9 @@
 [submodule "odin-http"]
 	path = odin-http
 	url = git@github.com:laytan/odin-http.git
+[submodule "odin-sqlite3"]
+	path = odin-sqlite3
+	url = https://github.com/saenai255/odin-sqlite3.git
+[submodule "odin-steamworks"]
+	path = odin-steamworks
+	url = https://github.com/jakubtomsu/odin-steamworks.git
