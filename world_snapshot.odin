@@ -3,7 +3,7 @@ package main
 import "d32"
 
 SNAPSHOT_MAGIC :: u32(0x4352534E)
-SNAPSHOT_FORMAT_VERSION :: u32(1)
+SNAPSHOT_FORMAT_VERSION :: u32(3)
 SNAPSHOT_INTERVAL_TICKS :: u64(512)
 SNAPSHOT_RING_CAPACITY :: 2
 #assert(size_of(FlowDirection) == 1)
@@ -370,6 +370,10 @@ WorldSerialize :: proc(w: ^World, out: ^[dynamic]u8) -> bool {
 	SnapshotPut(&sw, u32(w.maxY))
 	SnapshotPut(&sw, w.seed)
 	SnapshotPut(&sw, w.generationHash)
+	SnapshotPut(&sw, w.generationKind)
+	SnapshotPut(&sw, w.replayTick)
+	SnapshotPut(&sw, w.replayHumans)
+	SnapshotPut(&sw, w.replayAI)
 
 	SnapshotPut(&sw, w.unitCount)
 	SnapshotPut(&sw, w.unitFreeHint)
@@ -685,6 +689,11 @@ WorldDeserialize :: proc(w: ^World, data: []u8) -> bool {
 	w.maxX = uint(maxX32)
 	w.maxY = uint(maxY32)
 	if !SnapshotGet(&sr, &w.seed) || !SnapshotGet(&sr, &w.generationHash) do return false
+	if !SnapshotGet(&sr, &w.generationKind) do return false
+	if !SnapshotGet(&sr, &w.replayTick) || !SnapshotGet(&sr, &w.replayHumans) ||
+		!SnapshotGet(&sr, &w.replayAI) {
+		return false
+	}
 	nodeCount := int(w.maxX)*int(w.maxY)
 	if !FogInit(w) || !BloodInit(w) || !SpatialIndexInit(w) || !WorldNavigationInit(w) {
 		return false
@@ -823,13 +832,8 @@ WorldDeserialize :: proc(w: ^World, data: []u8) -> bool {
 		if slot < 0 || slot >= UNIT_CAPACITY do return false
 		unit: Unit
 		if !SnapshotGetRaw(&sr, &unit, size_of(Unit)) do return false
-		pathCount: u32
-		if !SnapshotGet(&sr, &pathCount) do return false
-		path := make([dynamic]int, int(pathCount))
-		if int(pathCount) > 0 && !SnapshotGetIntsInto(&sr, path[:]) {
-			delete(path)
-			return false
-		}
+		path: [dynamic]int
+		if !SnapshotGetIntsDynamic(&sr, &path) do return false
 		unit.path = path
 		w.units[slot] = unit
 		w.unitUsed[slot] = true

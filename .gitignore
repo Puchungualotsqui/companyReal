@@ -7,7 +7,7 @@ build_log.txt
 out.txt
 shot16.png
 shot64.png
-companiaReal.pdb
+*.pdb
 base_test.exe
 run_test.exe
 run_out.txt

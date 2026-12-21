@@ -14,8 +14,10 @@ CommandLineFlagPresent :: proc(flag: string) -> bool {
 main :: proc() {
 	if HashTraceRun() do return
 
+	rl.SetConfigFlags({.WINDOW_RESIZABLE})
 	rl.InitWindow(1280, 800, "Compania Real")
 	defer rl.CloseWindow()
+	rl.SetExitKey(.KEY_NULL)
 	rl.SetTargetFPS(60)
 
 	app := AppInit()

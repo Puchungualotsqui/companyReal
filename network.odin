@@ -728,7 +728,11 @@ NetClientConfigValid :: proc(config: SessionConfig) -> bool {
 		if local < 0 || local >= KINGDOMS_CAPACITY do return false
 		if !(local in config.humanKingdoms) do return false
 	}
-	settings := WorldGenerationSettingsForMatch(config.seed, int(config.width))
+	settings := WorldGenerationSettingsForKind(
+		config.seed,
+		int(config.width),
+		config.generationKind,
+	)
 	return WorldGenerationHash(settings) == config.generationHash
 }
 
@@ -1070,7 +1074,7 @@ NetworkHostHandleMessage :: proc(n: ^Network, w: ^World, client: wsserver.RelayP
 			NetworkHostSendSessionWelcome(n, client, peer)
 			return
 		}
-		if n.matchStarted && !spectator {
+		if n.matchStarted && !spectator && n.baseConfig.replayTick == 0 {
 			NetworkHostReject(n, client, .Full)
 			return
 		}

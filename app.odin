@@ -9,8 +9,15 @@ import wsserver "wsServer"
 
 AppState :: enum {
 	MainMenu,
+	Singleplayer,
+	Multiplayer,
+	HostGame,
 	NewGame,
+	LoadGame,
 	JoinGame,
+	Options,
+	OptionsGraphics,
+	OptionsAudio,
 	HostStarting,
 	HostLobby,
 	Connecting,
@@ -23,6 +30,7 @@ AppOverlay :: enum {
 	Pause,
 	SpectatorPause,
 	ConnectionLost,
+	SaveSlots,
 }
 
 GameResult :: enum {
@@ -43,12 +51,13 @@ PlayerSlot :: union {
 }
 
 NewGameConfig :: struct {
-	playerCount:  int,
-	slots:        [KINGDOMS_CAPACITY]PlayerSlot,
-	colorIndex:   int,
-	spectator:    bool,
-	mapSizeIndex: int,
-	seed:         u64,
+	playerCount:    int,
+	slots:          [KINGDOMS_CAPACITY]PlayerSlot,
+	colorIndex:     int,
+	spectator:      bool,
+	mapSizeIndex:   int,
+	generationKind: WorldGenerationKind,
+	seed:           u64,
 }
 
 AppMapSize :: struct {
@@ -94,6 +103,7 @@ ResyncJob :: struct {
 	config:             SessionConfig,
 	localKingdom:       int,
 	localCommandOrigin: [KINGDOMS_CAPACITY]u32,
+	replaySwitched:     bool,
 	workerThread:       ^thread.Thread,
 	workerMutex:        sync.Mutex,
 	workerDone:         bool,
@@ -118,6 +128,13 @@ App :: struct {
 	resultHandled:   bool,
 	quitRequested:   bool,
 	config:          NewGameConfig,
+	options:         Options,
+	menu:            MenuState,
+	attract:         AttractMode,
+	hostSetup:       bool,
+	hostLoad:        bool,
+	saveSlots:       [SAVE_SLOT_COUNT]SaveHeader,
+	saveSlotValid:   [SAVE_SLOT_COUNT]bool,
 	displayName:     string,
 	joinSpectator:   bool,
 	world:           ^World,
@@ -126,8 +143,6 @@ App :: struct {
 	crazyWorld:      bool,
 	menuTime:        f32,
 	net:              Network,
-	joinAddress:      [64]u8,
-	joinAddressLen:   int,
 	statusMessage:    [160]u8,
 	statusLen:        int,
 	masterUrl:        string,
@@ -155,12 +170,17 @@ App :: struct {
 }
 
 AppInit :: proc() -> App {
+	options := OptionsLoad()
+	OptionsApplyGraphics(options)
+	AudioInit(options)
 	app := App{
 		state = .MainMenu,
+		options = options,
 		config = NewGameConfig{
 			playerCount = 1,
 			colorIndex = 0,
 			mapSizeIndex = 2,
+			generationKind = .Continents,
 			seed = AppNewSeed(),
 		},
 	}
@@ -168,9 +188,6 @@ AppInit :: proc() -> App {
 		app.config.slots[index] = AIPlayer{}
 	}
 	app.config.slots[0] = LocalPlayer{}
-	defaultAddress := "1"
-	copy(app.joinAddress[:], defaultAddress)
-	app.joinAddressLen = len(defaultAddress)
 	app.masterUrl, app.relayUrl, app.advertiseAddress, app.tlsCaCertPath, app.displayName, app.joinSpectator = RestConfigFromArgs()
 	if len(app.displayName) == 0 do app.displayName = "Player"
 	if len(app.displayName) > PLAYER_NAME_MAX do app.displayName = app.displayName[:PLAYER_NAME_MAX]
@@ -211,6 +228,8 @@ AppNewSeed :: proc() -> u64 {
 }
 
 AppDeinit :: proc(app: ^App) {
+	AttractRelease(&app.attract)
+	AudioDeinit()
 	if app.restWorker != nil {
 		RestWorkerDeinit(app.restWorker)
 		free(app.restWorker)
@@ -252,7 +271,7 @@ AppStartGame :: proc(app: ^App) -> bool {
 
 	size := APP_MAP_SIZES[clamp(app.config.mapSizeIndex, 0, len(APP_MAP_SIZES)-1)].tiles
 	if app.crazyWorld do size = CRAZY_WORLD_MAP_SIZE
-	settings := WorldGenerationSettingsForMatch(app.config.seed, size)
+	settings := WorldGenerationSettingsForKind(app.config.seed, size, app.config.generationKind)
 
 	world := new(World)
 	kingdomCount := clamp(app.config.playerCount, 2, APP_MAX_PLAYERS)
@@ -341,7 +360,10 @@ AppStartGame :: proc(app: ^App) -> bool {
 		app.overlay = .None
 		app.result = .None
 		app.resultHandled = false
+		app.hostSetup = true
+		app.hostLoad = false
 		AppSetStatus(app, "Registering match with the master server...")
+		AttractRelease(&app.attract)
 		return true
 	}
 
@@ -352,6 +374,9 @@ AppStartGame :: proc(app: ^App) -> bool {
 	app.overlay = .None
 	app.result = .None
 	app.resultHandled = false
+	app.hostSetup = false
+	app.hostLoad = false
+	AttractRelease(&app.attract)
 	return true
 }
 
@@ -360,7 +385,7 @@ AppStartNetworkClient :: proc(app: ^App) -> bool {
 	if config.protocolVersion != SESSION_PROTOCOL_VERSION do return false
 	if config.width == 0 || config.width != config.height do return false
 	size := int(config.width)
-	settings := WorldGenerationSettingsForMatch(config.seed, size)
+	settings := WorldGenerationSettingsForKind(config.seed, size, config.generationKind)
 	if WorldGenerationHash(settings) != config.generationHash do return false
 	kingdomCount := int(config.kingdomCount)
 	if kingdomCount < 2 || kingdomCount > KINGDOMS_CAPACITY do return false
@@ -378,6 +403,9 @@ AppStartNetworkClient :: proc(app: ^App) -> bool {
 		free(world)
 		return false
 	}
+	world.replayTick = config.replayTick
+	world.replayHumans = config.replayHumans
+	world.replayAI = config.replayAI
 	WorldConfigureRemoteGame(world, config.humanKingdoms, localKingdom, spectator)
 	FogUpdate(world)
 	world.networkActive = true
@@ -392,7 +420,12 @@ AppStartNetworkClient :: proc(app: ^App) -> bool {
 	app.result = .None
 	app.resultHandled = false
 	app.net.clientPhase = .World
+	AttractRelease(&app.attract)
 	SessionLog(world)
+	if config.replayTick > 0 {
+		NetworkBeginHold(&app.net)
+		_ = NetworkClientSendReport(&app.net, world)
+	}
 	return true
 }
 
@@ -480,7 +513,11 @@ ResyncInitWorker :: proc(data: rawptr) {
 	if job.snapshotTick > 0 && len(job.snapshot) > 0 {
 		ok = WorldDeserialize(newWorld, job.snapshot)
 	} else {
-		settings := WorldGenerationSettingsForMatch(job.config.seed, int(job.config.width))
+		settings := WorldGenerationSettingsForKind(
+			job.config.seed,
+			int(job.config.width),
+			job.config.generationKind,
+		)
 		ok = WorldInit(
 			newWorld,
 			uint(job.config.width),
@@ -492,12 +529,26 @@ ResyncInitWorker :: proc(data: rawptr) {
 	if ok {
 		savedGameOver := newWorld.gameOver
 		savedWinner := newWorld.winnerKingdom
-		WorldConfigureRemoteGame(
-			newWorld,
-			job.config.humanKingdoms,
-			job.localKingdom,
-			job.config.spectator,
-		)
+		replayAI := job.snapshotTick == 0 && job.config.replayAI && job.config.replayTick > 0
+		if replayAI {
+			WorldConfigureGame(
+				newWorld,
+				job.config.replayHumans,
+				job.localKingdom,
+				job.config.spectator,
+			)
+			WorldInstallLearnedBrains(newWorld)
+		} else {
+			WorldConfigureRemoteGame(
+				newWorld,
+				job.config.humanKingdoms,
+				job.localKingdom,
+				job.config.spectator,
+			)
+		}
+		newWorld.replayTick = job.config.replayTick
+		newWorld.replayHumans = job.config.replayHumans
+		newWorld.replayAI = job.config.replayAI
 		if job.snapshotTick > 0 {
 			newWorld.gameOver = savedGameOver
 			newWorld.winnerKingdom = savedWinner
@@ -583,6 +634,24 @@ AppResyncJobCancel :: proc(app: ^App) {
 	app.net.resyncApplying = false
 }
 
+AppResyncHandOverToNetwork :: proc(job: ^ResyncJob) {
+	savedGameOver := job.world.gameOver
+	savedWinner := job.world.winnerKingdom
+	WorldConfigureRemoteGame(
+		job.world,
+		job.config.humanKingdoms,
+		job.localKingdom,
+		job.config.spectator,
+	)
+	job.world.gameOver = savedGameOver
+	job.world.winnerKingdom = savedWinner
+	job.world.networkActive = true
+	job.world.networkHost = false
+	job.world.networkTickAllowed = false
+	job.world.localCommandOrigin = job.localCommandOrigin
+	job.replaySwitched = true
+}
+
 AppStepResyncJob :: proc(app: ^App) -> ResyncStepResult {
 	job := &app.resyncJob
 	if !job.active do return .Idle
@@ -611,7 +680,11 @@ AppStepResyncJob :: proc(app: ^App) -> ResyncStepResult {
 		}
 		startNs := NetworkNowNs()
 		log := app.net.hostResyncLog[:]
+		replayingAI := job.config.replayAI && job.config.replayTick > 0
 		for job.tick <= job.target {
+			if replayingAI && !job.replaySwitched && job.tick > job.config.replayTick {
+				AppResyncHandOverToNetwork(job)
+			}
 			for job.entryIndex < len(log) {
 				entry := log[job.entryIndex]
 				if entry.tick > job.tick do break
@@ -623,6 +696,9 @@ AppStepResyncJob :: proc(app: ^App) -> ResyncStepResult {
 			WorldTick(job.world)
 			job.tick += 1
 			if NetworkNowNs()-startNs >= RESYNC_JOB_BUDGET_NS do break
+		}
+		if replayingAI && !job.replaySwitched && job.tick > job.config.replayTick {
+			AppResyncHandOverToNetwork(job)
 		}
 		if job.tick <= job.target {
 			ResyncJobSendProgress(app)
@@ -691,7 +767,7 @@ ResyncStartFullJob :: proc(app: ^App, target, expectedHash, belowSnapshotTick: u
 	old := app.world
 	if old == nil do return .Failed
 	config := app.net.clientConfig
-	settings := WorldGenerationSettingsForMatch(config.seed, int(config.width))
+	settings := WorldGenerationSettingsForKind(config.seed, int(config.width), config.generationKind)
 	if WorldGenerationHash(settings) != config.generationHash do return .Failed
 	local := config.spectator ? -1 : int(config.localKingdom)
 	snapshotTick: u64 = 0
@@ -723,6 +799,7 @@ ResyncStartFullJob :: proc(app: ^App, target, expectedHash, belowSnapshotTick: u
 		config             = config,
 		localKingdom       = local,
 		localCommandOrigin = old.localCommandOrigin,
+		replaySwitched     = snapshotTick > 0 || !(config.replayAI && config.replayTick > 0),
 		snapshotTick       = snapshotTick,
 		snapshot           = snapshotData,
 	}
@@ -762,6 +839,7 @@ AppStartHostResyncJob :: proc(app: ^App) -> ResyncStepResult {
 			entryIndex   = 0,
 			baseTick     = baseTick,
 			progressNs   = NetworkNowNs(),
+			replaySwitched = true,
 		}
 		return AppStepResyncJob(app)
 	}
@@ -879,7 +957,7 @@ AppPollRestWorker :: proc(app: ^App) {
 	if registerDone && app.state == .HostStarting {
 		if !registerOk {
 			AppEndGame(app)
-			app.state = .NewGame
+			app.state = app.hostLoad ? .LoadGame : .NewGame
 			AppSetStatus(app, "Master server unreachable.")
 			return
 		}
@@ -904,8 +982,15 @@ AppPollRestWorker :: proc(app: ^App) {
 				0,
 			)
 			AppEndGame(app)
-			app.state = .NewGame
+			app.state = app.hostLoad ? .LoadGame : .NewGame
 			AppSetStatus(app, "Could not reach the relay server.")
+			return
+		}
+		if app.world.replayTick > 0 {
+			NetworkHostBeginMatch(&app.net)
+			AppSetStatus(app, "")
+			app.state = .Playing
+			AppSetNotice(app, "Hosting saved match.", 4.0)
 			return
 		}
 		app.state = .HostLobby
@@ -935,7 +1020,7 @@ AppPollRestWorker :: proc(app: ^App) {
 				app.lobbyCount = count
 				if !app.lobbyFetchQuiet {
 					if count == 0 {
-						AppSetStatus(app, "No open matches.")
+						AppSetStatus(app, "No open games.")
 					} else {
 						AppSetStatus(app, "")
 					}
@@ -953,14 +1038,16 @@ AppUpdate :: proc(app: ^App, deltaTime: f32) {
 	AppPollRestWorker(app)
 
 	switch app.state {
-	case .MainMenu, .NewGame:
-		AppMenuUpdate(app)
-	case .JoinGame:
-		AppJoinUpdate(app)
+	case .MainMenu, .Singleplayer, .Multiplayer, .HostGame, .NewGame, .LoadGame, .JoinGame,
+		.Options, .OptionsGraphics, .OptionsAudio:
+		AttractEnsure(&app.attract)
+		AttractUpdate(&app.attract, deltaTime)
+		MenuUpdate(app)
 	case .HostStarting:
 	case .HostLobby:
 		AppHostLobbyUpdate(app)
 	case .Connecting:
+		AttractUpdate(&app.attract, deltaTime)
 		AppConnectingUpdate(app)
 	case .Playing:
 		if !app.hasGame do return
@@ -978,6 +1065,10 @@ AppUpdate :: proc(app: ^App, deltaTime: f32) {
 		}
 		if app.overlay == .ConnectionLost {
 			AppConnectionLostOverlayUpdate(app)
+			return
+		}
+		if app.overlay == .SaveSlots {
+			MenuUpdateSaveOverlay(app)
 			return
 		}
 		if app.world.networkActive {
@@ -1111,10 +1202,9 @@ AppUpdate :: proc(app: ^App, deltaTime: f32) {
 
 AppDraw :: proc(app: ^App) {
 	switch app.state {
-	case .MainMenu, .NewGame:
-		AppMenuDraw(app)
-	case .JoinGame:
-		AppDrawJoin(app)
+	case .MainMenu, .Singleplayer, .Multiplayer, .HostGame, .NewGame, .LoadGame, .JoinGame,
+		.Options, .OptionsGraphics, .OptionsAudio:
+		MenuDraw(app)
 	case .HostStarting:
 		AppDrawHostStarting(app)
 	case .HostLobby:
@@ -1141,29 +1231,19 @@ AppDraw :: proc(app: ^App) {
 		case .Result:
 			AppDrawResultOverlay(app)
 		case .Pause:
-			AppDrawPausePanel("PAUSED", "The realm waits.", "RESUME")
+			AppDrawPausePanel("PAUSED", "The realm waits.", "RESUME", app.world != nil && !app.world.networkActive)
 		case .SpectatorPause:
-			AppDrawPausePanel("SPECTATING", "The simulation continues without you.", "RESUME WATCHING")
+			AppDrawPausePanel("SPECTATING", "The simulation continues without you.", "RESUME WATCHING", app.world != nil && !app.world.networkActive)
 		case .ConnectionLost:
 			AppDrawConnectionLostOverlay(app)
+		case .SaveSlots:
+			MenuDrawSaveOverlay(app)
 		case .None:
 		}
 	}
 }
 
-// --- menu layout ------------------------------------------------------------
-
-AppMainMenuButtonRects :: proc() -> (newGame, joinGame, quit: rl.Rectangle) {
-	screenWidth := f32(rl.GetScreenWidth())
-	screenHeight := f32(rl.GetScreenHeight())
-	width: f32 = 360
-	height: f32 = 58
-	x := (screenWidth-width)*0.5
-	newGame = rl.Rectangle{x, screenHeight*0.50, width, height}
-	joinGame = rl.Rectangle{x, screenHeight*0.50+height+16, width, height}
-	quit = rl.Rectangle{x, screenHeight*0.50+2*(height+16), width, height}
-	return
-}
+// --- dialog layout ----------------------------------------------------------
 
 AppDialogPanelRect :: proc() -> rl.Rectangle {
 	screenWidth := f32(rl.GetScreenWidth())
@@ -1173,76 +1253,187 @@ AppDialogPanelRect :: proc() -> rl.Rectangle {
 	return rl.Rectangle{(screenWidth-width)*0.5, (screenHeight-height)*0.5, width, height}
 }
 
-AppJoinAddressRect :: proc(panel: rl.Rectangle) -> rl.Rectangle {
-	return rl.Rectangle{panel.x+40, panel.y+144, panel.width-80, 46}
-}
-
-AppJoinConnectRect :: proc(panel: rl.Rectangle) -> rl.Rectangle {
-	return rl.Rectangle{panel.x+40, panel.y+206, 190, 44}
-}
-
-AppJoinFindRect :: proc(panel: rl.Rectangle) -> rl.Rectangle {
-	return rl.Rectangle{panel.x+250, panel.y+206, 220, 44}
-}
-
 AppJoinBackRect :: proc(panel: rl.Rectangle) -> rl.Rectangle {
 	return rl.Rectangle{panel.x+40, panel.y+panel.height-76, 160, 48}
-}
-
-AppJoinLobbyRowRect :: proc(panel: rl.Rectangle, index: int) -> rl.Rectangle {
-	return rl.Rectangle{panel.x+40, panel.y+312+f32(index)*36, panel.width-80, 30}
 }
 
 AppHostCancelRect :: proc(panel: rl.Rectangle) -> rl.Rectangle {
 	return rl.Rectangle{panel.x+40, panel.y+panel.height-76, 200, 48}
 }
 
-AppSetupPanelRect :: proc() -> rl.Rectangle {
-	screenWidth := f32(rl.GetScreenWidth())
-	screenHeight := f32(rl.GetScreenHeight())
-	width := min(1040, screenWidth-80)
-	height := min(680, screenHeight-60)
-	return rl.Rectangle{(screenWidth-width)*0.5, (screenHeight-height)*0.5, width, height}
+// --- save / load -------------------------------------------------------------
+
+AppRefreshSaveSlots :: proc(app: ^App) {
+	for index in 0..<SAVE_SLOT_COUNT {
+		header, ok := SaveSlotReadHeader(index)
+		app.saveSlots[index] = header
+		app.saveSlotValid[index] = ok
+	}
 }
 
-AppSetupMapRect :: proc(panel: rl.Rectangle, index: int) -> rl.Rectangle {
-	return rl.Rectangle{panel.x+40+f32(index)*128, panel.y+140, 118, 42}
+AppMapSizeIndex :: proc(tiles: int) -> int {
+	for size, index in APP_MAP_SIZES {
+		if size.tiles == tiles do return index
+	}
+	return 1
 }
 
-AppSetupSeedButtonRect :: proc(panel: rl.Rectangle) -> rl.Rectangle {
-	return rl.Rectangle{panel.x+260, panel.y+224, 150, 38}
+AppRestoreControllers :: proc(w: ^World, header: SaveHeader) {
+	for kingdom in 0..<KINGDOMS_CAPACITY {
+		saved := header.controllers[kingdom]
+		isLearned := false
+		switch &controller in w.controllers[kingdom] {
+		case LearnedBrain:
+			isLearned = true
+			if saved.kind == .LearnedBrain do controller.brain = saved.brain
+		case AIBrain:
+			if saved.kind == .AIBrain || saved.kind == .LearnedBrain do controller = saved.brain
+		case Human, NetworkAI:
+		}
+		if isLearned && saved.kind == .AIBrain {
+			switch &controller in w.controllers[kingdom] {
+			case LearnedBrain:
+				LearnedBrainDestroy(&controller)
+			case AIBrain, Human, NetworkAI:
+			}
+			w.controllers[kingdom] = saved.brain
+		}
+	}
 }
 
-AppSetupColorRect :: proc(panel: rl.Rectangle, index: int) -> rl.Rectangle {
-	return rl.Rectangle{panel.x+40+f32(index)*46, panel.y+312, 40, 40}
+AppAdoptWorld :: proc(app: ^App, world: ^World, header: SaveHeader) {
+	savedHuman := world.humanKingdoms
+	savedLocal := world.playerKingdom
+	savedObserver := world.observerKingdom
+	savedGameOver := world.gameOver
+	savedWinner := world.winnerKingdom
+	spectator := savedLocal < 0
+	WorldConfigureGame(world, savedHuman, savedLocal, spectator)
+	world.gameOver = savedGameOver
+	world.winnerKingdom = savedWinner
+	world.playerKingdom = savedLocal
+	world.observerKingdom = savedObserver
+	WorldInstallLearnedBrains(world)
+	AppRestoreControllers(world, header)
+	resize(&world.outgoingCommands, 0)
+	world.networkActive = false
+	world.networkHost = false
+	world.networkTickAllowed = false
+	FogUpdate(world)
+
+	AppEndGame(app)
+	app.world = world
+	app.view = WorldViewInit(world)
+	app.hasGame = true
+	app.state = .Playing
+	app.overlay = .None
+	app.result = .None
+	app.resultHandled = false
+	app.hostLoad = false
+	app.config.seed = header.seed
+	app.config.generationKind = header.generationKind
+	app.config.mapSizeIndex = AppMapSizeIndex(int(header.mapWidth))
+	app.config.colorIndex = int(header.colorIndex)
+	app.config.playerCount = max(int(header.kingdomCount), 2)
+	app.config.spectator = spectator
+	for slot in 0..<KINGDOMS_CAPACITY do app.config.slots[slot] = AIPlayer{}
+	if !spectator do app.config.slots[0] = LocalPlayer{}
+	AttractRelease(&app.attract)
+	SessionLog(world)
 }
 
-AppSetupSpectateRect :: proc(panel: rl.Rectangle) -> rl.Rectangle {
-	return rl.Rectangle{panel.x+40, panel.y+380, 150, 38}
+AppLoadSave :: proc(app: ^App, slot: int) {
+	world, header, ok := SaveSlotLoad(slot)
+	if !ok {
+		AppSetStatus(app, "Could not load that save.")
+		return
+	}
+	AppAdoptWorld(app, world, header)
+	AppSetNotice(app, "Game loaded.", 3.0)
 }
 
-AppSetupPlayerRowRect :: proc(panel: rl.Rectangle, index: int) -> rl.Rectangle {
-	return rl.Rectangle{panel.x+panel.width-500, panel.y+148+f32(index)*60, 460, 52}
-}
+AppHostLoadedSave :: proc(app: ^App, slot: int) {
+	world, header, ok := SaveSlotLoad(slot)
+	if !ok {
+		AppSetStatus(app, "Could not load that save.")
+		return
+	}
+	if len(app.masterUrl) == 0 || len(app.relayUrl) == 0 {
+		WorldDeinit(world)
+		free(world)
+		AppSetStatus(app, "Master and relay servers are required to host.")
+		return
+	}
+	savedHuman := world.humanKingdoms
+	savedLocal := world.playerKingdom
+	savedObserver := world.observerKingdom
+	savedGameOver := world.gameOver
+	savedWinner := world.winnerKingdom
+	spectator := savedLocal < 0
+	localMask: bit_set[0..<KINGDOMS_CAPACITY]
+	if !spectator && savedLocal >= 0 && savedLocal < KINGDOMS_CAPACITY do localMask += {savedLocal}
+	WorldConfigureGame(world, localMask, savedLocal, spectator)
+	world.gameOver = savedGameOver
+	world.winnerKingdom = savedWinner
+	world.playerKingdom = savedLocal
+	world.observerKingdom = savedObserver
+	WorldInstallLearnedBrains(world)
+	AppRestoreControllers(world, header)
+	liveHuman := localMask
+	for kingdom in 0..<KINGDOMS_CAPACITY {
+		if world.kingdomUsed[kingdom] do liveHuman += {kingdom}
+	}
+	world.humanKingdoms = liveHuman
+	if world.replayTick == 0 {
+		world.replayTick = world.simulationTick
+		world.replayHumans = savedHuman
+		world.replayAI = !header.hosted
+	}
+	resize(&world.outgoingCommands, 0)
+	world.networkActive = true
+	world.networkHost = true
+	world.networkTickAllowed = false
+	FogUpdate(world)
 
-AppSetupPlayerToggleRect :: proc(row: rl.Rectangle) -> rl.Rectangle {
-	return rl.Rectangle{row.x+250, row.y+9, 110, 34}
-}
-
-AppSetupPlayerRemoveRect :: proc(row: rl.Rectangle) -> rl.Rectangle {
-	return rl.Rectangle{row.x+row.width-44, row.y+9, 34, 34}
-}
-
-AppSetupAddRect :: proc(panel: rl.Rectangle) -> rl.Rectangle {
-	return rl.Rectangle{panel.x+panel.width-500, panel.y+448, 180, 40}
-}
-
-AppSetupStartRect :: proc(panel: rl.Rectangle) -> rl.Rectangle {
-	return rl.Rectangle{panel.x+40, panel.y+panel.height-72, 280, 50}
-}
-
-AppSetupBackRect :: proc(panel: rl.Rectangle) -> rl.Rectangle {
-	return rl.Rectangle{panel.x+340, panel.y+panel.height-72, 150, 50}
+	humanMask := 0
+	humanCount := 0
+	for kingdom in 0..<KINGDOMS_CAPACITY {
+		if kingdom in liveHuman {
+			humanMask |= 1 << uint(kingdom)
+			humanCount += 1
+		}
+	}
+	if app.restWorker == nil || !RestWorkerEnqueueRegister(
+		app.restWorker,
+		app.masterUrl,
+		app.displayName,
+		app.advertiseAddress,
+		wsserver.RELAY_DEFAULT_PORT,
+		world.seed,
+		int(world.maxX),
+		humanCount,
+		humanMask,
+		savedLocal >= 0,
+	) {
+		WorldDeinit(world)
+		free(world)
+		AppSetStatus(app, "Could not query the master server.")
+		return
+	}
+	AppEndGame(app)
+	app.world = world
+	app.view = WorldViewInit(world)
+	app.hasGame = true
+	app.state = .HostStarting
+	app.overlay = .None
+	app.result = .None
+	app.resultHandled = false
+	app.matchId = 0
+	app.matchReported = false
+	app.hostKey = {}
+	app.hostKeyLen = 0
+	AppSetStatus(app, "Registering match with the master server...")
+	AttractRelease(&app.attract)
 }
 
 AppResultButtonRects :: proc(panel: rl.Rectangle) -> [3]rl.Rectangle {
@@ -1295,142 +1486,6 @@ AppSetupRemoveSlot :: proc(config: ^NewGameConfig, index: int) {
 		config.slots[slot] = config.slots[slot+1]
 	}
 	config.playerCount -= 1
-}
-
-AppMenuUpdate :: proc(app: ^App) {
-	if app.state == .MainMenu {
-		newGame, joinGame, quit := AppMainMenuButtonRects()
-		if AppMenuClicked(newGame, true) {
-			AppSetStatus(app, "")
-			app.state = .NewGame
-			return
-		}
-		if AppMenuClicked(joinGame, true) {
-			app.lobbyCount = 0
-			AppSetStatus(app, "")
-			AppRefreshLobbies(app, false)
-			app.state = .JoinGame
-			return
-		}
-		if AppMenuClicked(quit, true) do app.quitRequested = true
-		return
-	}
-
-	if rl.IsKeyPressed(.ESCAPE) {
-		app.state = .MainMenu
-		return
-	}
-
-	panel := AppSetupPanelRect()
-	for index in 0 ..< len(APP_MAP_SIZES) {
-		if AppMenuClicked(AppSetupMapRect(panel, index), true) {
-			app.config.mapSizeIndex = index
-			return
-		}
-	}
-	if AppMenuClicked(AppSetupSeedButtonRect(panel), true) {
-		app.config.seed = AppNewSeed()
-		return
-	}
-	if !app.config.spectator {
-		for index in 0 ..< len(KINGDOM_COLOR_PALETTE) {
-			if AppMenuClicked(AppSetupColorRect(panel, index), true) {
-				app.config.colorIndex = index
-				return
-			}
-		}
-	}
-	if AppMenuClicked(AppSetupSpectateRect(panel), true) {
-		AppSetupToggleSpectator(&app.config)
-		return
-	}
-	if AppMenuClicked(AppSetupAddRect(panel), app.config.playerCount < APP_MAX_PLAYERS) {
-		app.config.slots[app.config.playerCount] = AIPlayer{}
-		app.config.playerCount += 1
-		return
-	}
-	for index in 0 ..< app.config.playerCount {
-		row := AppSetupPlayerRowRect(panel, index)
-		localSlot := !app.config.spectator && index == 0
-		if localSlot do continue
-		if AppMenuClicked(AppSetupPlayerToggleRect(row), true) {
-			if _, isAI := app.config.slots[index].(AIPlayer); isAI {
-				app.config.slots[index] = RemotePlayer{}
-			} else {
-				app.config.slots[index] = AIPlayer{}
-			}
-			return
-		}
-		if AppMenuClicked(AppSetupPlayerRemoveRect(row), app.config.playerCount > 1) {
-			AppSetupRemoveSlot(&app.config, index)
-			return
-		}
-	}
-	if AppMenuClicked(AppSetupStartRect(panel), AppSetupCanStart(app.config)) {
-		_ = AppStartGame(app)
-		return
-	}
-	if AppMenuClicked(AppSetupBackRect(panel), true) {
-		app.state = .MainMenu
-	}
-}
-
-AppJoinUpdate :: proc(app: ^App) {
-	if rl.IsKeyPressed(.ESCAPE) {
-		app.state = .MainMenu
-		return
-	}
-	if !app.lobbyFetchPending && app.menuTime >= app.lobbyRefreshAt {
-		AppRefreshLobbies(app, true)
-	}
-	for {
-		character := rl.GetCharPressed()
-		if character <= 0 do break
-		if character >= '0' && character <= '9' && app.joinAddressLen < len(app.joinAddress) {
-			app.joinAddress[app.joinAddressLen] = u8(character)
-			app.joinAddressLen += 1
-		}
-	}
-	if rl.IsKeyPressed(.BACKSPACE) && app.joinAddressLen > 0 {
-		app.joinAddressLen -= 1
-	}
-	panel := AppDialogPanelRect()
-	connectPressed := rl.IsKeyPressed(.ENTER) ||
-		AppMenuClicked(AppJoinConnectRect(panel), app.joinAddressLen > 0)
-	if connectPressed && app.joinAddressLen > 0 {
-		AppSetStatus(app, "")
-		matchId, valid := RestParseMatchId(string(app.joinAddress[:app.joinAddressLen]))
-		if !valid {
-			AppSetStatus(app, "Enter a valid match id.")
-			return
-		}
-		if len(app.relayUrl) == 0 {
-			AppSetStatus(app, "Relay server is not configured.")
-			return
-		}
-		if NetworkClientStart(&app.net, matchId, app.relayUrl) {
-			app.state = .Connecting
-		} else {
-			AppSetStatus(app, "Could not open the relay connection.")
-		}
-		return
-	}
-	if AppMenuClicked(AppJoinFindRect(panel), true) {
-		AppRefreshLobbies(app, false)
-		return
-	}
-	for index in 0 ..< app.lobbyCount {
-		if AppMenuClicked(AppJoinLobbyRowRect(panel, index), true) {
-			lobby := &app.lobbies[index]
-			text := fmt.bprintf(app.joinAddress[:], "%d", lobby.id)
-			app.joinAddressLen = len(text)
-			AppSetStatus(app, "Game selected. Press JOIN.")
-			return
-		}
-	}
-	if AppMenuClicked(AppJoinBackRect(panel), true) {
-		app.state = .MainMenu
-	}
 }
 
 AppHostLobbyUpdate :: proc(app: ^App) {
@@ -1590,17 +1645,36 @@ AppResultOverlayUpdate :: proc(app: ^App) {
 	}
 }
 
+AppPauseButtonRects :: proc(panel: rl.Rectangle, showSave: bool) -> (resume, save, menu: rl.Rectangle) {
+	gap: f32 = 10
+	y := panel.y+panel.height-74
+	if showSave {
+		width := (panel.width-48-gap*2)/3
+		resume = rl.Rectangle{panel.x+24, y, width, 48}
+		save = rl.Rectangle{panel.x+24+width+gap, y, width, 48}
+		menu = rl.Rectangle{panel.x+24+2*(width+gap), y, width, 48}
+	} else {
+		width := (panel.width-48-gap)/2
+		resume = rl.Rectangle{panel.x+24, y, width, 48}
+		menu = rl.Rectangle{panel.x+24+width+gap, y, width, 48}
+	}
+	return
+}
+
 AppPauseOverlayUpdate :: proc(app: ^App) {
 	panel := AppSpectatorPanelRect()
-	resume := rl.Rectangle{panel.x+24, panel.y+panel.height-78, (panel.width-60)*0.5, 50}
-	menu := rl.Rectangle{
-		panel.x+36+(panel.width-60)*0.5,
-		panel.y+panel.height-78,
-		(panel.width-60)*0.5,
-		50,
-	}
+	showSave := app.world != nil && !app.world.networkActive
+	resume, save, menu := AppPauseButtonRects(panel, showSave)
 	if AppMenuClicked(resume, true) {
 		app.overlay = .None
+		return
+	}
+	if showSave && AppMenuClicked(save, true) {
+		AppRefreshSaveSlots(app)
+		app.menu.focus = 0
+		app.menu.confirm = .None
+		AppSetStatus(app, "")
+		app.overlay = .SaveSlots
 		return
 	}
 	if AppMenuClicked(menu, true) {
@@ -1748,34 +1822,7 @@ AppDrawConnectionLostOverlay :: proc(app: ^App) {
 	AppDrawMenuButton(menuRect, "MAIN MENU", true, false, false)
 }
 
-// --- menu drawing -----------------------------------------------------------
-
-AppDrawBackdrop :: proc() {
-	screenWidth := f32(rl.GetScreenWidth())
-	screenHeight := f32(rl.GetScreenHeight())
-	rl.DrawRectangleGradientV(
-		0,
-		0,
-		rl.GetScreenWidth(),
-		rl.GetScreenHeight(),
-		rl.Color{17, 20, 28, 255},
-		rl.Color{35, 27, 30, 255},
-	)
-
-	barWidth: f32 = 12
-	for color, index in KINGDOM_COLOR_PALETTE {
-		alpha := u8(32+index*3)
-		x := screenWidth-28-f32(index)*18
-		rl.DrawRectangleRec(
-			rl.Rectangle{x, 0, barWidth, screenHeight},
-			rl.Color{color.r, color.g, color.b, alpha},
-		)
-	}
-	rl.DrawRectangleRec(
-		rl.Rectangle{0, screenHeight-3, screenWidth, 3},
-		rl.Color{UI_COLOR_GOLD.r, UI_COLOR_GOLD.g, UI_COLOR_GOLD.b, 90},
-	)
-}
+// --- dialog drawing ----------------------------------------------------------
 
 AppDrawDialogPanel :: proc(panel: rl.Rectangle, title, subtitle: cstring) {
 	rl.DrawRectangleRec(panel, UI_COLOR_BG)
@@ -1789,57 +1836,8 @@ AppDrawDialogPanel :: proc(panel: rl.Rectangle, title, subtitle: cstring) {
 	UIText(subtitle, panel.x+40, panel.y+56, UI_COLOR_DIM)
 }
 
-AppMenuDraw :: proc(app: ^App) {
-	AppDrawBackdrop()
-	if app.state == .MainMenu {
-		AppDrawMainMenu(app)
-	} else {
-		AppDrawSetup(app)
-	}
-}
-
-AppDrawJoin :: proc(app: ^App) {
-	AppDrawBackdrop()
-	panel := AppDialogPanelRect()
-	AppDrawDialogPanel(panel, "GAME EXPLORER", "Browse open games or enter a match id.")
-	UIText("MATCH ID", panel.x+40, panel.y+118, UI_COLOR_GOLD)
-	addressRect := AppJoinAddressRect(panel)
-	rl.DrawRectangleRec(addressRect, UI_COLOR_BUTTON_OFF)
-	rl.DrawRectangleLinesEx(addressRect, 2, UI_COLOR_GOLD)
-	UIText(
-		fmt.ctprintf("%s", string(app.joinAddress[:app.joinAddressLen])),
-		addressRect.x+14,
-		addressRect.y+14,
-		UI_COLOR_TEXT,
-	)
-	AppDrawMenuButton(AppJoinConnectRect(panel), "JOIN", app.joinAddressLen > 0, false, true)
-	AppDrawMenuButton(AppJoinFindRect(panel), "REFRESH", true, false, false)
-	if app.statusLen > 0 {
-		UIText(fmt.ctprintf("%s", AppStatusString(app)), panel.x+40, panel.y+258, UI_COLOR_ATTACK)
-	}
-	UIText("OPEN GAMES", panel.x+40, panel.y+284, UI_COLOR_GOLD)
-	for index in 0 ..< app.lobbyCount {
-		lobby := &app.lobbies[index]
-		AppDrawMenuButton(
-			AppJoinLobbyRowRect(panel, index),
-			fmt.ctprintf(
-				"#%d  %s  %dx  %d/%d",
-				lobby.id,
-				string(lobby.name[:lobby.nameLen]),
-				lobby.mapSize,
-				lobby.players,
-				lobby.playerCount,
-			),
-			true,
-			false,
-			false,
-		)
-	}
-	AppDrawMenuButton(AppJoinBackRect(panel), "BACK", true, false, false)
-}
-
 AppDrawHostStarting :: proc(app: ^App) {
-	AppDrawBackdrop()
+	MenuDrawBackdrop(app)
 	panel := AppDialogPanelRect()
 	AppDrawDialogPanel(panel, "HOSTING MATCH", "Registering the match with the master server.")
 	UIText(
@@ -1854,7 +1852,7 @@ AppDrawHostStarting :: proc(app: ^App) {
 }
 
 AppDrawHostLobby :: proc(app: ^App) {
-	AppDrawBackdrop()
+	MenuDrawBackdrop(app)
 	panel := AppDialogPanelRect()
 	AppDrawDialogPanel(panel, "HOSTING MATCH", "Waiting for remote players through the relay.")
 	UIText(
@@ -1880,7 +1878,7 @@ AppDrawHostLobby :: proc(app: ^App) {
 		UI_COLOR_GOLD,
 	)
 	UIText(
-		"Other players pick this game in the Game Explorer. AI runs on this host.",
+		"Other players join from Join Game. AI runs on this host.",
 		panel.x+40,
 		panel.y+248,
 		UI_COLOR_DIM,
@@ -1892,7 +1890,7 @@ AppDrawHostLobby :: proc(app: ^App) {
 }
 
 AppDrawConnecting :: proc(app: ^App) {
-	AppDrawBackdrop()
+	MenuDrawBackdrop(app)
 	panel := AppDialogPanelRect()
 	AppDrawDialogPanel(panel, "CONNECTING", "Joining through the relay.")
 	UIText(
@@ -1909,188 +1907,6 @@ AppDrawConnecting :: proc(app: ^App) {
 	)
 	UIText(AppConnectingStatusText(app), panel.x+40, panel.y+200, UI_COLOR_GOLD)
 	AppDrawMenuButton(AppJoinBackRect(panel), "BACK", true, false, false)
-}
-
-AppDrawMainMenu :: proc(app: ^App) {
-	screenWidth := f32(rl.GetScreenWidth())
-	screenHeight := f32(rl.GetScreenHeight())
-
-	AppDrawTextCentered(
-		UIMenuFont(),
-		56,
-		2,
-		"COMPANIA REAL",
-		screenWidth*0.5,
-		screenHeight*0.24,
-		UI_COLOR_GOLD,
-	)
-	AppDrawTextCentered(
-		UIFont(),
-		UI_TEXT_SIZE,
-		1,
-		"A living world of crowns, colonies and carnage.",
-		screenWidth*0.5,
-		screenHeight*0.24+82,
-		UI_COLOR_DIM,
-	)
-	rl.DrawRectangleRec(
-		rl.Rectangle{screenWidth*0.5-220, screenHeight*0.24+122, 440, 2},
-		UI_COLOR_DIVIDER,
-	)
-
-	newGame, joinGame, quit := AppMainMenuButtonRects()
-	AppDrawMenuButton(newGame, "NEW GAME", true, false, true)
-	AppDrawMenuButton(joinGame, "JOIN GAME", true, false, true)
-	AppDrawMenuButton(quit, "QUIT", true, false, false)
-
-	AppDrawTextCentered(
-		UIFont(),
-		UI_TEXT_SIZE,
-		1,
-		"Blood remembers.",
-		screenWidth*0.5,
-		screenHeight-44,
-		UI_COLOR_DISABLED_TEXT,
-	)
-}
-
-AppDrawSetup :: proc(app: ^App) {
-	panel := AppSetupPanelRect()
-	rl.DrawRectangleRec(panel, UI_COLOR_BG)
-	rl.DrawRectangleLinesEx(panel, 2, UI_COLOR_BORDER)
-	rl.DrawRectangleLinesEx(
-		rl.Rectangle{panel.x+3, panel.y+3, panel.width-6, panel.height-6},
-		1,
-		UI_COLOR_BORDER_INNER,
-	)
-
-	UITitle("NEW GAME", panel.x+40, panel.y+18, UI_COLOR_GOLD)
-	UIText("Shape the war and choose who fights it.", panel.x+40, panel.y+56, UI_COLOR_DIM)
-
-	UIText("MAP", panel.x+40, panel.y+112, UI_COLOR_GOLD)
-	for index in 0 ..< len(APP_MAP_SIZES) {
-		AppDrawMenuButton(
-			AppSetupMapRect(panel, index),
-			fmt.ctprintf("%s  %d", APP_MAP_SIZES[index].label, APP_MAP_SIZES[index].tiles),
-			true,
-			app.config.mapSizeIndex == index,
-			false,
-		)
-	}
-
-	UIText("SEED", panel.x+40, panel.y+206, UI_COLOR_GOLD)
-	UIText(
-		fmt.ctprintf("%08X", u32(app.config.seed & 0xFFFFFFFF)),
-		panel.x+40,
-		panel.y+234,
-		UI_COLOR_TEXT,
-	)
-	AppDrawMenuButton(AppSetupSeedButtonRect(panel), "NEW SEED", true, false, false)
-
-	UIText("YOUR COLOUR", panel.x+40, panel.y+282, UI_COLOR_GOLD)
-	if app.config.spectator {
-		UIText("Observer mode: no local colour.", panel.x+40, panel.y+316, UI_COLOR_DIM)
-	} else {
-		for color, index in KINGDOM_COLOR_PALETTE {
-			rect := AppSetupColorRect(panel, index)
-			hovered := rl.CheckCollisionPointRec(rl.GetMousePosition(), rect)
-			rl.DrawRectangleRec(rect, color)
-			rl.DrawRectangleLinesEx(rect, hovered || app.config.colorIndex == index ? 3 : 1, UI_COLOR_BORDER)
-			if app.config.colorIndex == index {
-				rl.DrawRectangleLinesEx(
-					rl.Rectangle{rect.x-3, rect.y-3, rect.width+6, rect.height+6},
-					1,
-					UI_COLOR_GOLD,
-				)
-			}
-		}
-	}
-
-	AppDrawMenuButton(
-		AppSetupSpectateRect(panel),
-		app.config.spectator ? "SPECTATING" : "SPECTATE",
-		true,
-		app.config.spectator,
-		false,
-	)
-	UIText("AI brains are random at match start.", panel.x+40, panel.y+438, UI_COLOR_DIM)
-
-	AppDrawSetupPlayers(app, panel)
-	if app.statusLen > 0 {
-		UIText(
-			fmt.ctprintf("%s", AppStatusString(app)),
-			panel.x+40,
-			panel.y+panel.height-112,
-			UI_COLOR_ATTACK,
-		)
-	}
-
-	AppDrawMenuButton(AppSetupStartRect(panel), "START GAME", AppSetupCanStart(app.config), false, true)
-	AppDrawMenuButton(AppSetupBackRect(panel), "BACK", true, false, false)
-}
-
-AppDrawSetupPlayers :: proc(app: ^App, panel: rl.Rectangle) {
-	x := panel.x+panel.width-500
-	UIText("PLAYERS", x, panel.y+112, UI_COLOR_GOLD)
-
-	colors: [KINGDOMS_CAPACITY]rl.Color
-	local := app.config.spectator ? -1 : 0
-	localColor := KINGDOM_COLOR_PALETTE[
-		clamp(app.config.colorIndex, 0, len(KINGDOM_COLOR_PALETTE)-1)
-	]
-	AssignKingdomColors(local, localColor, &colors)
-
-	humans, ai := 0, 0
-	for index in 0 ..< app.config.playerCount {
-		row := AppSetupPlayerRowRect(panel, index)
-		rl.DrawRectangleRec(row, UI_COLOR_BUTTON_OFF)
-		rl.DrawRectangleLinesEx(row, 1, UI_COLOR_BORDER)
-
-		swatch := rl.Rectangle{row.x+12, row.y+14, 24, 24}
-		rl.DrawRectangleRec(swatch, colors[index])
-		rl.DrawRectangleLinesEx(swatch, 1, UI_COLOR_BORDER)
-
-		localSlot := !app.config.spectator && index == 0
-		label := fmt.ctprintf("PLAYER %d", index+1)
-		if localSlot do label = "YOU"
-		UIText(label, row.x+48, row.y+16, localSlot ? UI_COLOR_GOLD : UI_COLOR_TEXT)
-
-		role: cstring = "AI"
-		switch _ in app.config.slots[index] {
-		case AIPlayer:
-			ai += 1
-		case RemotePlayer:
-			role = "REMOTE"
-			humans += 1
-		case LocalPlayer:
-			role = "LOCAL"
-			humans += 1
-		}
-		AppDrawMenuButton(AppSetupPlayerToggleRect(row), role, !localSlot, false, false)
-		if !localSlot {
-			AppDrawMenuButton(
-				AppSetupPlayerRemoveRect(row),
-				"X",
-				app.config.playerCount > 1,
-				false,
-				false,
-			)
-		}
-	}
-
-	AppDrawMenuButton(
-		AppSetupAddRect(panel),
-		"ADD PLAYER",
-		app.config.playerCount < APP_MAX_PLAYERS,
-		false,
-		true,
-	)
-	if app.config.playerCount < 2 {
-		UIText("Add at least one more player to start.", x, panel.y+500, UI_COLOR_ATTACK)
-	} else {
-		UIText("AI brains are assigned at match start.", x, panel.y+500, UI_COLOR_DIM)
-	}
-	UIText(fmt.ctprintf("%d human  +  %d AI", humans, ai), x, panel.y+528, UI_COLOR_DIM)
 }
 
 AppDrawMenuButton :: proc(
@@ -2235,7 +2051,7 @@ AppDrawResultOverlay :: proc(app: ^App) {
 	)
 }
 
-AppDrawPausePanel :: proc(title: cstring, subtitle: cstring, resumeLabel: cstring) {
+AppDrawPausePanel :: proc(title: cstring, subtitle: cstring, resumeLabel: cstring, showSave: bool) {
 	rl.DrawRectangle(0, 0, rl.GetScreenWidth(), rl.GetScreenHeight(), rl.Color{0, 0, 0, 180})
 	panel := AppSpectatorPanelRect()
 	rl.DrawRectangleRec(panel, UI_COLOR_BG)
@@ -2265,13 +2081,8 @@ AppDrawPausePanel :: proc(title: cstring, subtitle: cstring, resumeLabel: cstrin
 		UI_COLOR_DIM,
 	)
 
-	resume := rl.Rectangle{panel.x+24, panel.y+panel.height-78, (panel.width-60)*0.5, 50}
-	menu := rl.Rectangle{
-		panel.x+36+(panel.width-60)*0.5,
-		panel.y+panel.height-78,
-		(panel.width-60)*0.5,
-		50,
-	}
+	resume, save, menu := AppPauseButtonRects(panel, showSave)
 	AppDrawMenuButton(resume, resumeLabel, true, false, true)
+	if showSave do AppDrawMenuButton(save, "SAVE GAME", true, false, false)
 	AppDrawMenuButton(menu, "MAIN MENU", true, false, false)
 }

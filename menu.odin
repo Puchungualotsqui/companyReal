@@ -1,0 +1,1525 @@
+package main
+
+import rl "vendor:raylib"
+import "core:fmt"
+import "core:math"
+
+MenuConfirm :: enum {
+	None,
+	Primary,
+	Delete,
+}
+
+MenuState :: struct {
+	focus:          int,
+	confirm:        MenuConfirm,
+	volumeDragging: bool,
+	lobbyFilter:    int, // 0 all, otherwise APP_MAP_SIZES index+1
+	lobbyHideFull:  bool,
+	selectedLobby:  int,
+}
+
+MENU_MAIN_LABELS := [4]cstring{"SINGLEPLAYER", "MULTIPLAYER", "OPTIONS", "QUIT"}
+MENU_SINGLE_LABELS := [3]cstring{"NEW GAME", "LOAD GAME", "BACK"}
+MENU_MULTI_LABELS := [3]cstring{"HOST GAME", "JOIN GAME", "BACK"}
+MENU_HOST_LABELS := [3]cstring{"NEW GAME", "LOAD GAME", "BACK"}
+MENU_OPTIONS_LABELS := [3]cstring{"GRAPHICS", "AUDIO", "BACK"}
+
+// --- shared layout -----------------------------------------------------------
+
+MenuScale :: proc() -> f32 {
+	return clamp(f32(rl.GetScreenHeight())/800, 0.8, 2)
+}
+
+MenuLeft :: proc() -> f32 {
+	return 88*MenuScale()
+}
+
+MenuMapLabel :: proc(tiles: int) -> cstring {
+	for size in APP_MAP_SIZES {
+		if size.tiles == tiles do return size.label
+	}
+	return "CUSTOM"
+}
+
+MenuSetupHasRemote :: proc(config: NewGameConfig) -> bool {
+	for index in 0..<config.playerCount {
+		if _, remote := config.slots[index].(RemotePlayer); remote do return true
+	}
+	return false
+}
+
+MenuSetupCanStart :: proc(app: ^App) -> bool {
+	if !AppSetupCanStart(app.config) do return false
+	if app.hostSetup && !MenuSetupHasRemote(app.config) do return false
+	return true
+}
+
+// --- drawing helpers ---------------------------------------------------------
+
+MenuDrawBackdrop :: proc(app: ^App) {
+	if app.attract.hasWorld && app.attract.phase != .Inactive {
+		AttractDraw(&app.attract)
+	} else {
+		rl.DrawRectangleGradientV(
+			0,
+			0,
+			rl.GetScreenWidth(),
+			rl.GetScreenHeight(),
+			rl.Color{17, 20, 28, 255},
+			rl.Color{35, 27, 30, 255},
+		)
+	}
+}
+
+MenuDrawSideScrim :: proc() {
+	screenWidth := f32(rl.GetScreenWidth())
+	rl.DrawRectangleGradientH(
+		0,
+		0,
+		i32(screenWidth*0.72),
+		rl.GetScreenHeight(),
+		rl.Color{10, 9, 12, 235},
+		rl.Color{10, 9, 12, 0},
+	)
+	rl.DrawRectangle(
+		0,
+		0,
+		rl.GetScreenWidth(),
+		rl.GetScreenHeight(),
+		rl.Color{10, 9, 12, 34},
+	)
+}
+
+MenuDrawDim :: proc(alpha: u8) {
+	rl.DrawRectangle(0, 0, rl.GetScreenWidth(), rl.GetScreenHeight(), rl.Color{10, 9, 12, alpha})
+}
+
+MenuDrawTitle :: proc(text: cstring, x, y, size: f32, color: rl.Color) {
+	offset := 3*MenuScale()
+	rl.DrawTextEx(
+		UIMenuFont(),
+		text,
+		rl.Vector2{x+offset, y+offset},
+		size,
+		2,
+		rl.Color{0, 0, 0, 150},
+	)
+	rl.DrawTextEx(UIMenuFont(), text, rl.Vector2{x, y}, size, 2, color)
+}
+
+MenuText :: proc(text: cstring, x, y, size: f32, color: rl.Color) {
+	rl.DrawTextEx(UIFont(), text, rl.Vector2{x, y}, size, 1, color)
+}
+
+MenuTextRight :: proc(text: cstring, right, y, size: f32, color: rl.Color) {
+	width := rl.MeasureTextEx(UIFont(), text, size, 1).x
+	rl.DrawTextEx(UIFont(), text, rl.Vector2{right-width, y}, size, 1, color)
+}
+
+MenuTextCentered :: proc(text: cstring, centerX, y, size: f32, color: rl.Color) {
+	width := rl.MeasureTextEx(UIFont(), text, size, 1).x
+	rl.DrawTextEx(UIFont(), text, rl.Vector2{centerX-width*0.5, y}, size, 1, color)
+}
+
+MenuRowBackground :: proc(rect: rl.Rectangle, focused: bool, enabled := true) {
+	fill := rl.Color{17, 15, 19, 200}
+	border := rl.Color{UI_COLOR_BORDER_INNER.r, UI_COLOR_BORDER_INNER.g, UI_COLOR_BORDER_INNER.b, 70}
+	if focused && enabled {
+		fill = rl.Color{52, 45, 38, 238}
+		border = rl.Color{UI_COLOR_GOLD.r, UI_COLOR_GOLD.g, UI_COLOR_GOLD.b, 200}
+	}
+	rl.DrawRectangleRec(rect, fill)
+	rl.DrawRectangleLinesEx(rect, 1, border)
+	if focused && enabled {
+		rl.DrawRectangleRec(rl.Rectangle{rect.x, rect.y, 4*MenuScale(), rect.height}, UI_COLOR_GOLD)
+	}
+}
+
+MenuRowLabel :: proc(rect: rl.Rectangle, label: cstring, color: rl.Color, size: f32) {
+	rl.DrawTextEx(
+		UITitleFont(),
+		label,
+		rl.Vector2{rect.x+22*MenuScale(), rect.y+(rect.height-size)*0.5-1*MenuScale()},
+		size,
+		1,
+		color,
+	)
+}
+
+MenuButton :: proc(rect: rl.Rectangle, label: cstring, focused: bool, enabled := true) {
+	MenuRowBackground(rect, focused, enabled)
+	color := enabled ? UI_COLOR_TEXT : UI_COLOR_DISABLED_TEXT
+	if focused && enabled do color = UI_COLOR_GOLD
+	MenuRowLabel(rect, label, color, 24*MenuScale())
+}
+
+MenuSmallButton :: proc(rect: rl.Rectangle, label: cstring, selected: bool, enabled := true) {
+	fill := selected ? rl.Color{58, 48, 34, 238} : rl.Color{26, 23, 28, 225}
+	border := selected ? UI_COLOR_GOLD : rl.Color{UI_COLOR_BORDER_INNER.r, UI_COLOR_BORDER_INNER.g, UI_COLOR_BORDER_INNER.b, 110}
+	color := selected ? UI_COLOR_GOLD : UI_COLOR_TEXT
+	if enabled && rl.CheckCollisionPointRec(rl.GetMousePosition(), rect) {
+		fill = selected ? rl.Color{74, 60, 38, 245} : rl.Color{42, 37, 44, 240}
+		if !selected {
+			border = rl.Color{UI_COLOR_GOLD.r, UI_COLOR_GOLD.g, UI_COLOR_GOLD.b, 140}
+		}
+		color = UI_COLOR_GOLD
+	}
+	if !enabled {
+		fill = UI_COLOR_BUTTON_OFF
+		border = UI_COLOR_BORDER
+		color = UI_COLOR_DISABLED_TEXT
+	}
+	rl.DrawRectangleRec(rect, fill)
+	rl.DrawRectangleLinesEx(rect, selected ? 2 : 1, border)
+	size := 20*MenuScale()
+	width := rl.MeasureTextEx(UIFont(), label, size, 1).x
+	rl.DrawTextEx(
+		UIFont(),
+		label,
+		rl.Vector2{rect.x+(rect.width-width)*0.5, rect.y+(rect.height-size)*0.5},
+		size,
+		1,
+		color,
+	)
+}
+
+MenuActionButton :: proc(rect: rl.Rectangle, label: cstring, primary: bool, enabled := true) {
+	hovered := enabled && rl.CheckCollisionPointRec(rl.GetMousePosition(), rect)
+	fill := primary ? rl.Color{86, 66, 30, 245} : rl.Color{34, 30, 36, 235}
+	border := primary ? UI_COLOR_GOLD : rl.Color{UI_COLOR_BORDER_INNER.r, UI_COLOR_BORDER_INNER.g, UI_COLOR_BORDER_INNER.b, 130}
+	color := primary ? rl.Color{246, 218, 144, 255} : UI_COLOR_TEXT
+	if hovered {
+		fill = primary ? rl.Color{112, 86, 38, 255} : rl.Color{54, 48, 56, 245}
+		if !primary do border = UI_COLOR_GOLD
+		color = primary ? rl.Color{255, 236, 174, 255} : UI_COLOR_GOLD
+	}
+	if !enabled {
+		fill = UI_COLOR_BUTTON_OFF
+		border = UI_COLOR_BORDER
+		color = UI_COLOR_DISABLED_TEXT
+	}
+	rl.DrawRectangleRec(rect, fill)
+	rl.DrawRectangleLinesEx(rect, primary ? 2 : 1, border)
+	size := 22*MenuScale()
+	width := rl.MeasureTextEx(UITitleFont(), label, size, 1).x
+	rl.DrawTextEx(
+		UITitleFont(),
+		label,
+		rl.Vector2{rect.x+(rect.width-width)*0.5, rect.y+(rect.height-size)*0.5-1*MenuScale()},
+		size,
+		1,
+		color,
+	)
+}
+
+MenuToggleControl :: proc(rect: rl.Rectangle, value: bool) {
+	MenuSmallButton(rect, value ? "ON" : "OFF", value, true)
+}
+
+MenuDrawPanelFrame :: proc(panel: rl.Rectangle) {
+	rl.DrawRectangleRec(panel, UI_COLOR_BG)
+	rl.DrawRectangleLinesEx(panel, 2, UI_COLOR_BORDER)
+	rl.DrawRectangleLinesEx(
+		rl.Rectangle{panel.x+3, panel.y+3, panel.width-6, panel.height-6},
+		1,
+		UI_COLOR_BORDER_INNER,
+	)
+}
+
+MenuDrawPanelTitle :: proc(title: cstring, panel: rl.Rectangle) {
+	s := MenuScale()
+	rl.DrawTextEx(
+		UITitleFont(),
+		title,
+		rl.Vector2{panel.x+36*s, panel.y+24*s},
+		30*s,
+		1,
+		UI_COLOR_GOLD,
+	)
+	rl.DrawRectangleRec(
+		rl.Rectangle{panel.x+36*s, panel.y+66*s, panel.width-72*s, 1*s},
+		UI_COLOR_DIVIDER,
+	)
+}
+
+// --- input helpers -----------------------------------------------------------
+
+MenuNavVertical :: proc(focus: ^int, count: int) {
+	if count <= 0 do return
+	if rl.IsKeyPressed(.UP) || rl.IsKeyPressed(.W) {
+		focus^ = (focus^+count-1)%count
+		AudioPlayHover()
+	} else if rl.IsKeyPressed(.DOWN) || rl.IsKeyPressed(.S) {
+		focus^ = (focus^+1)%count
+		AudioPlayHover()
+	}
+}
+
+MenuHoverFocus :: proc(rect: rl.Rectangle, index: int, focus: ^int) {
+	if focus^ == index do return
+	delta := rl.GetMouseDelta()
+	if delta.x == 0 && delta.y == 0 do return
+	if rl.CheckCollisionPointRec(rl.GetMousePosition(), rect) {
+		focus^ = index
+		AudioPlayHover()
+	}
+}
+
+MenuConfirmPressed :: proc() -> bool {
+	return rl.IsKeyPressed(.ENTER) || rl.IsKeyPressed(.KP_ENTER) || rl.IsKeyPressed(.SPACE)
+}
+
+MenuBackPressed :: proc() -> bool {
+	return rl.IsKeyPressed(.ESCAPE) || rl.IsKeyPressed(.BACKSPACE)
+}
+
+MenuGo :: proc(app: ^App, state: AppState) {
+	app.state = state
+	app.menu.focus = 0
+	app.menu.confirm = .None
+	app.menu.volumeDragging = false
+	AppSetStatus(app, "")
+}
+
+MenuBack :: proc(app: ^App) {
+	switch app.state {
+	case .Singleplayer, .Multiplayer, .Options:
+		MenuGo(app, .MainMenu)
+	case .HostGame, .JoinGame:
+		MenuGo(app, .Multiplayer)
+	case .OptionsGraphics, .OptionsAudio:
+		MenuGo(app, .Options)
+	case .NewGame:
+		MenuGo(app, app.hostSetup ? .HostGame : .Singleplayer)
+	case .LoadGame:
+		MenuGo(app, app.hostLoad ? .HostGame : .Singleplayer)
+	case .MainMenu, .HostStarting, .HostLobby, .Connecting, .Playing:
+		app.menu.focus = 0
+		app.menu.confirm = .None
+		AppSetStatus(app, "")
+	}
+}
+
+// --- main menu ---------------------------------------------------------------
+
+MenuMainItemRect :: proc(index: int) -> rl.Rectangle {
+	s := MenuScale()
+	return rl.Rectangle{MenuLeft(), 292*s+f32(index)*64*s, 384*s, 54*s}
+}
+
+MenuDrawMain :: proc(app: ^App) {
+	s := MenuScale()
+	x := MenuLeft()
+	MenuDrawTitle("COMPANIA REAL", x, 92*s, 56*s, UI_COLOR_GOLD)
+	MenuText(
+		"A living world of crowns, colonies and carnage.",
+		x+2*s,
+		172*s,
+		UI_TEXT_SIZE*s,
+		UI_COLOR_DIM,
+	)
+	rl.DrawRectangleRec(
+		rl.Rectangle{x, 218*s, 384*s, 2*s},
+		rl.Color{UI_COLOR_GOLD.r, UI_COLOR_GOLD.g, UI_COLOR_GOLD.b, 120},
+	)
+	for label, index in MENU_MAIN_LABELS {
+		MenuButton(MenuMainItemRect(index), label, app.menu.focus == index)
+	}
+}
+
+MenuUpdateMain :: proc(app: ^App) {
+	count := len(MENU_MAIN_LABELS)
+	MenuNavVertical(&app.menu.focus, count)
+	choice := -1
+	for index in 0..<count {
+		rect := MenuMainItemRect(index)
+		MenuHoverFocus(rect, index, &app.menu.focus)
+		if AppMenuClicked(rect, true) do choice = index
+	}
+	if choice < 0 && MenuConfirmPressed() do choice = app.menu.focus
+	if choice < 0 do return
+	AudioPlayClick()
+	switch choice {
+	case 0:
+		MenuGo(app, .Singleplayer)
+	case 1:
+		MenuGo(app, .Multiplayer)
+	case 2:
+		MenuGo(app, .Options)
+	case 3:
+		app.quitRequested = true
+	}
+}
+
+// --- submenus ----------------------------------------------------------------
+
+MenuSubItemRect :: proc(index: int) -> rl.Rectangle {
+	s := MenuScale()
+	return rl.Rectangle{MenuLeft(), 232*s+f32(index)*64*s, 384*s, 54*s}
+}
+
+MenuDrawSubmenuHeader :: proc(title: cstring) {
+	s := MenuScale()
+	x := MenuLeft()
+	MenuDrawTitle(title, x, 92*s, 42*s, UI_COLOR_GOLD)
+	rl.DrawRectangleRec(
+		rl.Rectangle{x, 162*s, 384*s, 2*s},
+		rl.Color{UI_COLOR_GOLD.r, UI_COLOR_GOLD.g, UI_COLOR_GOLD.b, 110},
+	)
+}
+
+MenuDrawSubmenu :: proc(title: cstring, focus: int, labels: []cstring) {
+	MenuDrawSubmenuHeader(title)
+	for label, index in labels {
+		MenuButton(MenuSubItemRect(index), label, focus == index)
+	}
+}
+
+MenuListChoice :: proc(app: ^App, count: int) -> int {
+	MenuNavVertical(&app.menu.focus, count)
+	for index in 0..<count {
+		MenuHoverFocus(MenuSubItemRect(index), index, &app.menu.focus)
+	}
+	choice := -1
+	for index in 0..<count {
+		if AppMenuClicked(MenuSubItemRect(index), true) do choice = index
+	}
+	if choice < 0 && MenuConfirmPressed() do choice = app.menu.focus
+	if choice >= 0 do AudioPlayClick()
+	return choice
+}
+
+MenuUpdateSingleplayer :: proc(app: ^App) {
+	if MenuBackPressed() {
+		MenuBack(app)
+		return
+	}
+	switch MenuListChoice(app, len(MENU_SINGLE_LABELS)) {
+	case 0:
+		app.hostSetup = false
+		MenuGo(app, .NewGame)
+	case 1:
+		app.hostLoad = false
+		AppRefreshSaveSlots(app)
+		MenuGo(app, .LoadGame)
+	case 2:
+		MenuBack(app)
+	case -1:
+	}
+}
+
+MenuUpdateMultiplayer :: proc(app: ^App) {
+	if MenuBackPressed() {
+		MenuBack(app)
+		return
+	}
+	switch MenuListChoice(app, len(MENU_MULTI_LABELS)) {
+	case 0:
+		MenuGo(app, .HostGame)
+	case 1:
+		app.lobbyCount = 0
+		app.menu.selectedLobby = -1
+		app.menu.lobbyFilter = 0
+		app.menu.lobbyHideFull = false
+		MenuGo(app, .JoinGame)
+		AppRefreshLobbies(app, false)
+	case 2:
+		MenuBack(app)
+	case -1:
+	}
+}
+
+MenuUpdateHost :: proc(app: ^App) {
+	if MenuBackPressed() {
+		MenuBack(app)
+		return
+	}
+	switch MenuListChoice(app, len(MENU_HOST_LABELS)) {
+	case 0:
+		app.hostSetup = true
+		if !MenuSetupHasRemote(app.config) {
+			if app.config.playerCount < 2 {
+				app.config.slots[1] = RemotePlayer{}
+				app.config.playerCount = 2
+			} else {
+				for index in 1..<app.config.playerCount {
+					if _, isAI := app.config.slots[index].(AIPlayer); isAI {
+						app.config.slots[index] = RemotePlayer{}
+						break
+					}
+				}
+			}
+		}
+		MenuGo(app, .NewGame)
+	case 1:
+		app.hostLoad = true
+		AppRefreshSaveSlots(app)
+		MenuGo(app, .LoadGame)
+	case 2:
+		MenuBack(app)
+	case -1:
+	}
+}
+
+MenuUpdateOptions :: proc(app: ^App) {
+	if MenuBackPressed() {
+		MenuBack(app)
+		return
+	}
+	switch MenuListChoice(app, len(MENU_OPTIONS_LABELS)) {
+	case 0:
+		MenuGo(app, .OptionsGraphics)
+	case 1:
+		MenuGo(app, .OptionsAudio)
+	case 2:
+		MenuBack(app)
+	case -1:
+	}
+}
+
+MenuToggleRect :: proc(row: rl.Rectangle) -> rl.Rectangle {
+	s := MenuScale()
+	return rl.Rectangle{row.x+row.width-88*s, row.y+(row.height-30*s)*0.5, 68*s, 30*s}
+}
+
+MenuDrawGraphics :: proc(app: ^App) {
+	s := MenuScale()
+	MenuDrawSubmenuHeader("GRAPHICS")
+	fullscreenRow := MenuSubItemRect(0)
+	MenuRowBackground(fullscreenRow, app.menu.focus == 0)
+	MenuRowLabel(
+		fullscreenRow,
+		"FULLSCREEN",
+		app.menu.focus == 0 ? UI_COLOR_GOLD : UI_COLOR_TEXT,
+		22*s,
+	)
+	MenuToggleControl(MenuToggleRect(fullscreenRow), app.options.fullscreen)
+	vsyncRow := MenuSubItemRect(1)
+	MenuRowBackground(vsyncRow, app.menu.focus == 1)
+	MenuRowLabel(vsyncRow, "V-SYNC", app.menu.focus == 1 ? UI_COLOR_GOLD : UI_COLOR_TEXT, 22*s)
+	MenuToggleControl(MenuToggleRect(vsyncRow), app.options.vsync)
+	MenuButton(MenuSubItemRect(2), "BACK", app.menu.focus == 2)
+}
+
+MenuUpdateGraphics :: proc(app: ^App) {
+	if MenuBackPressed() || AppMenuClicked(MenuSubItemRect(2), true) ||
+		(MenuConfirmPressed() && app.menu.focus == 2) {
+		AudioPlayClick()
+		MenuBack(app)
+		return
+	}
+	MenuNavVertical(&app.menu.focus, 3)
+	MenuHoverFocus(MenuSubItemRect(0), 0, &app.menu.focus)
+	MenuHoverFocus(MenuSubItemRect(1), 1, &app.menu.focus)
+	activate := -1
+	if AppMenuClicked(MenuSubItemRect(0), true) do activate = 0
+	if AppMenuClicked(MenuSubItemRect(1), true) do activate = 1
+	if activate < 0 && MenuConfirmPressed() && app.menu.focus < 2 do activate = app.menu.focus
+	switch activate {
+	case 0:
+		app.options.fullscreen = !app.options.fullscreen
+		AudioPlayClick()
+		OptionsApplyGraphics(app.options)
+		OptionsSave(app.options)
+	case 1:
+		app.options.vsync = !app.options.vsync
+		AudioPlayClick()
+		OptionsApplyGraphics(app.options)
+		OptionsSave(app.options)
+	case -1:
+	}
+}
+
+MenuVolumeTrackRect :: proc(row: rl.Rectangle) -> rl.Rectangle {
+	s := MenuScale()
+	return rl.Rectangle{
+		row.x+row.width-182*s,
+		row.y+(row.height-8*s)*0.5,
+		102*s,
+		8*s,
+	}
+}
+
+MenuDrawAudio :: proc(app: ^App) {
+	s := MenuScale()
+	MenuDrawSubmenuHeader("AUDIO")
+	volumeRow := MenuSubItemRect(0)
+	MenuRowBackground(volumeRow, app.menu.focus == 0)
+	MenuRowLabel(
+		volumeRow,
+		"MASTER VOLUME",
+		app.menu.focus == 0 ? UI_COLOR_GOLD : UI_COLOR_TEXT,
+		20*s,
+	)
+	track := MenuVolumeTrackRect(volumeRow)
+	rl.DrawRectangleRec(track, UI_COLOR_BUTTON_OFF)
+	rl.DrawRectangleRec(
+		rl.Rectangle{track.x, track.y, track.width*app.options.masterVolume, track.height},
+		UI_COLOR_GOLD,
+	)
+	knobX := track.x+track.width*app.options.masterVolume-4*s
+	rl.DrawRectangleRec(
+		rl.Rectangle{knobX, track.y-4*s, 8*s, track.height+8*s},
+		rl.Color{255, 226, 150, 255},
+	)
+	percent := fmt.ctprintf("%d%%", int(math.round(app.options.masterVolume*100)))
+	MenuTextRight(percent, volumeRow.x+volumeRow.width-18*s, volumeRow.y+(volumeRow.height-20*s)*0.5, 20*s, UI_COLOR_TEXT)
+
+	soundsRow := MenuSubItemRect(1)
+	MenuRowBackground(soundsRow, app.menu.focus == 1)
+	MenuRowLabel(soundsRow, "INTERFACE SOUNDS", app.menu.focus == 1 ? UI_COLOR_GOLD : UI_COLOR_TEXT, 20*s)
+	MenuToggleControl(MenuToggleRect(soundsRow), app.options.uiSounds)
+	MenuButton(MenuSubItemRect(2), "BACK", app.menu.focus == 2)
+}
+
+MenuUpdateAudio :: proc(app: ^App) {
+	s := MenuScale()
+	if MenuBackPressed() || AppMenuClicked(MenuSubItemRect(2), true) ||
+		(MenuConfirmPressed() && app.menu.focus == 2) {
+		AudioPlayClick()
+		MenuBack(app)
+		return
+	}
+	MenuNavVertical(&app.menu.focus, 3)
+	MenuHoverFocus(MenuSubItemRect(0), 0, &app.menu.focus)
+	MenuHoverFocus(MenuSubItemRect(1), 1, &app.menu.focus)
+
+	volumeRow := MenuSubItemRect(0)
+	track := MenuVolumeTrackRect(volumeRow)
+	area := rl.Rectangle{track.x-14*s, volumeRow.y, track.width+28*s, volumeRow.height}
+	if rl.IsMouseButtonPressed(.LEFT) && rl.CheckCollisionPointRec(rl.GetMousePosition(), area) {
+		app.menu.volumeDragging = true
+	}
+	if app.menu.volumeDragging {
+		if rl.IsMouseButtonDown(.LEFT) {
+			value := clamp((rl.GetMousePosition().x-track.x)/track.width, 0, 1)
+			if value != app.options.masterVolume {
+				app.options.masterVolume = value
+				AudioApplyOptions(app.options)
+			}
+		} else {
+			app.menu.volumeDragging = false
+			OptionsSave(app.options)
+		}
+	}
+	if app.menu.focus == 0 {
+		step: f32 = 0
+		if rl.IsKeyPressed(.LEFT) do step = -OPTIONS_VOLUME_STEP
+		if rl.IsKeyPressed(.RIGHT) do step = OPTIONS_VOLUME_STEP
+		if step != 0 {
+			app.options.masterVolume = clamp(app.options.masterVolume+step, 0, 1)
+			AudioApplyOptions(app.options)
+			OptionsSave(app.options)
+			AudioPlayClick()
+		}
+	}
+
+	soundsRow := MenuSubItemRect(1)
+	if AppMenuClicked(soundsRow, true) || (MenuConfirmPressed() && app.menu.focus == 1) {
+		app.options.uiSounds = !app.options.uiSounds
+		AudioApplyOptions(app.options)
+		AudioPlayClick()
+		OptionsSave(app.options)
+	}
+}
+
+// --- new game setup ----------------------------------------------------------
+
+SetupLayout :: struct {
+	panel:      rl.Rectangle,
+	leftX:      f32,
+	rightX:     f32,
+	rightWidth: f32,
+	top:        f32,
+	scale:      f32,
+}
+
+MenuSetupLayout :: proc() -> SetupLayout {
+	s := MenuScale()
+	screenWidth := f32(rl.GetScreenWidth())
+	screenHeight := f32(rl.GetScreenHeight())
+	width := min(960*s, screenWidth-40*s)
+	height := min(580*s, screenHeight-40*s)
+	panel := rl.Rectangle{(screenWidth-width)*0.5, (screenHeight-height)*0.5, width, height}
+	pad := 36*s
+	rightWidth := 370*s
+	return SetupLayout {
+		panel = panel,
+		leftX = panel.x+pad,
+		rightX = panel.x+panel.width-pad-rightWidth,
+		rightWidth = rightWidth,
+		top = panel.y+88*s,
+		scale = s,
+	}
+}
+
+MenuSetupMapRect :: proc(layout: SetupLayout, index: int) -> rl.Rectangle {
+	s := layout.scale
+	return rl.Rectangle{layout.leftX+f32(index)*146*s, layout.top+26*s, 138*s, 40*s}
+}
+
+MenuSetupKindRect :: proc(layout: SetupLayout, index: int) -> rl.Rectangle {
+	s := layout.scale
+	return rl.Rectangle{layout.leftX+f32(index)*146*s, layout.top+108*s, 138*s, 40*s}
+}
+
+MenuSetupNewSeedRect :: proc(layout: SetupLayout) -> rl.Rectangle {
+	s := layout.scale
+	return rl.Rectangle{layout.leftX+180*s, layout.top+182*s, 140*s, 38*s}
+}
+
+MenuSetupColorRect :: proc(layout: SetupLayout, index: int) -> rl.Rectangle {
+	s := layout.scale
+	return rl.Rectangle{layout.leftX+f32(index)*44*s, layout.top+266*s, 38*s, 38*s}
+}
+
+MenuSetupSpectateRect :: proc(layout: SetupLayout) -> rl.Rectangle {
+	s := layout.scale
+	return rl.Rectangle{layout.leftX, layout.top+326*s, 170*s, 40*s}
+}
+
+MenuSetupPlayerRowRect :: proc(layout: SetupLayout, index: int) -> rl.Rectangle {
+	s := layout.scale
+	return rl.Rectangle{
+		layout.rightX,
+		layout.top+30*s+f32(index)*52*s,
+		layout.rightWidth,
+		46*s,
+	}
+}
+
+MenuSetupPlayerRoleRect :: proc(row: rl.Rectangle) -> rl.Rectangle {
+	s := MenuScale()
+	return rl.Rectangle{row.x+row.width-200*s, row.y+7*s, 110*s, 32*s}
+}
+
+MenuSetupPlayerRemoveRect :: proc(row: rl.Rectangle) -> rl.Rectangle {
+	s := MenuScale()
+	return rl.Rectangle{row.x+row.width-40*s, row.y+7*s, 32*s, 32*s}
+}
+
+MenuSetupAddRect :: proc(layout: SetupLayout) -> rl.Rectangle {
+	s := layout.scale
+	return rl.Rectangle{
+		layout.rightX,
+		layout.top+30*s+f32(APP_MAX_PLAYERS)*52*s+4*s,
+		160*s,
+		38*s,
+	}
+}
+
+MenuSetupStartRect :: proc(layout: SetupLayout) -> rl.Rectangle {
+	s := layout.scale
+	return rl.Rectangle{layout.panel.x+36*s, layout.panel.y+layout.panel.height-62*s, 210*s, 46*s}
+}
+
+MenuSetupBackRect :: proc(layout: SetupLayout) -> rl.Rectangle {
+	s := layout.scale
+	return rl.Rectangle{layout.panel.x+36*s+222*s, layout.panel.y+layout.panel.height-62*s, 120*s, 46*s}
+}
+
+MenuDrawSetup :: proc(app: ^App) {
+	layout := MenuSetupLayout()
+	s := layout.scale
+	panel := layout.panel
+	MenuDrawPanelFrame(panel)
+	MenuDrawPanelTitle(app.hostSetup ? "HOST GAME" : "NEW GAME", panel)
+
+	left := layout.leftX
+	top := layout.top
+	MenuText("WORLD", left, top, 18*s, UI_COLOR_GOLD)
+	for index in 0..<len(APP_MAP_SIZES) {
+		MenuSmallButton(
+			MenuSetupMapRect(layout, index),
+			fmt.ctprintf("%s %d", APP_MAP_SIZES[index].label, APP_MAP_SIZES[index].tiles),
+			app.config.mapSizeIndex == index,
+		)
+	}
+	MenuText("GENERATION", left, top+82*s, 18*s, UI_COLOR_GOLD)
+	for index in 0..<len(WorldGenerationKind) {
+		MenuSmallButton(
+			MenuSetupKindRect(layout, index),
+			WORLD_GENERATION_KIND_LABELS[index],
+			app.config.generationKind == WorldGenerationKind(index),
+		)
+	}
+	MenuText("SEED", left, top+166*s, 18*s, UI_COLOR_GOLD)
+	MenuText(
+		fmt.ctprintf("%08X", u32(app.config.seed&0xFFFFFFFF)),
+		left+2*s,
+		top+190*s,
+		20*s,
+		UI_COLOR_TEXT,
+	)
+	MenuSmallButton(MenuSetupNewSeedRect(layout), "NEW SEED", false)
+	MenuText("COLOUR", left, top+240*s, 18*s, UI_COLOR_GOLD)
+	if app.config.spectator {
+		MenuText("Spectating has no colour.", left, top+272*s, 18*s, UI_COLOR_DIM)
+	} else {
+		for color, index in KINGDOM_COLOR_PALETTE {
+			rect := MenuSetupColorRect(layout, index)
+			hovered := rl.CheckCollisionPointRec(rl.GetMousePosition(), rect)
+			rl.DrawRectangleRec(rect, color)
+			rl.DrawRectangleLinesEx(
+				rect,
+				hovered || app.config.colorIndex == index ? 2 : 1,
+				UI_COLOR_BORDER,
+			)
+			if app.config.colorIndex == index {
+				rl.DrawRectangleLinesEx(
+					rl.Rectangle{rect.x-3*s, rect.y-3*s, rect.width+6*s, rect.height+6*s},
+					1,
+					UI_COLOR_GOLD,
+				)
+			}
+		}
+	}
+	MenuSmallButton(
+		MenuSetupSpectateRect(layout),
+		app.config.spectator ? "SPECTATING" : "SPECTATE",
+		app.config.spectator,
+	)
+
+	right := layout.rightX
+	MenuText(
+		fmt.ctprintf("PLAYERS   %d/%d", app.config.playerCount, APP_MAX_PLAYERS),
+		right,
+		top,
+		18*s,
+		UI_COLOR_GOLD,
+	)
+	colors: [KINGDOMS_CAPACITY]rl.Color
+	local := app.config.spectator ? -1 : 0
+	AssignKingdomColors(
+		local,
+		KINGDOM_COLOR_PALETTE[clamp(app.config.colorIndex, 0, len(KINGDOM_COLOR_PALETTE)-1)],
+		&colors,
+	)
+	for index in 0..<app.config.playerCount {
+		row := MenuSetupPlayerRowRect(layout, index)
+		rl.DrawRectangleRec(row, UI_COLOR_BUTTON_OFF)
+		rl.DrawRectangleLinesEx(row, 1, UI_COLOR_BORDER)
+		swatch := rl.Rectangle{row.x+12*s, row.y+11*s, 24*s, 24*s}
+		rl.DrawRectangleRec(swatch, colors[index])
+		rl.DrawRectangleLinesEx(swatch, 1, UI_COLOR_BORDER)
+		localSlot := !app.config.spectator && index == 0
+		name := localSlot ? "YOU" : fmt.ctprintf("PLAYER %d", index+1)
+		MenuText(
+			name,
+			row.x+46*s,
+			row.y+(row.height-20*s)*0.5,
+			20*s,
+			localSlot ? UI_COLOR_GOLD : UI_COLOR_TEXT,
+		)
+		roleRect := MenuSetupPlayerRoleRect(row)
+		if localSlot {
+			MenuSmallButton(roleRect, "LOCAL", false, false)
+		} else if app.hostSetup {
+			_, isRemote := app.config.slots[index].(RemotePlayer)
+			MenuSmallButton(roleRect, isRemote ? "REMOTE" : "AI", isRemote)
+		} else {
+			MenuSmallButton(roleRect, "AI", false, false)
+		}
+		if !localSlot && app.config.playerCount > 1 {
+			MenuSmallButton(MenuSetupPlayerRemoveRect(row), "X", false)
+		}
+	}
+	MenuSmallButton(
+		MenuSetupAddRect(layout),
+		"ADD PLAYER",
+		false,
+		app.config.playerCount < APP_MAX_PLAYERS,
+	)
+	hintY := top+292*s
+	if app.config.playerCount < 2 {
+		MenuText("A match needs at least two realms.", right, hintY, 18*s, UI_COLOR_ATTACK)
+	} else if app.hostSetup && !MenuSetupHasRemote(app.config) {
+		MenuText("Mark a seat REMOTE to host online.", right, hintY, 18*s, UI_COLOR_DIM)
+	}
+
+	MenuActionButton(MenuSetupStartRect(layout), "START GAME", true, MenuSetupCanStart(app))
+	MenuActionButton(MenuSetupBackRect(layout), "BACK", false, true)
+	if app.statusLen > 0 {
+		MenuTextRight(
+			fmt.ctprintf("%s", AppStatusString(app)),
+			panel.x+panel.width-36*s,
+			panel.y+panel.height-52*s,
+			18*s,
+			UI_COLOR_ATTACK,
+		)
+	}
+}
+
+MenuUpdateSetup :: proc(app: ^App) {
+	if MenuBackPressed() {
+		MenuBack(app)
+		return
+	}
+	layout := MenuSetupLayout()
+	for index in 0..<len(APP_MAP_SIZES) {
+		if AppMenuClicked(MenuSetupMapRect(layout, index), true) {
+			app.config.mapSizeIndex = index
+			AudioPlayClick()
+			return
+		}
+	}
+	for index in 0..<len(WorldGenerationKind) {
+		if AppMenuClicked(MenuSetupKindRect(layout, index), true) {
+			app.config.generationKind = WorldGenerationKind(index)
+			AudioPlayClick()
+			return
+		}
+	}
+	if AppMenuClicked(MenuSetupNewSeedRect(layout), true) {
+		app.config.seed = AppNewSeed()
+		AudioPlayClick()
+		return
+	}
+	if !app.config.spectator {
+		for index in 0..<len(KINGDOM_COLOR_PALETTE) {
+			if AppMenuClicked(MenuSetupColorRect(layout, index), true) {
+				app.config.colorIndex = index
+				AudioPlayClick()
+				return
+			}
+		}
+	}
+	if AppMenuClicked(MenuSetupSpectateRect(layout), true) {
+		AppSetupToggleSpectator(&app.config)
+		AudioPlayClick()
+		return
+	}
+	if AppMenuClicked(MenuSetupAddRect(layout), app.config.playerCount < APP_MAX_PLAYERS) {
+		if app.config.playerCount < APP_MAX_PLAYERS {
+			app.config.slots[app.config.playerCount] = AIPlayer{}
+			app.config.playerCount += 1
+			AudioPlayClick()
+		}
+		return
+	}
+	for index in 0..<app.config.playerCount {
+		row := MenuSetupPlayerRowRect(layout, index)
+		localSlot := !app.config.spectator && index == 0
+		if localSlot do continue
+		if app.hostSetup && AppMenuClicked(MenuSetupPlayerRoleRect(row), true) {
+			if _, isAI := app.config.slots[index].(AIPlayer); isAI {
+				app.config.slots[index] = RemotePlayer{}
+			} else {
+				app.config.slots[index] = AIPlayer{}
+			}
+			AudioPlayClick()
+			return
+		}
+		if AppMenuClicked(MenuSetupPlayerRemoveRect(row), app.config.playerCount > 1) {
+			AppSetupRemoveSlot(&app.config, index)
+			AudioPlayClick()
+			return
+		}
+	}
+	startReady := MenuSetupCanStart(app)
+	if AppMenuClicked(MenuSetupStartRect(layout), startReady) ||
+		(startReady && rl.IsKeyPressed(.ENTER)) {
+		AudioPlayClick()
+		_ = AppStartGame(app)
+		return
+	}
+	if AppMenuClicked(MenuSetupBackRect(layout), true) {
+		AudioPlayClick()
+		MenuBack(app)
+	}
+}
+
+// --- save slots --------------------------------------------------------------
+
+MenuSavePanelRect :: proc() -> rl.Rectangle {
+	s := MenuScale()
+	screenWidth := f32(rl.GetScreenWidth())
+	screenHeight := f32(rl.GetScreenHeight())
+	width := min(760*s, screenWidth-40*s)
+	height := min(560*s, screenHeight-40*s)
+	return rl.Rectangle{(screenWidth-width)*0.5, (screenHeight-height)*0.5, width, height}
+}
+
+MenuSaveSlotRect :: proc(panel: rl.Rectangle, index: int) -> rl.Rectangle {
+	s := MenuScale()
+	return rl.Rectangle{
+		panel.x+36*s,
+		panel.y+92*s+f32(index)*55*s,
+		panel.width-72*s,
+		48*s,
+	}
+}
+
+MenuSavePrimaryRect :: proc(panel: rl.Rectangle) -> rl.Rectangle {
+	s := MenuScale()
+	return rl.Rectangle{panel.x+36*s, panel.y+panel.height-62*s, 190*s, 44*s}
+}
+
+MenuSaveDeleteRect :: proc(panel: rl.Rectangle) -> rl.Rectangle {
+	s := MenuScale()
+	return rl.Rectangle{panel.x+36*s+204*s, panel.y+panel.height-62*s, 150*s, 44*s}
+}
+
+MenuSaveBackRect :: proc(panel: rl.Rectangle) -> rl.Rectangle {
+	s := MenuScale()
+	return rl.Rectangle{panel.x+36*s+368*s, panel.y+panel.height-62*s, 120*s, 44*s}
+}
+
+MenuDrawSaveSlots :: proc(app: ^App, panel: rl.Rectangle) {
+	s := MenuScale()
+	for index in 0..<SAVE_SLOT_COUNT {
+		row := MenuSaveSlotRect(panel, index)
+		focused := app.menu.focus == index
+		MenuRowBackground(row, focused)
+		label := fmt.ctprintf("SAVE %d", index+1)
+		rl.DrawTextEx(
+			UITitleFont(),
+			label,
+			rl.Vector2{row.x+18*s, row.y+(row.height-20*s)*0.5-1*s},
+			20*s,
+			1,
+			focused ? UI_COLOR_GOLD : UI_COLOR_DIM,
+		)
+		if app.saveSlotValid[index] {
+			header := app.saveSlots[index]
+			summary := fmt.ctprintf(
+				"%s   DAY %d   %d REALMS",
+				MenuMapLabel(int(header.mapWidth)),
+				header.dayNumber,
+				int(header.kingdomCount),
+			)
+			rl.DrawTextEx(
+				UIFont(),
+				summary,
+				rl.Vector2{row.x+116*s, row.y+(row.height-20*s)*0.5},
+				20*s,
+				1,
+				UI_COLOR_TEXT,
+			)
+			if header.hosted {
+				MenuTextRight(
+					"HOSTED",
+					row.x+row.width-18*s,
+					row.y+(row.height-16*s)*0.5,
+					16*s,
+					UI_COLOR_DIM,
+				)
+			}
+		} else {
+			rl.DrawTextEx(
+				UIFont(),
+				"EMPTY",
+				rl.Vector2{row.x+116*s, row.y+(row.height-20*s)*0.5},
+				20*s,
+				1,
+				UI_COLOR_DISABLED_TEXT,
+			)
+		}
+	}
+}
+
+MenuDrawLoadGame :: proc(app: ^App) {
+	panel := MenuSavePanelRect()
+	MenuDrawPanelFrame(panel)
+	MenuDrawPanelTitle("LOAD GAME", panel)
+	MenuDrawSaveSlots(app, panel)
+	s := MenuScale()
+	selected := app.menu.focus
+	valid := app.saveSlotValid[selected]
+	MenuActionButton(MenuSavePrimaryRect(panel), app.hostLoad ? "HOST" : "LOAD", true, valid)
+	MenuActionButton(
+		MenuSaveDeleteRect(panel),
+		app.menu.confirm == .Delete ? "CONFIRM?" : "DELETE",
+		false,
+		valid,
+	)
+	MenuActionButton(MenuSaveBackRect(panel), "BACK", false, true)
+	if app.statusLen > 0 {
+		MenuTextRight(
+			fmt.ctprintf("%s", AppStatusString(app)),
+			panel.x+panel.width-36*s,
+			panel.y+panel.height-52*s,
+			18*s,
+			UI_COLOR_ATTACK,
+		)
+	}
+}
+
+MenuUpdateLoadGame :: proc(app: ^App) {
+	if MenuBackPressed() {
+		MenuBack(app)
+		return
+	}
+	panel := MenuSavePanelRect()
+	previous := app.menu.focus
+	MenuNavVertical(&app.menu.focus, SAVE_SLOT_COUNT)
+	for index in 0..<SAVE_SLOT_COUNT {
+		MenuHoverFocus(MenuSaveSlotRect(panel, index), index, &app.menu.focus)
+	}
+	if app.menu.focus != previous {
+		app.menu.confirm = .None
+		AppSetStatus(app, "")
+	}
+	for index in 0..<SAVE_SLOT_COUNT {
+		if AppMenuClicked(MenuSaveSlotRect(panel, index), true) {
+			app.menu.focus = index
+			app.menu.confirm = .None
+			AppSetStatus(app, "")
+			AudioPlayClick()
+			return
+		}
+	}
+	selected := app.menu.focus
+	valid := app.saveSlotValid[selected]
+	if AppMenuClicked(MenuSavePrimaryRect(panel), valid) || (valid && MenuConfirmPressed()) {
+		AudioPlayClick()
+		if app.hostLoad {
+			AppHostLoadedSave(app, selected)
+		} else {
+			AppLoadSave(app, selected)
+		}
+		return
+	}
+	if (AppMenuClicked(MenuSaveDeleteRect(panel), valid) || (valid && rl.IsKeyPressed(.DELETE))) &&
+		valid {
+		if app.menu.confirm == .Delete {
+			_ = SaveSlotDelete(selected)
+			app.menu.confirm = .None
+			AppRefreshSaveSlots(app)
+			AppSetStatus(app, "Save deleted.")
+			AudioPlayClick()
+		} else {
+			app.menu.confirm = .Delete
+			AudioPlayClick()
+		}
+		return
+	}
+	if AppMenuClicked(MenuSaveBackRect(panel), true) {
+		AudioPlayClick()
+		MenuBack(app)
+	}
+}
+
+MenuDrawSaveOverlay :: proc(app: ^App) {
+	MenuDrawDim(175)
+	panel := MenuSavePanelRect()
+	MenuDrawPanelFrame(panel)
+	MenuDrawPanelTitle("SAVE GAME", panel)
+	MenuDrawSaveSlots(app, panel)
+	s := MenuScale()
+	selected := app.menu.focus
+	overwrite := app.saveSlotValid[selected]
+	label: cstring = overwrite ? "OVERWRITE" : "SAVE"
+	MenuActionButton(MenuSavePrimaryRect(panel), label, true, true)
+	MenuActionButton(
+		MenuSaveDeleteRect(panel),
+		app.menu.confirm == .Delete ? "CONFIRM?" : "DELETE",
+		false,
+		overwrite,
+	)
+	MenuActionButton(MenuSaveBackRect(panel), "BACK", false, true)
+	if app.statusLen > 0 {
+		MenuTextRight(
+			fmt.ctprintf("%s", AppStatusString(app)),
+			panel.x+panel.width-36*s,
+			panel.y+panel.height-52*s,
+			18*s,
+			UI_COLOR_GOOD,
+		)
+	}
+}
+
+MenuUpdateSaveOverlay :: proc(app: ^App) {
+	if app.world == nil do return
+	if MenuBackPressed() {
+		app.overlay = .Pause
+		app.menu.confirm = .None
+		AppSetStatus(app, "")
+		return
+	}
+	panel := MenuSavePanelRect()
+	previous := app.menu.focus
+	MenuNavVertical(&app.menu.focus, SAVE_SLOT_COUNT)
+	for index in 0..<SAVE_SLOT_COUNT {
+		MenuHoverFocus(MenuSaveSlotRect(panel, index), index, &app.menu.focus)
+	}
+	if app.menu.focus != previous {
+		app.menu.confirm = .None
+		AppSetStatus(app, "")
+	}
+	for index in 0..<SAVE_SLOT_COUNT {
+		if AppMenuClicked(MenuSaveSlotRect(panel, index), true) {
+			app.menu.focus = index
+			app.menu.confirm = .None
+			AppSetStatus(app, "")
+			AudioPlayClick()
+			return
+		}
+	}
+	selected := app.menu.focus
+	overwrite := app.saveSlotValid[selected]
+	if AppMenuClicked(MenuSavePrimaryRect(panel), true) || MenuConfirmPressed() {
+		if overwrite && app.menu.confirm != .Primary {
+			app.menu.confirm = .Primary
+			AudioPlayClick()
+			return
+		}
+		app.menu.confirm = .None
+		if SaveSlotWrite(app.world, app.config.colorIndex, selected) {
+			AppRefreshSaveSlots(app)
+			AppSetStatus(app, "Saved.")
+		} else {
+			AppSetStatus(app, "Could not save the game.")
+		}
+		AudioPlayClick()
+		return
+	}
+	if AppMenuClicked(MenuSaveDeleteRect(panel), overwrite) && overwrite {
+		if app.menu.confirm == .Delete {
+			_ = SaveSlotDelete(selected)
+			app.menu.confirm = .None
+			AppRefreshSaveSlots(app)
+			AppSetStatus(app, "Save deleted.")
+			AudioPlayClick()
+		} else {
+			app.menu.confirm = .Delete
+			AudioPlayClick()
+		}
+		return
+	}
+	if AppMenuClicked(MenuSaveBackRect(panel), true) {
+		AudioPlayClick()
+		app.overlay = .Pause
+		app.menu.confirm = .None
+		AppSetStatus(app, "")
+	}
+}
+
+// --- join game ---------------------------------------------------------------
+
+MenuJoinPanelRect :: proc() -> rl.Rectangle {
+	s := MenuScale()
+	screenWidth := f32(rl.GetScreenWidth())
+	screenHeight := f32(rl.GetScreenHeight())
+	width := min(840*s, screenWidth-40*s)
+	height := min(560*s, screenHeight-40*s)
+	return rl.Rectangle{(screenWidth-width)*0.5, (screenHeight-height)*0.5, width, height}
+}
+
+MenuJoinRefreshRect :: proc(panel: rl.Rectangle) -> rl.Rectangle {
+	s := MenuScale()
+	return rl.Rectangle{panel.x+panel.width-36*s-130*s, panel.y+20*s, 130*s, 36*s}
+}
+
+MenuJoinFilterRect :: proc(panel: rl.Rectangle, index: int) -> rl.Rectangle {
+	s := MenuScale()
+	widths := [4]f32{64, 88, 112, 88}
+	x := panel.x+36*s+70*s
+	for i in 0..<index {
+		x += (widths[i]+6)*s
+	}
+	return rl.Rectangle{x, panel.y+82*s, widths[index]*s, 32*s}
+}
+
+MenuJoinHideFullRect :: proc(panel: rl.Rectangle) -> rl.Rectangle {
+	s := MenuScale()
+	x := panel.x+36*s+70*s
+	for width in ([4]f32{64, 88, 112, 88}) {
+		x += (width+6)*s
+	}
+	return rl.Rectangle{x+8*s, panel.y+82*s, 128*s, 32*s}
+}
+
+MenuJoinRowRect :: proc(panel: rl.Rectangle, index: int) -> rl.Rectangle {
+	s := MenuScale()
+	return rl.Rectangle{panel.x+36*s, panel.y+158*s+f32(index)*60*s, panel.width-72*s, 52*s}
+}
+
+MenuJoinJoinRect :: proc(panel: rl.Rectangle) -> rl.Rectangle {
+	s := MenuScale()
+	return rl.Rectangle{panel.x+36*s, panel.y+panel.height-62*s, 190*s, 44*s}
+}
+
+MenuJoinBackRect :: proc(panel: rl.Rectangle) -> rl.Rectangle {
+	s := MenuScale()
+	return rl.Rectangle{panel.x+36*s+204*s, panel.y+panel.height-62*s, 120*s, 44*s}
+}
+
+MenuJoinFiltered :: struct {
+	indices: [REST_MAX_LOBBIES]int,
+	count:   int,
+}
+
+MenuJoinFilteredLobbies :: proc(app: ^App) -> MenuJoinFiltered {
+	result: MenuJoinFiltered
+	for index in 0..<app.lobbyCount {
+		lobby := &app.lobbies[index]
+		if app.menu.lobbyFilter > 0 {
+			sizeIndex := app.menu.lobbyFilter-1
+			if sizeIndex < len(APP_MAP_SIZES) && lobby.mapSize != APP_MAP_SIZES[sizeIndex].tiles {
+				continue
+			}
+		}
+		if app.menu.lobbyHideFull && lobby.players >= lobby.playerCount do continue
+		if result.count >= len(result.indices) do break
+		result.indices[result.count] = index
+		result.count += 1
+	}
+	return result
+}
+
+MenuJoinSelectFirst :: proc(app: ^App, filtered: MenuJoinFiltered) {
+	selected := app.menu.selectedLobby
+	found := false
+	for position in 0..<filtered.count {
+		if filtered.indices[position] == selected {
+			found = true
+			break
+		}
+	}
+	if found do return
+	app.menu.selectedLobby = filtered.count > 0 ? filtered.indices[0] : -1
+}
+
+MenuDrawJoin :: proc(app: ^App) {
+	panel := MenuJoinPanelRect()
+	MenuDrawPanelFrame(panel)
+	MenuDrawPanelTitle("JOIN GAME", panel)
+	s := MenuScale()
+	MenuActionButton(MenuJoinRefreshRect(panel), "REFRESH", false, !app.lobbyFetchPending)
+	MenuText("FILTER", panel.x+36*s, panel.y+89*s, 18*s, UI_COLOR_GOLD)
+	filterLabels := [4]cstring{"ALL", "SMALL", "STANDARD", "LARGE"}
+	for index in 0..<len(filterLabels) {
+		MenuSmallButton(
+			MenuJoinFilterRect(panel, index),
+			filterLabels[index],
+			app.menu.lobbyFilter == index,
+		)
+	}
+	MenuSmallButton(
+		MenuJoinHideFullRect(panel),
+		"HIDE FULL",
+		app.menu.lobbyHideFull,
+	)
+
+	filtered := MenuJoinFilteredLobbies(app)
+	selected := app.menu.selectedLobby
+	for position in 0..<filtered.count {
+		lobbyIndex := filtered.indices[position]
+		lobby := &app.lobbies[lobbyIndex]
+		row := MenuJoinRowRect(panel, position)
+		focused := lobbyIndex == selected
+		MenuRowBackground(row, focused)
+		id := fmt.ctprintf("#%d", lobby.id)
+		rl.DrawTextEx(
+			UITitleFont(),
+			id,
+			rl.Vector2{row.x+18*s, row.y+(row.height-20*s)*0.5-1*s},
+			20*s,
+			1,
+			focused ? UI_COLOR_GOLD : UI_COLOR_DIM,
+		)
+		nameWidth := f32(96*s)
+		name := string(lobby.name[:lobby.nameLen])
+		MenuText(fmt.ctprintf("%s", name), row.x+nameWidth, row.y+(row.height-20*s)*0.5, 20*s, UI_COLOR_TEXT)
+		slots := fmt.ctprintf(
+			"%s   %d/%d",
+			MenuMapLabel(lobby.mapSize),
+			lobby.players,
+			lobby.playerCount,
+		)
+		MenuTextRight(slots, row.x+row.width-18*s, row.y+(row.height-20*s)*0.5, 20*s, focused ? UI_COLOR_TEXT : UI_COLOR_DIM)
+	}
+	if app.statusLen > 0 {
+		MenuText(
+			fmt.ctprintf("%s", AppStatusString(app)),
+			panel.x+36*s,
+			panel.y+124*s,
+			18*s,
+			UI_COLOR_DIM,
+		)
+	}
+	if filtered.count == 0 && app.statusLen == 0 {
+		message: cstring = "No games match the filter."
+		if app.lobbyFetchPending {
+			message = "Searching for open games..."
+		} else if app.lobbyCount == 0 {
+			message = "No open games."
+		}
+		MenuTextCentered(
+			message,
+			panel.x+panel.width*0.5,
+			panel.y+236*s,
+			20*s,
+			UI_COLOR_DIM,
+		)
+	}
+
+	joinReady := selected >= 0 && selected < app.lobbyCount &&
+		app.lobbies[selected].players < app.lobbies[selected].playerCount
+	MenuActionButton(MenuJoinJoinRect(panel), "JOIN", true, joinReady)
+	MenuActionButton(MenuJoinBackRect(panel), "BACK", false, true)
+}
+
+MenuJoinSelected :: proc(app: ^App) {
+	if app.menu.selectedLobby < 0 || app.menu.selectedLobby >= app.lobbyCount do return
+	lobby := &app.lobbies[app.menu.selectedLobby]
+	if len(app.relayUrl) == 0 {
+		AppSetStatus(app, "Relay server is not configured.")
+		return
+	}
+	if NetworkClientStart(&app.net, lobby.id, app.relayUrl) {
+		MenuGo(app, .Connecting)
+	} else {
+		AppSetStatus(app, "Could not open the relay connection.")
+	}
+}
+
+MenuUpdateJoin :: proc(app: ^App) {
+	if MenuBackPressed() {
+		MenuBack(app)
+		return
+	}
+	if !app.lobbyFetchPending && app.menuTime >= app.lobbyRefreshAt {
+		AppRefreshLobbies(app, true)
+	}
+	panel := MenuJoinPanelRect()
+	if AppMenuClicked(MenuJoinRefreshRect(panel), !app.lobbyFetchPending) {
+		AudioPlayClick()
+		AppRefreshLobbies(app, false)
+		return
+	}
+	for index in 0..<4 {
+		if AppMenuClicked(MenuJoinFilterRect(panel, index), true) {
+			app.menu.lobbyFilter = index
+			AudioPlayClick()
+			return
+		}
+	}
+	if AppMenuClicked(MenuJoinHideFullRect(panel), true) {
+		app.menu.lobbyHideFull = !app.menu.lobbyHideFull
+		AudioPlayClick()
+		return
+	}
+	filtered := MenuJoinFilteredLobbies(app)
+	MenuJoinSelectFirst(app, filtered)
+	selected := app.menu.selectedLobby
+	for position in 0..<filtered.count {
+		lobbyIndex := filtered.indices[position]
+		row := MenuJoinRowRect(panel, position)
+		if selected != lobbyIndex {
+			delta := rl.GetMouseDelta()
+			if (delta.x != 0 || delta.y != 0) && rl.CheckCollisionPointRec(rl.GetMousePosition(), row) {
+				app.menu.selectedLobby = lobbyIndex
+				selected = lobbyIndex
+				AudioPlayHover()
+			}
+		}
+		if AppMenuClicked(row, true) {
+			app.menu.selectedLobby = lobbyIndex
+			selected = lobbyIndex
+			AudioPlayClick()
+			return
+		}
+	}
+	if filtered.count > 0 && (rl.IsKeyPressed(.UP) || rl.IsKeyPressed(.DOWN) ||
+		rl.IsKeyPressed(.W) || rl.IsKeyPressed(.S)) {
+		position := 0
+		for index in 0..<filtered.count {
+			if filtered.indices[index] == selected {
+				position = index
+				break
+			}
+		}
+		if rl.IsKeyPressed(.UP) || rl.IsKeyPressed(.W) do position = (position+filtered.count-1)%filtered.count
+		if rl.IsKeyPressed(.DOWN) || rl.IsKeyPressed(.S) do position = (position+1)%filtered.count
+		app.menu.selectedLobby = filtered.indices[position]
+		AudioPlayHover()
+	}
+	joinReady := selected >= 0 && selected < app.lobbyCount &&
+		app.lobbies[selected].players < app.lobbies[selected].playerCount
+	if AppMenuClicked(MenuJoinJoinRect(panel), joinReady) || (joinReady && MenuConfirmPressed()) {
+		AudioPlayClick()
+		MenuJoinSelected(app)
+		return
+	}
+	if AppMenuClicked(MenuJoinBackRect(panel), true) {
+		AudioPlayClick()
+		MenuBack(app)
+	}
+}
+
+// --- dispatch ----------------------------------------------------------------
+
+MenuUpdate :: proc(app: ^App) {
+	switch app.state {
+	case .MainMenu:
+		MenuUpdateMain(app)
+	case .Singleplayer:
+		MenuUpdateSingleplayer(app)
+	case .Multiplayer:
+		MenuUpdateMultiplayer(app)
+	case .HostGame:
+		MenuUpdateHost(app)
+	case .NewGame:
+		MenuUpdateSetup(app)
+	case .LoadGame:
+		MenuUpdateLoadGame(app)
+	case .JoinGame:
+		MenuUpdateJoin(app)
+	case .Options:
+		MenuUpdateOptions(app)
+	case .OptionsGraphics:
+		MenuUpdateGraphics(app)
+	case .OptionsAudio:
+		MenuUpdateAudio(app)
+	case .HostStarting, .HostLobby, .Connecting, .Playing:
+	}
+}
+
+MenuDraw :: proc(app: ^App) {
+	switch app.state {
+	case .MainMenu:
+		MenuDrawBackdrop(app)
+		MenuDrawSideScrim()
+		MenuDrawMain(app)
+	case .Singleplayer:
+		MenuDrawBackdrop(app)
+		MenuDrawSideScrim()
+		MenuDrawSubmenu("SINGLEPLAYER", app.menu.focus, MENU_SINGLE_LABELS[:])
+	case .Multiplayer:
+		MenuDrawBackdrop(app)
+		MenuDrawSideScrim()
+		MenuDrawSubmenu("MULTIPLAYER", app.menu.focus, MENU_MULTI_LABELS[:])
+	case .HostGame:
+		MenuDrawBackdrop(app)
+		MenuDrawSideScrim()
+		MenuDrawSubmenu("HOST GAME", app.menu.focus, MENU_HOST_LABELS[:])
+	case .NewGame:
+		MenuDrawBackdrop(app)
+		MenuDrawDim(140)
+		MenuDrawSetup(app)
+	case .LoadGame:
+		MenuDrawBackdrop(app)
+		MenuDrawDim(140)
+		MenuDrawLoadGame(app)
+	case .JoinGame:
+		MenuDrawBackdrop(app)
+		MenuDrawDim(140)
+		MenuDrawJoin(app)
+	case .Options:
+		MenuDrawBackdrop(app)
+		MenuDrawSideScrim()
+		MenuDrawSubmenu("OPTIONS", app.menu.focus, MENU_OPTIONS_LABELS[:])
+	case .OptionsGraphics:
+		MenuDrawBackdrop(app)
+		MenuDrawSideScrim()
+		MenuDrawGraphics(app)
+	case .OptionsAudio:
+		MenuDrawBackdrop(app)
+		MenuDrawSideScrim()
+		MenuDrawAudio(app)
+	case .HostStarting, .HostLobby, .Connecting, .Playing:
+	}
+}

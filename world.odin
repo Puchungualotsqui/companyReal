@@ -72,6 +72,10 @@ World :: struct {
 	usedTownName: [len(TownCulture)][TOWN_NAME_POOL_MAX]bool,
 	seed: u64,
 	generationHash: u64, // Fingerprint of the settings used to build the world
+	generationKind: WorldGenerationKind, // Named generator preset behind the world
+	replayTick: u64, // History cutoff where a loaded host lands
+	replayHumans: bit_set[0..<KINGDOMS_CAPACITY], // Human seats during AI history
+	replayAI: bool, // Replays recompute AI controllers before replayTick
 	maxX, maxY: uint,
 	navigationRevision: u64,
 	pathRevision: u64,
@@ -156,6 +160,7 @@ WorldInit :: proc(w: ^World, maxX, maxY, kingdoms: uint, settings: WorldGenerati
 	w.maxY = maxY
 	w.seed = settings.seed
 	w.generationHash = WorldGenerationHash(settings)
+	w.generationKind = settings.kind
 	w.unitCount = 0
 	w.unitFreeHint = 0
 	w.commandTally = {}

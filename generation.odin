@@ -41,8 +41,21 @@ WorldStampIsland :: proc(field: []f32, width, height: int, centerX, centerY, rad
 	}
 }
 
+WorldGenerationKind :: enum u8 {
+	Continents,
+	Archipelago,
+	Pangaea,
+}
+
+WORLD_GENERATION_KIND_LABELS := [len(WorldGenerationKind)]cstring {
+	"CONTINENTS",
+	"ARCHIPELAGO",
+	"PANGAEA",
+}
+
 WorldGenerationSettings :: struct {
 	seed: u64,
+	kind: WorldGenerationKind,
 	landThreshold: f32,
 	// Moisture below this value becomes desert on inland lowlands.
 	sandThreshold: f32,
@@ -59,6 +72,7 @@ WorldGenerationSettings :: struct {
 WorldGenerationSettingsDefault :: proc() -> WorldGenerationSettings {
 	return WorldGenerationSettings{
 		seed = 1,
+		kind = .Continents,
 		landThreshold = 0.08,
 		sandThreshold = 0.34,
 		biomeSize = 10,
@@ -72,14 +86,30 @@ WorldGenerationSettingsDefault :: proc() -> WorldGenerationSettings {
 }
 
 // Map size scales the feature counts so smaller worlds keep the same density.
-WorldGenerationSettingsForMatch :: proc(seed: u64, size: int) -> WorldGenerationSettings {
+WorldGenerationSettingsForKind :: proc(
+	seed: u64,
+	size: int,
+	kind: WorldGenerationKind,
+) -> WorldGenerationSettings {
 	settings := WorldGenerationSettingsDefault()
 	settings.seed = seed
+	settings.kind = kind
 	scale := f32(size)/1024.0
 	settings.islandCount = max(8, int(f32(settings.islandCount)*scale*scale))
 	settings.riverCount = max(4, int(f32(settings.riverCount)*scale*scale))
 	settings.lakeCount = max(4, int(f32(settings.lakeCount)*scale*scale))
 	settings.biomeSize = max(8, int(f32(settings.biomeSize)*scale))
+	switch kind {
+	case .Continents:
+	case .Archipelago:
+		settings.landThreshold = 0.22
+		settings.islandCount = max(24, settings.islandCount*3)
+		settings.lakeCount = max(4, settings.lakeCount*3/2)
+	case .Pangaea:
+		settings.landThreshold = -0.05
+		settings.islandCount = max(4, settings.islandCount/3)
+		settings.riverCount = max(4, settings.riverCount*3/2)
+	}
 	return settings
 }
 
@@ -87,6 +117,7 @@ WorldGenerationSettingsForMatch :: proc(seed: u64, size: int) -> WorldGeneration
 WorldGenerationHash :: proc(settings: WorldGenerationSettings) -> u64 {
 	hash: u64 = 0xcbf29ce484222325
 	WorldHashValue(&hash, settings.seed)
+	WorldHashValue(&hash, u8(settings.kind))
 	WorldHashValue(&hash, settings.landThreshold)
 	WorldHashValue(&hash, settings.sandThreshold)
 	WorldHashValue(&hash, settings.biomeSize)

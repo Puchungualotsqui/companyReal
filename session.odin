@@ -5,7 +5,7 @@ import "d32"
 
 // Session protocol and command wire format. The protocol version is exchanged
 // with the seed so peers reject incompatible builds before simulating.
-SESSION_PROTOCOL_VERSION :: u32(6)
+SESSION_PROTOCOL_VERSION :: u32(7)
 // Commands from peers arrive a couple of ticks ahead of the tick they affect.
 SESSION_INPUT_DELAY_TICKS :: u64(2)
 
@@ -20,6 +20,10 @@ SessionConfig :: struct {
 	protocolVersion: u32,
 	seed:            u64,
 	generationHash:  u64, // Generation settings fingerprint
+	generationKind:  WorldGenerationKind,
+	replayTick:      u64, // History cutoff where a loaded host lands
+	replayHumans:    bit_set[0..<KINGDOMS_CAPACITY], // Human seats during AI history
+	replayAI:        bool, // Replays recompute AI controllers before replayTick
 	width, height:   u32,
 	kingdomCount:    u8,
 	humanKingdoms:   bit_set[0..<KINGDOMS_CAPACITY], // Shared ownership
@@ -40,6 +44,10 @@ WorldSessionConfig :: proc(w: ^World) -> SessionConfig {
 		protocolVersion = SESSION_PROTOCOL_VERSION,
 		seed = w.seed,
 		generationHash = w.generationHash,
+		generationKind = w.generationKind,
+		replayTick = w.replayTick,
+		replayHumans = w.replayHumans,
+		replayAI = w.replayAI,
 		width = u32(w.maxX),
 		height = u32(w.maxY),
 		kingdomCount = count,
@@ -54,6 +62,10 @@ SessionConfigCompatible :: proc(a, b: SessionConfig) -> bool {
 	return a.protocolVersion == b.protocolVersion &&
 		a.seed == b.seed &&
 		a.generationHash == b.generationHash &&
+		a.generationKind == b.generationKind &&
+		a.replayTick == b.replayTick &&
+		a.replayHumans == b.replayHumans &&
+		a.replayAI == b.replayAI &&
 		a.width == b.width &&
 		a.height == b.height &&
 		a.kingdomCount == b.kingdomCount &&
@@ -66,6 +78,10 @@ SessionConfigHash :: proc(config: SessionConfig) -> u64 {
 	WorldHashValue(&hash, config.protocolVersion)
 	WorldHashValue(&hash, config.seed)
 	WorldHashValue(&hash, config.generationHash)
+	WorldHashValue(&hash, u8(config.generationKind))
+	WorldHashValue(&hash, config.replayTick)
+	WorldHashValue(&hash, transmute(u8)config.replayHumans)
+	WorldHashValue(&hash, config.replayAI)
 	WorldHashValue(&hash, config.width)
 	WorldHashValue(&hash, config.height)
 	WorldHashValue(&hash, config.kingdomCount)
@@ -428,6 +444,10 @@ SessionConfigEncode :: proc(buf: []u8, config: SessionConfig) -> (used: int, ok:
 	WirePutU32(&writer, config.protocolVersion)
 	WirePutU64(&writer, config.seed)
 	WirePutU64(&writer, config.generationHash)
+	WirePutU8(&writer, u8(config.generationKind))
+	WirePutU64(&writer, config.replayTick)
+	WirePutU8(&writer, transmute(u8)config.replayHumans)
+	WirePutBool(&writer, config.replayAI)
 	WirePutU32(&writer, config.width)
 	WirePutU32(&writer, config.height)
 	WirePutU8(&writer, config.kingdomCount)
@@ -658,6 +678,10 @@ SessionConfigDecode :: proc(buf: []u8) -> (config: SessionConfig, used: int, ok:
 	config.protocolVersion = WireGetU32(&reader)
 	config.seed = WireGetU64(&reader)
 	config.generationHash = WireGetU64(&reader)
+	config.generationKind = WorldGenerationKind(WireGetU8(&reader))
+	config.replayTick = WireGetU64(&reader)
+	config.replayHumans = transmute(bit_set[0..<KINGDOMS_CAPACITY])WireGetU8(&reader)
+	config.replayAI = WireGetBool(&reader)
 	config.width = WireGetU32(&reader)
 	config.height = WireGetU32(&reader)
 	config.kingdomCount = WireGetU8(&reader)
