@@ -151,6 +151,9 @@ App :: struct {
 	lobbySeatPeer:   int,
 	saveSlots:       [SAVE_SLOT_COUNT]SaveHeader,
 	saveSlotValid:   [SAVE_SLOT_COUNT]bool,
+	autosaves:       [SAVE_AUTOSAVE_LIST_MAX]SaveAutosaveEntry,
+	autosaveCount:   int,
+	autosaveTimer:   f32,
 	displayName:     string,
 	joinSpectator:   bool,
 	world:           ^World,
@@ -279,6 +282,7 @@ AppEndGame :: proc(app: ^App) {
 	app.wasDesynced = false
 	app.startRequested = false
 	app.startRetryAt = 0
+	app.autosaveTimer = 0
 	if !app.hasGame do return
 	WorldRendererDeinit(&app.view.renderer)
 	if app.world != nil {
@@ -345,6 +349,15 @@ AppCollectSeatNames :: proc(app: ^App) -> (
 				if peer.kingdom < 0 || peer.kingdom >= KINGDOMS_CAPACITY do continue
 				names[peer.kingdom] = peer.name
 				lens[peer.kingdom] = peer.nameLen
+			}
+		} else if app.world.networkActive {
+			// Clients receive the roster instead of hosting the peer table.
+			for index in 0..<app.net.rosterCount {
+				entry := app.net.roster[index]
+				if entry.kingdom < 0 || entry.kingdom >= KINGDOMS_CAPACITY do continue
+				if entry.nameLen == 0 do continue
+				names[entry.kingdom] = entry.name
+				lens[entry.kingdom] = entry.nameLen
 			}
 		}
 	}
@@ -500,6 +513,7 @@ when ONLINE_ENABLED {
 		app.overlay = .None
 		app.result = .None
 		app.resultHandled = false
+		app.autosaveTimer = 0
 		app.net.clientPhase = .World
 		AttractRelease(&app.attract)
 		SessionLog(world)
@@ -1174,7 +1188,7 @@ AppUpdate :: proc(app: ^App, deltaTime: f32) {
 		if wasSaveSlots {
 			MenuUpdateSaveOverlay(app)
 		} else if wasMatchMenu {
-			action, consumedBack := MenuOverlayUpdate(app, app.world.networkHost)
+			action, consumedBack := MenuOverlayUpdate(app, true)
 			overlayConsumedBack = consumedBack
 			switch action {
 			case .None:
@@ -1359,6 +1373,7 @@ AppUpdate :: proc(app: ^App, deltaTime: f32) {
 			}
 			AppMaybeSnapshotWorld(app)
 		}
+		AppMaybeAutosave(app, deltaTime)
 	}
 }
 
@@ -1430,7 +1445,7 @@ AppDraw :: proc(app: ^App) {
 					"The war continues while this menu is open.",
 					"RESUME",
 					"LEAVE MATCH",
-					app.world != nil && app.world.networkHost,
+					app.world != nil,
 				)
 			}
 		case .None:
@@ -1493,6 +1508,24 @@ AppRefreshSaveSlots :: proc(app: ^App) {
 		header, ok := SaveSlotReadHeader(index)
 		app.saveSlots[index] = header
 		app.saveSlotValid[index] = ok
+	}
+	app.autosaveCount = SaveAutosaveList(app.autosaves[:])
+}
+
+AppMaybeAutosave :: proc(app: ^App, deltaTime: f32) {
+	w := app.world
+	if w == nil || !app.hasGame || w.simulationInTick || w.gameOver || w.simulationTick == 0 do return
+	when ONLINE_ENABLED {
+		if app.resyncJob.active || app.net.migrationHold do return
+	}
+	app.autosaveTimer += deltaTime
+	if app.autosaveTimer < SAVE_AUTOSAVE_INTERVAL_SECONDS do return
+	app.autosaveTimer = 0
+	seatNames, seatNameLens := AppCollectSeatNames(app)
+	if SaveAutosaveWrite(w, app.config.colorIndex, seatNames, seatNameLens) {
+		AppSetNotice(app, "Autosaved.", 2.5)
+	} else {
+		AppSetNotice(app, "Autosave failed.", 3.0)
 	}
 }
 
@@ -1582,13 +1615,18 @@ AppLoadSave :: proc(app: ^App, slot: int) {
 	AppSetNotice(app, "Game loaded.", 3.0)
 }
 
+AppLoadAutosave :: proc(app: ^App, seed: u64) {
+	world, header, ok := SaveAutosaveLoad(seed)
+	if !ok {
+		AppSetStatus(app, "Could not load that save.")
+		return
+	}
+	AppAdoptWorld(app, world, header)
+	AppSetNotice(app, "Game loaded.", 3.0)
+}
+
 when ONLINE_ENABLED {
-	AppHostLoadedSave :: proc(app: ^App, slot: int) {
-		world, header, ok := SaveSlotLoad(slot)
-		if !ok {
-			AppSetStatus(app, "Could not load that save.")
-			return
-		}
+	AppHostLoadedWorld :: proc(app: ^App, world: ^World, header: SaveHeader) {
 		if len(app.masterUrl) == 0 || len(app.relayUrl) == 0 {
 			WorldDeinit(world)
 			free(world)
@@ -1613,7 +1651,9 @@ when ONLINE_ENABLED {
 		if world.replayTick == 0 {
 			world.replayTick = world.simulationTick
 			world.replayHumans = savedHuman
-			world.replayAI = !header.hosted
+			// Host and client saves from a networked match already carry every
+			// applied command in their log; only local saves need AI history replayed.
+			world.replayAI = !SaveHeaderNetworked(header)
 		}
 		resize(&world.outgoingCommands, 0)
 		world.networkActive = true
@@ -1657,6 +1697,24 @@ when ONLINE_ENABLED {
 		app.hostKeyLen = 0
 		AppSetStatus(app, "Registering match with the master server...")
 		AttractRelease(&app.attract)
+	}
+
+	AppHostLoadedSave :: proc(app: ^App, slot: int) {
+		world, header, ok := SaveSlotLoad(slot)
+		if !ok {
+			AppSetStatus(app, "Could not load that save.")
+			return
+		}
+		AppHostLoadedWorld(app, world, header)
+	}
+
+	AppHostLoadedAutosave :: proc(app: ^App, seed: u64) {
+		world, header, ok := SaveAutosaveLoad(seed)
+		if !ok {
+			AppSetStatus(app, "Could not load that save.")
+			return
+		}
+		AppHostLoadedWorld(app, world, header)
 	}
 }
 

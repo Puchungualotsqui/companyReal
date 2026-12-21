@@ -1338,13 +1338,37 @@ MenuUpdateSetup :: proc(app: ^App) {
 
 // --- save slots --------------------------------------------------------------
 
-MenuSavePanelRect :: proc() -> rl.Rectangle {
+MenuSavePanelRect :: proc(rowCount: int) -> rl.Rectangle {
 	s := MenuScale()
 	screenWidth := f32(rl.GetScreenWidth())
 	screenHeight := f32(rl.GetScreenHeight())
 	width := min(760*s, screenWidth-40*s)
-	height := min(560*s, screenHeight-40*s)
+	height := min((230+f32(rowCount)*55)*s, screenHeight-40*s)
 	return rl.Rectangle{(screenWidth-width)*0.5, (screenHeight-height)*0.5, width, height}
+}
+
+MenuSaveRowCount :: proc(app: ^App, includeAutosave: bool) -> int {
+	if includeAutosave do return SAVE_SLOT_COUNT+app.autosaveCount
+	return SAVE_SLOT_COUNT
+}
+
+MenuSaveRowHeader :: proc(app: ^App, index: int, includeAutosave: bool) -> (
+	header: SaveHeader,
+	valid: bool,
+	seed: u64,
+	autosave: bool,
+) {
+	if index >= 0 && index < SAVE_SLOT_COUNT {
+		return app.saveSlots[index], app.saveSlotValid[index], 0, false
+	}
+	if includeAutosave {
+		autoIndex := index-SAVE_SLOT_COUNT
+		if autoIndex >= 0 && autoIndex < app.autosaveCount {
+			entry := app.autosaves[autoIndex]
+			return entry.header, true, entry.seed, true
+		}
+	}
+	return {}, false, 0, false
 }
 
 MenuSaveSlotRect :: proc(panel: rl.Rectangle, index: int) -> rl.Rectangle {
@@ -1372,13 +1396,16 @@ MenuSaveBackRect :: proc(panel: rl.Rectangle) -> rl.Rectangle {
 	return rl.Rectangle{panel.x+36*s+368*s, panel.y+panel.height-62*s, 120*s, 44*s}
 }
 
-MenuDrawSaveSlots :: proc(app: ^App, panel: rl.Rectangle) {
+MenuDrawSaveSlots :: proc(app: ^App, panel: rl.Rectangle, includeAutosave: bool) {
 	s := MenuScale()
-	for index in 0..<SAVE_SLOT_COUNT {
+	rowCount := MenuSaveRowCount(app, includeAutosave)
+	for index in 0..<rowCount {
 		row := MenuSaveSlotRect(panel, index)
 		focused := app.menu.focus == index
 		MenuRowBackground(row, focused)
+		header, valid, seed, autosave := MenuSaveRowHeader(app, index, includeAutosave)
 		label := fmt.ctprintf("SAVE %d", index+1)
+		if autosave do label = fmt.ctprintf("AUTO %d", index-SAVE_SLOT_COUNT+1)
 		rl.DrawTextEx(
 			UITitleFont(),
 			label,
@@ -1387,8 +1414,7 @@ MenuDrawSaveSlots :: proc(app: ^App, panel: rl.Rectangle) {
 			1,
 			focused ? UI_COLOR_GOLD : UI_COLOR_DIM,
 		)
-		if app.saveSlotValid[index] {
-			header := app.saveSlots[index]
+		if valid {
 			summary := fmt.ctprintf(
 				"%s   DAY %d   %d REALMS",
 				MenuMapLabel(int(header.mapWidth)),
@@ -1403,15 +1429,25 @@ MenuDrawSaveSlots :: proc(app: ^App, panel: rl.Rectangle) {
 				1,
 				UI_COLOR_TEXT,
 			)
-			when ONLINE_ENABLED {
-				if header.hosted {
-					MenuTextRight(
-						"HOSTED",
-						row.x+row.width-18*s,
-						row.y+(row.height-16*s)*0.5,
-						16*s,
-						UI_COLOR_DIM,
-					)
+			if autosave {
+				MenuTextRight(
+					fmt.ctprintf("SEED %d", seed),
+					row.x+row.width-18*s,
+					row.y+(row.height-16*s)*0.5,
+					16*s,
+					UI_COLOR_DIM,
+				)
+			} else {
+				when ONLINE_ENABLED {
+					if header.hosted {
+						MenuTextRight(
+							"HOSTED",
+							row.x+row.width-18*s,
+							row.y+(row.height-16*s)*0.5,
+							16*s,
+							UI_COLOR_DIM,
+						)
+					}
 				}
 			}
 		} else {
@@ -1428,13 +1464,14 @@ MenuDrawSaveSlots :: proc(app: ^App, panel: rl.Rectangle) {
 }
 
 MenuDrawLoadGame :: proc(app: ^App) {
-	panel := MenuSavePanelRect()
+	rowCount := MenuSaveRowCount(app, true)
+	panel := MenuSavePanelRect(rowCount)
 	MenuDrawPanelFrame(panel)
 	MenuDrawPanelTitle("LOAD GAME", panel)
-	MenuDrawSaveSlots(app, panel)
+	MenuDrawSaveSlots(app, panel, true)
 	s := MenuScale()
 	selected := app.menu.focus
-	valid := app.saveSlotValid[selected]
+	_, valid, _, _ := MenuSaveRowHeader(app, selected, true)
 	loadLabel: cstring = "LOAD"
 	when ONLINE_ENABLED {
 		if app.hostLoad do loadLabel = "HOST"
@@ -1463,17 +1500,19 @@ MenuUpdateLoadGame :: proc(app: ^App) {
 		MenuBack(app)
 		return
 	}
-	panel := MenuSavePanelRect()
+	rowCount := MenuSaveRowCount(app, true)
+	if app.menu.focus >= rowCount do app.menu.focus = max(rowCount-1, 0)
+	panel := MenuSavePanelRect(rowCount)
 	previous := app.menu.focus
-	MenuNavVertical(&app.menu.focus, SAVE_SLOT_COUNT)
-	for index in 0..<SAVE_SLOT_COUNT {
+	MenuNavVertical(&app.menu.focus, rowCount)
+	for index in 0..<rowCount {
 		MenuHoverFocus(MenuSaveSlotRect(panel, index), index, &app.menu.focus)
 	}
 	if app.menu.focus != previous {
 		app.menu.confirm = .None
 		AppSetStatus(app, "")
 	}
-	for index in 0..<SAVE_SLOT_COUNT {
+	for index in 0..<rowCount {
 		if AppMenuClicked(MenuSaveSlotRect(panel, index), true) {
 			app.menu.focus = index
 			app.menu.confirm = .None
@@ -1483,26 +1522,44 @@ MenuUpdateLoadGame :: proc(app: ^App) {
 		}
 	}
 	selected := app.menu.focus
-	valid := app.saveSlotValid[selected]
+	_, valid, seed, autosave := MenuSaveRowHeader(app, selected, true)
 	if AppMenuClicked(MenuSavePrimaryRect(panel), valid) || (valid && MenuConfirmPressed()) {
 		AudioPlayClick()
-		when ONLINE_ENABLED {
-			if app.hostLoad {
-				AppHostLoadedSave(app, selected)
+		if autosave {
+			when ONLINE_ENABLED {
+				if app.hostLoad {
+					AppHostLoadedAutosave(app, seed)
+				} else {
+					AppLoadAutosave(app, seed)
+				}
+			} else {
+				AppLoadAutosave(app, seed)
+			}
+		} else {
+			when ONLINE_ENABLED {
+				if app.hostLoad {
+					AppHostLoadedSave(app, selected)
+				} else {
+					AppLoadSave(app, selected)
+				}
 			} else {
 				AppLoadSave(app, selected)
 			}
-		} else {
-			AppLoadSave(app, selected)
 		}
 		return
 	}
 	if (AppMenuClicked(MenuSaveDeleteRect(panel), valid) || (valid && rl.IsKeyPressed(.DELETE))) &&
 		valid {
 		if app.menu.confirm == .Delete {
-			_ = SaveSlotDelete(selected)
+			if autosave {
+				_ = SaveAutosaveDelete(seed)
+			} else {
+				_ = SaveSlotDelete(selected)
+			}
 			app.menu.confirm = .None
 			AppRefreshSaveSlots(app)
+			rowCount = MenuSaveRowCount(app, true)
+			if app.menu.focus >= rowCount do app.menu.focus = max(rowCount-1, 0)
 			AppSetStatus(app, "Save deleted.")
 			AudioPlayClick()
 		} else {
@@ -1519,10 +1576,10 @@ MenuUpdateLoadGame :: proc(app: ^App) {
 
 MenuDrawSaveOverlay :: proc(app: ^App) {
 	MenuDrawDim(175)
-	panel := MenuSavePanelRect()
+	panel := MenuSavePanelRect(SAVE_SLOT_COUNT)
 	MenuDrawPanelFrame(panel)
 	MenuDrawPanelTitle("SAVE GAME", panel)
-	MenuDrawSaveSlots(app, panel)
+	MenuDrawSaveSlots(app, panel, false)
 	s := MenuScale()
 	selected := app.menu.focus
 	overwrite := app.saveSlotValid[selected]
@@ -1556,7 +1613,7 @@ MenuUpdateSaveOverlay :: proc(app: ^App) {
 		AppSetStatus(app, "")
 		return
 	}
-	panel := MenuSavePanelRect()
+	panel := MenuSavePanelRect(SAVE_SLOT_COUNT)
 	previous := app.menu.focus
 	MenuNavVertical(&app.menu.focus, SAVE_SLOT_COUNT)
 	for index in 0..<SAVE_SLOT_COUNT {
