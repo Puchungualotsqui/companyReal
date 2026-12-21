@@ -147,6 +147,9 @@ Network :: struct {
 	relayErrorSet:          bool,
 	baseConfig:             SessionConfig,
 	remoteMask:             bit_set[0..<KINGDOMS_CAPACITY],
+	seatNames:              [KINGDOMS_CAPACITY]PlayerName,
+	seatNameLens:           [KINGDOMS_CAPACITY]u8,
+	localSeatChanged:       bool,
 	peers:                  [NET_MAX_PLAYERS]NetPeer,
 	matchStarted:           bool,
 	lastHostTickSent:       u64,
@@ -341,8 +344,12 @@ NetworkHostStart :: proc(n: ^Network, w: ^World, matchId: i64, relayUrl: string,
 	copy(n.token[:], token)
 	n.reconnectTokenSet = false
 	n.baseConfig = WorldSessionConfig(w)
-	n.remoteMask = w.humanKingdoms
-	if w.playerKingdom >= 0 do n.remoteMask -= {w.playerKingdom}
+	// Every non-host realm can be claimed by a remote player in the lobby.
+	n.remoteMask = {}
+	for kingdom in 0 ..< KINGDOMS_CAPACITY {
+		if w.kingdomUsed[kingdom] do n.remoteMask += {kingdom}
+	}
+	if !n.baseConfig.spectator && w.playerKingdom >= 0 do n.remoteMask -= {w.playerKingdom}
 	if NetworkHostExpectedCount(n) > NET_MAX_PLAYERS {
 		n.role = .None
 		return false
@@ -402,6 +409,136 @@ NetworkPeerSetName :: proc(peer: ^NetPeer, name: []u8) {
 	peer.name = {}
 	if length > 0 do copy(peer.name[:length], name[:length])
 	peer.nameLen = u8(length)
+}
+
+NetworkNameEqual :: proc(a, b: []u8) -> bool {
+	if len(a) != len(b) do return false
+	for index in 0..<len(a) {
+		ca := a[index]
+		cb := b[index]
+		if ca >= 'A' && ca <= 'Z' do ca += 32
+		if cb >= 'A' && cb <= 'Z' do cb += 32
+		if ca != cb do return false
+	}
+	return true
+}
+
+NetworkSeatSetName :: proc(n: ^Network, kingdom: int, name: []u8, length: int) {
+	if kingdom < 0 || kingdom >= KINGDOMS_CAPACITY do return
+	count := clamp(length, 0, PLAYER_NAME_MAX)
+	n.seatNames[kingdom] = {}
+	n.seatNameLens[kingdom] = u8(count)
+	if count > 0 && len(name) >= count {
+		copy(n.seatNames[kingdom][:count], name[:count])
+	}
+}
+
+NetworkHostSeatOccupied :: proc(n: ^Network, kingdom: int) -> bool {
+	for peer in n.peers {
+		if peer.connected && peer.assigned && !peer.spectator && peer.kingdom == kingdom {
+			return true
+		}
+	}
+	return false
+}
+
+NetworkHostPickJoinSeat :: proc(n: ^Network, name: []u8) -> int {
+	matched := -1
+	aiSeat := -1
+	reservedSeat := -1
+	anySeat := -1
+	for kingdom in 0..<KINGDOMS_CAPACITY {
+		if !(kingdom in n.remoteMask) do continue
+		if NetworkHostSeatOccupied(n, kingdom) do continue
+		length := int(n.seatNameLens[kingdom])
+		if length > 0 {
+			if NetworkNameEqual(n.seatNames[kingdom][:length], name) do matched = kingdom
+			if reservedSeat < 0 do reservedSeat = kingdom
+		} else if aiSeat < 0 {
+			aiSeat = kingdom
+		}
+		if anySeat < 0 do anySeat = kingdom
+	}
+	if matched >= 0 do return matched
+	if aiSeat >= 0 do return aiSeat
+	if reservedSeat >= 0 do return reservedSeat
+	return anySeat
+}
+
+NetworkHostSeatMask :: proc(n: ^Network, w: ^World) -> bit_set[0..<KINGDOMS_CAPACITY] {
+	mask: bit_set[0..<KINGDOMS_CAPACITY]
+	if n == nil || w == nil do return mask
+	host := int(n.baseConfig.localKingdom)
+	if !n.baseConfig.spectator && host >= 0 && host < KINGDOMS_CAPACITY && w.kingdomUsed[host] {
+		mask += {host}
+	}
+	for peer in n.peers {
+		if !peer.connected || !peer.assigned || peer.spectator do continue
+		if peer.kingdom < 0 || peer.kingdom >= KINGDOMS_CAPACITY do continue
+		if !w.kingdomUsed[peer.kingdom] do continue
+		mask += {peer.kingdom}
+	}
+	return mask
+}
+
+NetworkHostApplySeats :: proc(n: ^Network, w: ^World) {
+	if n == nil || n.role != .Host do return
+	mask := NetworkHostSeatMask(n, w)
+	n.baseConfig.humanKingdoms = mask
+	if w == nil do return
+	w.humanKingdoms = mask
+	n.remoteMask = {}
+	for kingdom in 0..<KINGDOMS_CAPACITY {
+		if w.kingdomUsed[kingdom] do n.remoteMask += {kingdom}
+	}
+	host := int(n.baseConfig.localKingdom)
+	if !n.baseConfig.spectator && host >= 0 && host < KINGDOMS_CAPACITY do n.remoteMask -= {host}
+	for kingdom in 0..<KINGDOMS_CAPACITY {
+		if !w.kingdomUsed[kingdom] do continue
+		if kingdom in mask {
+			WorldReturnKingdomToHuman(w, kingdom)
+		} else {
+			keepAI := false
+			switch &controller in w.controllers[kingdom] {
+			case AIBrain:
+				keepAI = true
+			case LearnedBrain:
+				keepAI = true
+			case Human, NetworkAI:
+			}
+			if !keepAI {
+				w.controllers[kingdom] = AIBrain{}
+				AIStateInit(w, kingdom)
+			}
+		}
+	}
+}
+
+NetworkHostSendSeatAssign :: proc(n: ^Network, client: wsserver.RelayPeerID, peer: ^NetPeer) {
+	config := n.baseConfig
+	config.localKingdom = peer.spectator ? -1 : i8(peer.kingdom)
+	config.spectator = peer.spectator
+	config.displayName = n.localName
+	config.displayNameLen = n.localNameLen
+	buffer: [SESSION_PACKET_HEADER_BYTES+128]u8
+	used, encoded := SessionEncodeSeatAssignPacket(buffer[:], config)
+	if encoded do _ = NetworkHostSendRaw(n, client, 0, buffer[:used])
+}
+
+NetworkHostBroadcastSeatConfigs :: proc(n: ^Network) {
+	if n == nil || n.role != .Host do return
+	for peerIndex in 0..<len(n.peers) {
+		peer := &n.peers[peerIndex]
+		if !peer.connected || !peer.assigned || !peer.ready do continue
+		NetworkHostSendSeatAssign(n, peer.client, peer)
+	}
+}
+
+NetworkHostSyncSeats :: proc(n: ^Network, w: ^World) {
+	if n == nil || n.role != .Host do return
+	NetworkHostApplySeats(n, w)
+	NetworkHostBroadcastSeatConfigs(n)
+	NetworkHostBroadcastRoster(n)
 }
 
 NetworkHostSendSessionWelcome :: proc(n: ^Network, client: wsserver.RelayPeerID, peer: ^NetPeer) {
@@ -515,6 +652,7 @@ NetworkClientStart :: proc(n: ^Network, matchId: i64, relayUrl: string) -> bool 
 	n.clientPeerId = 0
 	n.reconnectTokenSet = false
 	n.resuming = false
+	n.localSeatChanged = false
 	n.clientPhase = .Connecting
 	n.welcomeReady = false
 	n.hostTickSeen = false
@@ -696,6 +834,9 @@ NetworkStop :: proc(n: ^Network) {
 	n.desyncCount = 0
 	n.roster = {}
 	n.rosterCount = 0
+	n.seatNames = {}
+	n.seatNameLens = {}
+	n.localSeatChanged = false
 	for &peer in n.peers do peer = NetPeer{kingdom = -1}
 }
 
@@ -912,6 +1053,10 @@ NetworkPeerDisconnect :: proc(n: ^Network, w: ^World, client: wsserver.RelayPeer
 			peer.client = 0
 			peer.connectSince = 0
 		}
+		if n.role == .Host && !n.matchStarted {
+			NetworkHostApplySeats(n, w)
+			NetworkHostBroadcastSeatConfigs(n)
+		}
 		if n.role == .Host do NetworkHostBroadcastRoster(n)
 		return
 	}
@@ -1028,11 +1173,13 @@ NetworkHostSendResyncChunks :: proc(n: ^Network, w: ^World) {
 // --- session messages --------------------------------------------------------
 
 NetworkHostConfigAssignKingdom :: proc(n: ^Network, peer: ^NetPeer, peerIndex: int, config: SessionConfig) -> (kingdom: int, ok: bool) {
-	if !SessionConfigCompatible(n.baseConfig, config) do return -1, false
+	if !SessionConfigCoreCompatible(n.baseConfig, config) do return -1, false
 	if config.spectator || peer.spectator do return -1, false
 	kingdom = int(config.localKingdom)
 	if kingdom < 0 || kingdom >= KINGDOMS_CAPACITY do return -1, false
-	if !(kingdom in n.baseConfig.humanKingdoms) do return -1, false
+	allowed := kingdom in n.baseConfig.humanKingdoms
+	if !n.matchStarted && (kingdom in n.remoteMask) do allowed = true
+	if !allowed do return -1, false
 	if kingdom == int(n.baseConfig.localKingdom) do return -1, false
 	if peer.assigned {
 		if peer.kingdom != kingdom do return -1, false
@@ -1074,7 +1221,7 @@ NetworkHostHandleMessage :: proc(n: ^Network, w: ^World, client: wsserver.RelayP
 			NetworkHostSendSessionWelcome(n, client, peer)
 			return
 		}
-		if n.matchStarted && !spectator && n.baseConfig.replayTick == 0 {
+		if n.matchStarted && !spectator {
 			NetworkHostReject(n, client, .Full)
 			return
 		}
@@ -1091,7 +1238,7 @@ NetworkHostHandleMessage :: proc(n: ^Network, w: ^World, client: wsserver.RelayP
 			NetworkHostBroadcastRoster(n)
 			return
 		}
-		slot := NetworkFindFreeSlot(n)
+		slot := NetworkHostPickJoinSeat(n, name)
 		if slot < 0 {
 			NetworkHostReject(n, client, .Full)
 			return
@@ -1102,7 +1249,10 @@ NetworkHostHandleMessage :: proc(n: ^Network, w: ^World, client: wsserver.RelayP
 		peer.completedTick = 0
 		peer.tickSeen = false
 		peer.resyncing = false
+		NetworkSeatSetName(n, slot, peer.name[:int(peer.nameLen)], int(peer.nameLen))
+		NetworkHostApplySeats(n, w)
 		NetworkHostSendSessionWelcome(n, client, peer)
+		NetworkHostBroadcastSeatConfigs(n)
 		NetworkHostBroadcastRoster(n)
 	case .Config:
 		config, _, decoded := SessionConfigDecode(payload)
@@ -1148,7 +1298,11 @@ NetworkHostHandleMessage :: proc(n: ^Network, w: ^World, client: wsserver.RelayP
 			peer.assigned = true
 			peer.kingdom = kingdom
 			peer.ready = true
-			if w != nil && kingdom >= 0 do WorldReturnKingdomToHuman(w, kingdom)
+			if kingdom >= 0 {
+				NetworkSeatSetName(n, kingdom, peer.name[:int(peer.nameLen)], int(peer.nameLen))
+			}
+			NetworkHostApplySeats(n, w)
+			NetworkHostBroadcastSeatConfigs(n)
 			NetworkHostBroadcastRoster(n)
 			if n.matchStarted {
 				if w != nil && peer.reportHashSet do NetworkHostStartRejoinResync(n, w, peerIndex)
@@ -1167,16 +1321,29 @@ NetworkHostHandleMessage :: proc(n: ^Network, w: ^World, client: wsserver.RelayP
 			return
 		}
 		expectedLocal := peer.spectator ? -1 : peer.kingdom
-		if int(config.localKingdom) != expectedLocal {
+		localOk := int(config.localKingdom) == expectedLocal
+		if !localOk && !n.matchStarted && !peer.spectator {
+			// A seat change can race the client's original welcome ack.
+			stale := int(config.localKingdom)
+			if stale >= 0 && stale < KINGDOMS_CAPACITY && (stale in n.remoteMask) {
+				localOk = true
+			}
+		}
+		if !localOk {
 			NetworkHostReject(n, client, .ConfigMismatch)
 			return
 		}
-		if !SessionConfigCompatible(n.baseConfig, config) {
+		if !SessionConfigCoreCompatible(n.baseConfig, config) {
 			NetworkHostReject(n, client, .ConfigMismatch)
 			return
 		}
 		peer.ready = true
 		NetworkPeerSetName(peer, name)
+		if !n.matchStarted && !peer.spectator &&
+			(int(config.localKingdom) != peer.kingdom ||
+				config.humanKingdoms != n.baseConfig.humanKingdoms) {
+			NetworkHostSendSeatAssign(n, client, peer)
+		}
 		NetworkHostBroadcastRoster(n)
 		if peer.spectator && n.matchStarted && w != nil {
 			_ = NetworkHostStartResync(n, w, peerIndex, 0)
@@ -1257,7 +1424,7 @@ NetworkHostHandleMessage :: proc(n: ^Network, w: ^World, client: wsserver.RelayP
 		peer.rejoinAwaiting = false
 		NetworkPeerClearResync(peer)
 		if w != nil do w.desyncDetected = false
-	case .Welcome, .Reject, .ResyncBegin, .ResyncChunk, .Roster:
+	case .Welcome, .Reject, .ResyncBegin, .ResyncChunk, .Roster, .SeatAssign:
 	}
 }
 
@@ -1365,6 +1532,29 @@ NetworkClientHandleMessage :: proc(n: ^Network, w: ^World, data: []u8) {
 		if !decoded do return
 		n.rosterCount = count
 		for index in 0 ..< count do n.roster[index] = entries[index]
+	case .SeatAssign:
+		config, _, decoded := SessionConfigDecode(payload)
+		if !decoded || !NetClientConfigValid(config) do return
+		if !SessionConfigCoreCompatible(n.clientConfig, config) do return
+		config.displayName = n.localName
+		config.displayNameLen = n.localNameLen
+		n.clientConfig = config
+		n.baseConfig = config
+		if w != nil && n.welcomeReady {
+			savedGameOver := w.gameOver
+			savedWinner := w.winnerKingdom
+			WorldConfigureRemoteGame(
+				w,
+				config.humanKingdoms,
+				int(config.localKingdom),
+				config.spectator,
+			)
+			w.gameOver = savedGameOver
+			w.winnerKingdom = savedWinner
+			w.kingdomColors = config.kingdomColors
+			FogUpdate(w)
+			n.localSeatChanged = true
+		}
 	case .Join, .Config, .Report, .ResyncDone, .ResyncRequest, .ResyncProgress:
 	}
 }
@@ -1641,7 +1831,8 @@ NetworkComputeTickGate :: proc(n: ^Network, w: ^World) {
 	}
 	now := NetworkNowNs()
 	if n.migrationHold {
-		if n.role == .Client && n.holdSinceNs != 0 && now-n.holdSinceNs >= NETWORK_RESYNC_TIMEOUT_NS {
+		if n.role == .Client && !n.hostResyncActive && n.holdSinceNs != 0 &&
+			now-n.holdSinceNs >= NETWORK_RESYNC_TIMEOUT_NS {
 			n.clientPhase = .Disconnected
 		}
 		w.networkTickAllowed = false

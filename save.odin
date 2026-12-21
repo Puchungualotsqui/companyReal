@@ -7,7 +7,7 @@ import "core:time"
 SAVE_DIR :: "saves"
 SAVE_SLOT_COUNT :: 6
 SAVE_MAGIC :: u32(0x43525356)
-SAVE_VERSION :: u32(1)
+SAVE_VERSION :: u32(2)
 SAVE_PATH_MAX :: 64
 
 SaveControllerKind :: enum u8 {
@@ -41,6 +41,8 @@ SaveHeader :: struct {
 	simulationTick: u64,
 	savedUnix:      i64,
 	controllers:    [KINGDOMS_CAPACITY]SaveController,
+	seatNames:      [KINGDOMS_CAPACITY]PlayerName,
+	seatNameLens:   [KINGDOMS_CAPACITY]u8,
 }
 
 SaveSlotPath :: proc(slot: int, buffer: []u8) -> string {
@@ -51,7 +53,12 @@ SaveEnsureDirectory :: proc() {
 	if !os.exists(SAVE_DIR) do _ = os.make_directory(SAVE_DIR)
 }
 
-SaveSlotWrite :: proc(w: ^World, colorIndex, slot: int) -> bool {
+SaveSlotWrite :: proc(
+	w: ^World,
+	colorIndex, slot: int,
+	seatNames: [KINGDOMS_CAPACITY]PlayerName,
+	seatNameLens: [KINGDOMS_CAPACITY]u8,
+) -> bool {
 	if w == nil || slot < 0 || slot >= SAVE_SLOT_COUNT do return false
 	snapshot: [dynamic]u8
 	defer delete(snapshot)
@@ -78,6 +85,8 @@ SaveSlotWrite :: proc(w: ^World, colorIndex, slot: int) -> bool {
 		dayNumber      = i32(w.dayNumber),
 		simulationTick = w.simulationTick,
 		savedUnix      = time.to_unix_seconds(time.now()),
+		seatNames      = seatNames,
+		seatNameLens   = seatNameLens,
 	}
 	for kingdom in 0..<KINGDOMS_CAPACITY {
 		switch &controller in w.controllers[kingdom] {

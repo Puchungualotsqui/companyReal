@@ -2,10 +2,11 @@ package main
 
 import "core:fmt"
 import "d32"
+import rl "vendor:raylib"
 
 // Session protocol and command wire format. The protocol version is exchanged
 // with the seed so peers reject incompatible builds before simulating.
-SESSION_PROTOCOL_VERSION :: u32(7)
+SESSION_PROTOCOL_VERSION :: u32(8)
 // Commands from peers arrive a couple of ticks ahead of the tick they affect.
 SESSION_INPUT_DELAY_TICKS :: u64(2)
 
@@ -26,6 +27,7 @@ SessionConfig :: struct {
 	replayAI:        bool, // Replays recompute AI controllers before replayTick
 	width, height:   u32,
 	kingdomCount:    u8,
+	kingdomColors:   [KINGDOMS_CAPACITY]rl.Color, // Locked realm colours
 	humanKingdoms:   bit_set[0..<KINGDOMS_CAPACITY], // Shared ownership
 	localKingdom:    i8, // -1 for spectators
 	spectator:       bool,
@@ -51,14 +53,15 @@ WorldSessionConfig :: proc(w: ^World) -> SessionConfig {
 		width = u32(w.maxX),
 		height = u32(w.maxY),
 		kingdomCount = count,
+		kingdomColors = w.kingdomColors,
 		humanKingdoms = w.humanKingdoms,
 		localKingdom = local,
 		spectator = WorldIsSpectating(w),
 	}
 }
 
-// Peers must agree on the protocol and initial world before exchanging commands.
-SessionConfigCompatible :: proc(a, b: SessionConfig) -> bool {
+// Core fields exclude seat ownership, which the host may reassign in the lobby.
+SessionConfigCoreCompatible :: proc(a, b: SessionConfig) -> bool {
 	return a.protocolVersion == b.protocolVersion &&
 		a.seed == b.seed &&
 		a.generationHash == b.generationHash &&
@@ -68,8 +71,12 @@ SessionConfigCompatible :: proc(a, b: SessionConfig) -> bool {
 		a.replayAI == b.replayAI &&
 		a.width == b.width &&
 		a.height == b.height &&
-		a.kingdomCount == b.kingdomCount &&
-		a.humanKingdoms == b.humanKingdoms
+		a.kingdomCount == b.kingdomCount
+}
+
+// Peers must agree on the protocol and initial world before exchanging commands.
+SessionConfigCompatible :: proc(a, b: SessionConfig) -> bool {
+	return SessionConfigCoreCompatible(a, b) && a.humanKingdoms == b.humanKingdoms
 }
 
 // Shared fields only: every peer must produce the same value.
@@ -451,6 +458,12 @@ SessionConfigEncode :: proc(buf: []u8, config: SessionConfig) -> (used: int, ok:
 	WirePutU32(&writer, config.width)
 	WirePutU32(&writer, config.height)
 	WirePutU8(&writer, config.kingdomCount)
+	for color in config.kingdomColors {
+		WirePutU8(&writer, color.r)
+		WirePutU8(&writer, color.g)
+		WirePutU8(&writer, color.b)
+		WirePutU8(&writer, color.a)
+	}
 	WirePutU8(&writer, transmute(u8)config.humanKingdoms)
 	WirePutU8(&writer, u8(config.localKingdom))
 	WirePutBool(&writer, config.spectator)
@@ -481,6 +494,7 @@ SessionPacketKind :: enum u8 {
 	ResyncDone     = 11,
 	ResyncProgress = 12,
 	Roster         = 13,
+	SeatAssign     = 14,
 }
 
 RosterEntry :: struct {
@@ -496,6 +510,18 @@ SessionEncodeConfigPacket :: proc(buf: []u8, config: SessionConfig) -> (used: in
 	if !payloadOk do return 0, false
 	writer := WireWrite{buf = buf, ok = true}
 	WirePutU8(&writer, u8(SessionPacketKind.Config))
+	WirePutU32(&writer, SESSION_PROTOCOL_VERSION)
+	WirePutU32(&writer, u32(payloadUsed))
+	if !writer.ok do return 0, false
+	return SESSION_PACKET_HEADER_BYTES+payloadUsed, true
+}
+
+SessionEncodeSeatAssignPacket :: proc(buf: []u8, config: SessionConfig) -> (used: int, ok: bool) {
+	if len(buf) < SESSION_PACKET_HEADER_BYTES do return 0, false
+	payloadUsed, payloadOk := SessionConfigEncode(buf[SESSION_PACKET_HEADER_BYTES:], config)
+	if !payloadOk do return 0, false
+	writer := WireWrite{buf = buf, ok = true}
+	WirePutU8(&writer, u8(SessionPacketKind.SeatAssign))
 	WirePutU32(&writer, SESSION_PROTOCOL_VERSION)
 	WirePutU32(&writer, u32(payloadUsed))
 	if !writer.ok do return 0, false
@@ -628,7 +654,7 @@ WorldReceiveSessionPacket :: proc(w: ^World, buf: []u8) -> bool {
 		if !reader.ok do return false
 		WorldCheckPeerHash(w, tick, hash)
 		return true
-	case .Join, .Welcome, .Tick, .Reject, .ResyncRequest, .ResyncBegin, .ResyncChunk, .Report, .ResyncDone, .ResyncProgress, .Roster:
+	case .Join, .Welcome, .Tick, .Reject, .ResyncRequest, .ResyncBegin, .ResyncChunk, .Report, .ResyncDone, .ResyncProgress, .Roster, .SeatAssign:
 		return false
 	}
 	return false
@@ -685,6 +711,14 @@ SessionConfigDecode :: proc(buf: []u8) -> (config: SessionConfig, used: int, ok:
 	config.width = WireGetU32(&reader)
 	config.height = WireGetU32(&reader)
 	config.kingdomCount = WireGetU8(&reader)
+	for index in 0..<KINGDOMS_CAPACITY {
+		config.kingdomColors[index] = rl.Color{
+			WireGetU8(&reader),
+			WireGetU8(&reader),
+			WireGetU8(&reader),
+			WireGetU8(&reader),
+		}
+	}
 	humanMask := WireGetU8(&reader)
 	config.humanKingdoms = transmute(bit_set[0..<KINGDOMS_CAPACITY])humanMask
 	config.localKingdom = i8(WireGetU8(&reader))

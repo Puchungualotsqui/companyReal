@@ -1534,7 +1534,8 @@ MenuUpdateSaveOverlay :: proc(app: ^App) {
 			return
 		}
 		app.menu.confirm = .None
-		if SaveSlotWrite(app.world, app.config.colorIndex, selected) {
+		seatNames, seatNameLens := AppCollectSeatNames(app)
+		if SaveSlotWrite(app.world, app.config.colorIndex, selected, seatNames, seatNameLens) {
 			AppRefreshSaveSlots(app)
 			AppSetStatus(app, "Saved.")
 		} else {

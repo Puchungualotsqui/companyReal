@@ -1,18 +1,12 @@
 # Things to do
-- RL AI: shared contract, in-game `LearnedBrain`, deterministic model-pool assignment, advanced units, expansion, and hybrid scripted fallback are implemented; the contract now covers the whole player tool set (real estate, research, orders, defence, fusion), so the next step is a trained batch on it
-- Menu: Civilization-style player slots with add/remove and AI/Remote toggles are implemented; remote slots now use a WebSocket lockstep session and the host runs every AI controller (scripted and learned RL) and streams its commands to peers
-- save and load
  
 # Ideas
 
 # Bugs
-- Shadow of home/house is a bit lower. I think we should recheck all building shadows. Also shadows of units jumping is not excellent.
-- We need to stress test defense of towns, I have seen attacking indenpendent towns that they don't defend it completly. The attacking units are in the area of the town and even atacking the townhall and the I don't know if get stuck on the back of the townhall or not even detect him. Because I have seen that they are even idle most of the time.
 
 # Corrections
 
 # Things to check
-- Easy to see what kingdom is from the town defended or attacked in the townhall options and by arrows color when town selected
 
 ## Clarifications and reminders
 - Water is a wall until a realm earns the right to cross it. Turtles swim natively; military units need `Sea Power`; civilians and explorers need `Coastal Boats` *and* at least one coastal town. Two kingdoms only meet when their holdings share a spatial chunk, so an isolated island realm has to leave home before anything can happen. That is why the founding hall grants the first Crown Insight, why a stranded AI researches Seafaring first, why it sends an explorer to sea, why it looks for the next town site across water, and why it raids the independent towns around its capital: the raid is what takes its army out where a neighbour can be met.

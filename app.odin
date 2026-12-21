@@ -134,6 +134,8 @@ App :: struct {
 	attract:         AttractMode,
 	hostSetup:       bool,
 	hostLoad:        bool,
+	lobbyDragPeer:   int,
+	lobbySeatPeer:   int,
 	saveSlots:       [SAVE_SLOT_COUNT]SaveHeader,
 	saveSlotValid:   [SAVE_SLOT_COUNT]bool,
 	displayName:     string,
@@ -189,6 +191,8 @@ AppInit :: proc() -> App {
 		app.config.slots[index] = AIPlayer{}
 	}
 	app.config.slots[0] = LocalPlayer{}
+	app.lobbyDragPeer = -1
+	app.lobbySeatPeer = -1
 	app.masterUrl, app.relayUrl, app.advertiseAddress, app.tlsCaCertPath, app.displayName, app.joinSpectator = RestConfigFromArgs()
 	if len(app.displayName) == 0 do app.displayName = "Player"
 	if len(app.displayName) > PLAYER_NAME_MAX do app.displayName = app.displayName[:PLAYER_NAME_MAX]
@@ -286,6 +290,40 @@ AppLeaveMatch :: proc(app: ^App) {
 	app.menu.pausePage = .Root
 }
 
+AppWorldUsedMask :: proc(w: ^World) -> (mask, count: int) {
+	if w == nil do return
+	for kingdom in 0..<KINGDOMS_CAPACITY {
+		if !w.kingdomUsed[kingdom] || kingdom >= APP_MAX_PLAYERS do continue
+		mask |= 1 << uint(kingdom)
+		count += 1
+	}
+	return
+}
+
+AppCollectSeatNames :: proc(app: ^App) -> (
+	names: [KINGDOMS_CAPACITY]PlayerName,
+	lens: [KINGDOMS_CAPACITY]u8,
+) {
+	if app.world == nil do return
+	local := app.world.playerKingdom
+	if local >= 0 && local < KINGDOMS_CAPACITY {
+		length := min(len(app.displayName), PLAYER_NAME_MAX)
+		if length > 0 {
+			copy(names[local][:length], app.displayName[:length])
+			lens[local] = u8(length)
+		}
+	}
+	if app.world.networkActive && app.net.role == .Host {
+		for peer in app.net.peers {
+			if !peer.connected || !peer.assigned || peer.spectator do continue
+			if peer.kingdom < 0 || peer.kingdom >= KINGDOMS_CAPACITY do continue
+			names[peer.kingdom] = peer.name
+			lens[peer.kingdom] = peer.nameLen
+		}
+	}
+	return
+}
+
 AppStartGame :: proc(app: ^App) -> bool {
 	if app.config.playerCount < 2 do return false
 	AppEndGame(app)
@@ -317,19 +355,15 @@ AppStartGame :: proc(app: ^App) -> bool {
 	}
 
 	localKingdom := app.config.spectator ? -1 : 0
-	humanKingdoms: bit_set[0..<KINGDOMS_CAPACITY]
-	if localKingdom >= 0 do humanKingdoms += {localKingdom}
-	for slot in 0 ..< kingdomCount {
-		if _, isRemote := app.config.slots[slot].(RemotePlayer); isRemote {
-			humanKingdoms += {slot}
-		}
-	}
+	// Remote seats are only filled once players join the host lobby.
+	localMask: bit_set[0..<KINGDOMS_CAPACITY]
+	if localKingdom >= 0 do localMask += {localKingdom}
 	localColor := KINGDOM_COLOR_PALETTE[
 		clamp(app.config.colorIndex, 0, len(KINGDOM_COLOR_PALETTE)-1)
 	]
 	AssignKingdomColors(localKingdom, localColor, &world.kingdomColors)
 	// Non-human kingdoms get a random AI brain from the match seed.
-	WorldConfigureGame(world, humanKingdoms, localKingdom, app.config.spectator)
+	WorldConfigureGame(world, localMask, localKingdom, app.config.spectator)
 	// The host owns every AI brain, including learned policies.
 	WorldInstallLearnedBrains(world)
 	FogUpdate(world)
@@ -342,14 +376,7 @@ AppStartGame :: proc(app: ^App) -> bool {
 			AppSetStatus(app, "Master and relay servers are required to host.")
 			return false
 		}
-		humanMask := 0
-		humanCount := 0
-		for kingdom in 0 ..< KINGDOMS_CAPACITY {
-			if kingdom in humanKingdoms {
-				humanMask |= 1 << uint(kingdom)
-				humanCount += 1
-			}
-		}
+		humanMask, humanCount := AppWorldUsedMask(world)
 		if app.restWorker == nil || !RestWorkerEnqueueRegister(
 			app.restWorker,
 			app.masterUrl,
@@ -427,6 +454,7 @@ AppStartNetworkClient :: proc(app: ^App) -> bool {
 	world.replayTick = config.replayTick
 	world.replayHumans = config.replayHumans
 	world.replayAI = config.replayAI
+	world.kingdomColors = config.kingdomColors
 	WorldConfigureRemoteGame(world, config.humanKingdoms, localKingdom, spectator)
 	FogUpdate(world)
 	world.networkActive = true
@@ -444,7 +472,6 @@ AppStartNetworkClient :: proc(app: ^App) -> bool {
 	AttractRelease(&app.attract)
 	SessionLog(world)
 	if config.replayTick > 0 {
-		NetworkBeginHold(&app.net)
 		_ = NetworkClientSendReport(&app.net, world)
 	}
 	return true
@@ -570,6 +597,7 @@ ResyncInitWorker :: proc(data: rawptr) {
 		newWorld.replayTick = job.config.replayTick
 		newWorld.replayHumans = job.config.replayHumans
 		newWorld.replayAI = job.config.replayAI
+		newWorld.kingdomColors = job.config.kingdomColors
 		if job.snapshotTick > 0 {
 			newWorld.gameOver = savedGameOver
 			newWorld.winnerKingdom = savedWinner
@@ -666,6 +694,7 @@ AppResyncHandOverToNetwork :: proc(job: ^ResyncJob) {
 	)
 	job.world.gameOver = savedGameOver
 	job.world.winnerKingdom = savedWinner
+	job.world.kingdomColors = job.config.kingdomColors
 	job.world.networkActive = true
 	job.world.networkHost = false
 	job.world.networkTickAllowed = false
@@ -1007,15 +1036,15 @@ AppPollRestWorker :: proc(app: ^App) {
 			AppSetStatus(app, "Could not reach the relay server.")
 			return
 		}
-		if app.world.replayTick > 0 {
-			NetworkHostBeginMatch(&app.net)
-			AppSetStatus(app, "")
-			app.state = .Playing
-			AppSetNotice(app, "Hosting saved match.", 4.0)
-			return
-		}
+		NetworkHostApplySeats(&app.net, app.world)
+		app.lobbyDragPeer = -1
+		app.lobbySeatPeer = -1
 		app.state = .HostLobby
-		AppSetStatus(app, "Waiting for remote players...")
+		if app.world.replayTick > 0 {
+			AppSetStatus(app, "Loaded match. Assign seats, then start.")
+		} else {
+			AppSetStatus(app, "Waiting for remote players...")
+		}
 		return
 	}
 	startOk, startDone := RestWorkerTakeStart(app.restWorker)
@@ -1024,6 +1053,13 @@ AppPollRestWorker :: proc(app: ^App) {
 		if startOk {
 			app.startRetryAt = 0
 			NetworkHostBeginMatch(&app.net)
+			if app.world != nil && app.world.replayTick > 0 {
+				for index in 0 ..< len(app.net.peers) {
+					peer := &app.net.peers[index]
+					if !peer.connected || !peer.assigned || !peer.ready do continue
+					_ = NetworkHostStartResync(&app.net, app.world, index, 0)
+				}
+			}
 			AppSetStatus(app, "")
 			app.state = .Playing
 		} else {
@@ -1226,6 +1262,11 @@ AppUpdate :: proc(app: ^App, deltaTime: f32) {
 			NetworkComputeTickGate(&app.net, app.world)
 		}
 		worldStamp := ProfilerBegin("World")
+		if app.net.localSeatChanged {
+			app.net.localSeatChanged = false
+			app.view.ui = {}
+			FogUpdate(app.world)
+		}
 		WorldUpdate(app.world, deltaTime)
 		ProfilerEnd(worldStamp)
 		if app.world.networkActive && app.world.playerKingdom >= 0 &&
@@ -1242,11 +1283,12 @@ AppUpdate :: proc(app: ^App, deltaTime: f32) {
 			return
 		}
 		viewStamp := ProfilerBegin("View")
+		clientWaiting := app.world.networkActive && app.net.role == .Client && !app.net.hostTickSeen
 		WorldViewUpdate(
 			app.world,
 			&app.view,
 			deltaTime,
-			(!app.world.networkActive || app.overlay == .None) && !suppressUI,
+			(!app.world.networkActive || app.overlay == .None) && !suppressUI && !clientWaiting,
 		)
 		ProfilerEnd(viewStamp)
 		if app.world.networkActive {
@@ -1326,6 +1368,32 @@ AppDraw :: proc(app: ^App) {
 				app.world != nil && app.world.networkHost,
 			)
 		case .None:
+			if app.world.networkActive && app.net.role == .Client && !app.net.hostTickSeen {
+				MenuDrawDim(120)
+				s := MenuScale()
+				centerX := f32(rl.GetScreenWidth())*0.5
+				title: cstring = "WAITING FOR HOST"
+				detail: cstring = "The match begins when the host starts it."
+				if app.net.hostResyncActive || app.net.hostResyncComplete ||
+					app.resyncJob.active || app.net.migrationHold {
+					title = "CATCHING UP"
+					detail = "Replaying the match history..."
+				}
+				MenuDrawTitleCentered(
+					title,
+					centerX,
+					f32(rl.GetScreenHeight())*0.5-44*s,
+					36*s,
+					UI_COLOR_GOLD,
+				)
+				MenuTextCentered(
+					detail,
+					centerX,
+					f32(rl.GetScreenHeight())*0.5+18*s,
+					18*s,
+					UI_COLOR_DIM,
+				)
+			}
 		}
 	}
 }
@@ -1471,11 +1539,6 @@ AppHostLoadedSave :: proc(app: ^App, slot: int) {
 	world.observerKingdom = savedObserver
 	WorldInstallLearnedBrains(world)
 	AppRestoreControllers(world, header)
-	liveHuman := localMask
-	for kingdom in 0..<KINGDOMS_CAPACITY {
-		if world.kingdomUsed[kingdom] do liveHuman += {kingdom}
-	}
-	world.humanKingdoms = liveHuman
 	if world.replayTick == 0 {
 		world.replayTick = world.simulationTick
 		world.replayHumans = savedHuman
@@ -1487,14 +1550,7 @@ AppHostLoadedSave :: proc(app: ^App, slot: int) {
 	world.networkTickAllowed = false
 	FogUpdate(world)
 
-	humanMask := 0
-	humanCount := 0
-	for kingdom in 0..<KINGDOMS_CAPACITY {
-		if kingdom in liveHuman {
-			humanMask |= 1 << uint(kingdom)
-			humanCount += 1
-		}
-	}
+	humanMask, humanCount := AppWorldUsedMask(world)
 	if app.restWorker == nil || !RestWorkerEnqueueRegister(
 		app.restWorker,
 		app.masterUrl,
@@ -1513,6 +1569,10 @@ AppHostLoadedSave :: proc(app: ^App, slot: int) {
 		return
 	}
 	AppEndGame(app)
+	app.net.seatNames = header.seatNames
+	app.net.seatNameLens = header.seatNameLens
+	app.lobbyDragPeer = -1
+	app.lobbySeatPeer = -1
 	app.world = world
 	app.view = WorldViewInit(world)
 	app.hasGame = true
@@ -1555,35 +1615,341 @@ AppSetupRemoveSlot :: proc(config: ^NewGameConfig, index: int) {
 	config.playerCount -= 1
 }
 
+LobbyLayout :: struct {
+	panel:      rl.Rectangle,
+	scale:      f32,
+	leftX:      f32,
+	rightX:     f32,
+	rightWidth: f32,
+	top:        f32,
+}
+
+AppLobbyLayout :: proc() -> LobbyLayout {
+	s := MenuScale()
+	screenWidth := f32(rl.GetScreenWidth())
+	screenHeight := f32(rl.GetScreenHeight())
+	width := min(920*s, screenWidth-40*s)
+	height := min(560*s, screenHeight-40*s)
+	panel := rl.Rectangle{(screenWidth-width)*0.5, (screenHeight-height)*0.5, width, height}
+	pad := 36*s
+	rightWidth := 300*s
+	return LobbyLayout {
+		panel = panel,
+		scale = s,
+		leftX = panel.x+pad,
+		rightX = panel.x+panel.width-pad-rightWidth,
+		rightWidth = rightWidth,
+		top = panel.y+132*s,
+	}
+}
+
+AppLobbySeatRect :: proc(layout: LobbyLayout, ordinal: int) -> rl.Rectangle {
+	s := layout.scale
+	return rl.Rectangle{
+		layout.leftX,
+		layout.top+f32(ordinal)*54*s,
+		layout.rightX-layout.leftX-24*s,
+		48*s,
+	}
+}
+
+AppLobbyPlayerRect :: proc(layout: LobbyLayout, ordinal: int) -> rl.Rectangle {
+	s := layout.scale
+	return rl.Rectangle{
+		layout.rightX,
+		layout.top+f32(ordinal)*52*s,
+		layout.rightWidth,
+		44*s,
+	}
+}
+
+AppLobbyStartRect :: proc(panel: rl.Rectangle) -> rl.Rectangle {
+	s := MenuScale()
+	return rl.Rectangle{panel.x+36*s, panel.y+panel.height-68*s, 220*s, 44*s}
+}
+
+AppLobbyCancelRect :: proc(panel: rl.Rectangle) -> rl.Rectangle {
+	s := MenuScale()
+	return rl.Rectangle{panel.x+272*s, panel.y+panel.height-68*s, 150*s, 44*s}
+}
+
+AppLobbySeatCount :: proc(app: ^App) -> int {
+	if app.world == nil do return 0
+	count := 0
+	for kingdom in 0..<KINGDOMS_CAPACITY {
+		if app.world.kingdomUsed[kingdom] do count += 1
+	}
+	return count
+}
+
+AppLobbySeatKingdom :: proc(app: ^App, ordinal: int) -> int {
+	if app.world == nil do return -1
+	index := 0
+	for kingdom in 0..<KINGDOMS_CAPACITY {
+		if !app.world.kingdomUsed[kingdom] do continue
+		if index == ordinal do return kingdom
+		index += 1
+	}
+	return -1
+}
+
+AppLobbyHostSeat :: proc(app: ^App) -> int {
+	if app.net.baseConfig.spectator do return -1
+	host := int(app.net.baseConfig.localKingdom)
+	if host < 0 || host >= KINGDOMS_CAPACITY do return -1
+	return host
+}
+
+AppLobbyOccupantPeer :: proc(app: ^App, kingdom: int) -> int {
+	if app.net.role != .Host do return -1
+	for index in 0..<len(app.net.peers) {
+		peer := app.net.peers[index]
+		if peer.connected && peer.assigned && !peer.spectator && peer.kingdom == kingdom {
+			return index
+		}
+	}
+	return -1
+}
+
+AppLobbyPlayers :: proc(app: ^App) -> (indices: [NET_MAX_PLAYERS]int, count: int) {
+	for index in 0..<len(app.net.peers) {
+		peer := app.net.peers[index]
+		if !peer.connected || !peer.assigned do continue
+		if count >= len(indices) do break
+		indices[count] = index
+		count += 1
+	}
+	return
+}
+
+AppLobbySeatTargetCount :: proc(app: ^App) -> int {
+	if app.world == nil do return 0
+	host := AppLobbyHostSeat(app)
+	count := 0
+	for kingdom in 0..<KINGDOMS_CAPACITY {
+		if !app.world.kingdomUsed[kingdom] do continue
+		if kingdom == host do continue
+		count += 1
+	}
+	return count
+}
+
+AppLobbySeatTargetKingdom :: proc(app: ^App, ordinal: int) -> int {
+	if app.world == nil do return -1
+	host := AppLobbyHostSeat(app)
+	index := 0
+	for kingdom in 0..<KINGDOMS_CAPACITY {
+		if !app.world.kingdomUsed[kingdom] do continue
+		if kingdom == host do continue
+		if index == ordinal do return kingdom
+		index += 1
+	}
+	return -1
+}
+
+AppLobbyCanStart :: proc(app: ^App) -> bool {
+	if app.world == nil || app.net.role != .Host || app.net.matchId <= 0 do return false
+	if app.startRequested || !NetworkHostRunning(&app.net) do return false
+	remoteReady := 0
+	for peer in app.net.peers {
+		if !peer.connected || !peer.assigned || peer.spectator do continue
+		if !peer.ready do return false
+		remoteReady += 1
+	}
+	return remoteReady > 0
+}
+
+AppLobbyRequestStart :: proc(app: ^App) {
+	if app.startRequested || !AppLobbyCanStart(app) do return
+	if app.restWorker == nil || !RestWorkerEnqueueStart(
+		app.restWorker,
+		app.masterUrl,
+		app.matchId,
+		app.hostKey[:app.hostKeyLen],
+	) {
+		app.startRequested = false
+		app.startRetryAt = app.menuTime+2.0
+		AppSetStatus(app, "Could not reach the master server.")
+		return
+	}
+	app.startRequested = true
+	AppSetStatus(app, "Starting match...")
+}
+
+AppLobbySeatDropValid :: proc(app: ^App, peerIndex, kingdom: int) -> bool {
+	if app.world == nil || app.net.role != .Host || app.net.matchStarted do return false
+	if peerIndex < 0 || peerIndex >= len(app.net.peers) do return false
+	peer := app.net.peers[peerIndex]
+	if !peer.connected || !peer.assigned || peer.spectator do return false
+	if peer.kingdom == kingdom do return false
+	if kingdom < 0 || kingdom >= KINGDOMS_CAPACITY || !app.world.kingdomUsed[kingdom] {
+		return false
+	}
+	host := AppLobbyHostSeat(app)
+	if host >= 0 && kingdom == host do return false
+	return true
+}
+
+AppHostMovePlayerToSeat :: proc(app: ^App, peerIndex, kingdom: int) -> bool {
+	if !AppLobbySeatDropValid(app, peerIndex, kingdom) do return false
+	peer := &app.net.peers[peerIndex]
+	old := peer.kingdom
+	other := -1
+	for index in 0..<len(app.net.peers) {
+		if index == peerIndex do continue
+		otherPeer := &app.net.peers[index]
+		if otherPeer.connected && otherPeer.assigned && !otherPeer.spectator &&
+			otherPeer.kingdom == kingdom {
+			other = index
+			break
+		}
+	}
+	peer.kingdom = kingdom
+	NetworkSeatSetName(&app.net, kingdom, peer.name[:int(peer.nameLen)], int(peer.nameLen))
+	if other >= 0 {
+		otherPeer := &app.net.peers[other]
+		otherPeer.kingdom = old
+		NetworkSeatSetName(
+			&app.net,
+			old,
+			otherPeer.name[:int(otherPeer.nameLen)],
+			int(otherPeer.nameLen),
+		)
+	} else {
+		NetworkSeatSetName(&app.net, old, nil, 0)
+	}
+	NetworkHostSyncSeats(&app.net, app.world)
+	return true
+}
+
+AppLobbySeatUnderMouseAt :: proc(
+	app: ^App,
+	layout: LobbyLayout,
+	mouse: rl.Vector2,
+	peerIndex: int,
+) -> int {
+	count := AppLobbySeatCount(app)
+	for ordinal in 0..<count {
+		if !rl.CheckCollisionPointRec(mouse, AppLobbySeatRect(layout, ordinal)) do continue
+		kingdom := AppLobbySeatKingdom(app, ordinal)
+		if AppLobbySeatDropValid(app, peerIndex, kingdom) do return kingdom
+		return -1
+	}
+	return -1
+}
+
+AppLobbySeatMenuUpdate :: proc(app: ^App) {
+	if MenuBackPressed() {
+		app.lobbySeatPeer = -1
+		return
+	}
+	targetCount := AppLobbySeatTargetCount(app)
+	count := targetCount + 1
+	panel := MenuOverlayPanelRect(count, MENU_OVERLAY_BACK_GAP)
+	for index in 0..<targetCount {
+		if AppMenuClicked(MenuOverlayItemRect(panel, index), true) {
+			kingdom := AppLobbySeatTargetKingdom(app, index)
+			if kingdom >= 0 && AppHostMovePlayerToSeat(app, app.lobbySeatPeer, kingdom) {
+				AudioPlayClick()
+				app.lobbySeatPeer = -1
+			}
+			return
+		}
+	}
+	if AppMenuClicked(MenuOverlayItemRect(panel, targetCount, true), true) {
+		AudioPlayClick()
+		app.lobbySeatPeer = -1
+	}
+}
+
 AppHostLobbyUpdate :: proc(app: ^App) {
 	if app.world == nil do return
 	NetworkProcessInbox(&app.net, app.world)
 	NetworkHostUpdateLobby(&app.net, app.world)
-	if NetworkHostAllReady(&app.net) {
-		if !app.startRequested && app.menuTime >= app.startRetryAt {
-			app.startRequested = true
-			if !RestWorkerEnqueueStart(
-				app.restWorker,
-				app.masterUrl,
-				app.matchId,
-				app.hostKey[:app.hostKeyLen],
-			) {
-				app.startRequested = false
-				app.startRetryAt = app.menuTime+2.0
-				AppSetStatus(app, "Could not reach the master server.")
-			} else {
-				AppSetStatus(app, "Starting match...")
-			}
+
+	if app.lobbyDragPeer >= 0 {
+		peerOk := false
+		if app.lobbyDragPeer < len(app.net.peers) {
+			peer := app.net.peers[app.lobbyDragPeer]
+			peerOk = peer.connected && peer.assigned && !peer.spectator
 		}
-		if app.startRequested do return
+		if !peerOk do app.lobbyDragPeer = -1
 	}
+	if app.lobbySeatPeer >= 0 {
+		peerOk := false
+		if app.lobbySeatPeer < len(app.net.peers) {
+			peer := app.net.peers[app.lobbySeatPeer]
+			peerOk = peer.connected && peer.assigned && !peer.spectator
+		}
+		if !peerOk do app.lobbySeatPeer = -1
+	}
+
 	if app.net.relayErrorSet {
 		AppSetStatus(app, "The relay rejected this match.")
 	} else if app.net.role == .Host && !NetworkHostRunning(&app.net) {
 		AppSetStatus(app, "Relay connection failed.")
 	}
-	panel := AppDialogPanelRect()
-	if AppMenuClicked(AppHostCancelRect(panel), true) || rl.IsKeyPressed(.ESCAPE) {
+
+	if app.lobbySeatPeer >= 0 {
+		AppLobbySeatMenuUpdate(app)
+		return
+	}
+
+	layout := AppLobbyLayout()
+	panel := layout.panel
+	players, playerCount := AppLobbyPlayers(app)
+	mouse := rl.GetMousePosition()
+
+	if app.lobbyDragPeer >= 0 {
+		if rl.IsMouseButtonDown(.LEFT) do return
+		peerIndex := app.lobbyDragPeer
+		app.lobbyDragPeer = -1
+		target := AppLobbySeatUnderMouseAt(app, layout, mouse, peerIndex)
+		if target >= 0 {
+			if AppHostMovePlayerToSeat(app, peerIndex, target) do AudioPlayClick()
+			return
+		}
+		for ordinal in 0..<playerCount {
+			if players[ordinal] == peerIndex &&
+				rl.CheckCollisionPointRec(mouse, AppLobbyPlayerRect(layout, ordinal)) {
+				app.lobbySeatPeer = peerIndex
+				AudioPlayClick()
+				break
+			}
+		}
+		return
+	}
+
+	if rl.IsMouseButtonPressed(.LEFT) {
+		for ordinal in 0..<playerCount {
+			peerIndex := players[ordinal]
+			peer := app.net.peers[peerIndex]
+			if peer.spectator do continue
+			if rl.CheckCollisionPointRec(mouse, AppLobbyPlayerRect(layout, ordinal)) {
+				app.lobbyDragPeer = peerIndex
+				return
+			}
+		}
+		seatCount := AppLobbySeatCount(app)
+		for ordinal in 0..<seatCount {
+			if !rl.CheckCollisionPointRec(mouse, AppLobbySeatRect(layout, ordinal)) do continue
+			kingdom := AppLobbySeatKingdom(app, ordinal)
+			peerIndex := AppLobbyOccupantPeer(app, kingdom)
+			if peerIndex >= 0 {
+				app.lobbySeatPeer = peerIndex
+				AudioPlayClick()
+				return
+			}
+		}
+	}
+
+	if AppMenuClicked(AppLobbyStartRect(panel), AppLobbyCanStart(app)) ||
+		(AppLobbyCanStart(app) && rl.IsKeyPressed(.ENTER)) {
+		AudioPlayClick()
+		AppLobbyRequestStart(app)
+		return
+	}
+	if AppMenuClicked(AppLobbyCancelRect(panel), true) || rl.IsKeyPressed(.ESCAPE) {
 		if app.matchId > 0 && !app.matchReported && app.hostKeyLen == wsserver.RELAY_TOKEN_BYTES {
 			app.matchReported = true
 			_ = RestWorkerEnqueueReport(
@@ -1595,8 +1961,10 @@ AppHostLobbyUpdate :: proc(app: ^App) {
 				0,
 			)
 		}
+		app.lobbyDragPeer = -1
+		app.lobbySeatPeer = -1
 		AppEndGame(app)
-		app.state = .NewGame
+		app.state = app.hostLoad ? .LoadGame : .NewGame
 	}
 }
 
@@ -1898,42 +2266,212 @@ AppDrawHostStarting :: proc(app: ^App) {
 	}
 }
 
+AppDrawLobbySeatMenu :: proc(app: ^App) {
+	targetCount := AppLobbySeatTargetCount(app)
+	count := targetCount + 1
+	panel := MenuOverlayPanelRect(count, MENU_OVERLAY_BACK_GAP)
+	peerName: cstring = "PLAYER"
+	if app.lobbySeatPeer >= 0 && app.lobbySeatPeer < len(app.net.peers) {
+		peer := &app.net.peers[app.lobbySeatPeer]
+		peerName = fmt.ctprintf("%s", string(peer.name[:int(peer.nameLen)]))
+	}
+	MenuDrawCenteredOverlay(panel, "MOVE PLAYER", peerName, UI_COLOR_GOLD)
+	s := MenuScale()
+	mouse := rl.GetMousePosition()
+	currentKingdom := -1
+	if app.lobbySeatPeer >= 0 && app.lobbySeatPeer < len(app.net.peers) {
+		currentKingdom = app.net.peers[app.lobbySeatPeer].kingdom
+	}
+	for index in 0..<targetCount {
+		kingdom := AppLobbySeatTargetKingdom(app, index)
+		if kingdom < 0 do continue
+		row := MenuOverlayItemRect(panel, index)
+		hovered := rl.CheckCollisionPointRec(mouse, row)
+		MenuRowBackground(row, hovered)
+		swatch := rl.Rectangle{row.x+14*s, row.y+(row.height-24*s)*0.5, 24*s, 24*s}
+		if app.world != nil {
+			rl.DrawRectangleRec(swatch, app.world.kingdomColors[kingdom])
+		}
+		rl.DrawRectangleLinesEx(swatch, 1, UI_COLOR_BORDER)
+		label := fmt.ctprintf("SEAT %d", kingdom+1)
+		rl.DrawTextEx(
+			UITitleFont(),
+			label,
+			rl.Vector2{row.x+50*s, row.y+(row.height-20*s)*0.5-1*s},
+			20*s,
+			1,
+			hovered ? UI_COLOR_GOLD : UI_COLOR_TEXT,
+		)
+		tag: cstring
+		tagColor := UI_COLOR_DIM
+		if kingdom == currentKingdom {
+			tag = "CURRENT"
+			tagColor = UI_COLOR_GOLD
+		} else if AppLobbyOccupantPeer(app, kingdom) >= 0 {
+			tag = "SWAP"
+		} else {
+			tag = "AI"
+		}
+		MenuTextRight(
+			tag,
+			row.x+row.width-16*s,
+			row.y+(row.height-18*s)*0.5,
+			16*s,
+			tagColor,
+		)
+	}
+	MenuDrawOverlayBackDivider(panel, count)
+	backRow := MenuOverlayItemRect(panel, targetCount, true)
+	MenuButton(backRow, "BACK", rl.CheckCollisionPointRec(mouse, backRow), true, true)
+}
+
 AppDrawHostLobby :: proc(app: ^App) {
 	MenuDrawBackdrop(app)
-	panel := AppDialogPanelRect()
-	AppDrawDialogPanel(panel, "HOSTING MATCH", "Waiting for remote players through the relay.")
-	UIText(
-		fmt.ctprintf("MATCH #%d", app.matchId),
-		panel.x+40,
-		panel.y+116,
-		UI_COLOR_GOLD,
-	)
-	UIText(
-		fmt.ctprintf("RELAY  %s", app.relayUrl),
-		panel.x+40,
-		panel.y+156,
-		UI_COLOR_TEXT,
-	)
-	UIText(
-		fmt.ctprintf(
-			"REMOTE PLAYERS  %d / %d",
-			NetworkHostReadyCount(&app.net),
-			NetworkHostExpectedCount(&app.net),
-		),
-		panel.x+40,
-		panel.y+200,
-		UI_COLOR_GOLD,
-	)
-	UIText(
-		"Other players join from Join Game. AI runs on this host.",
-		panel.x+40,
-		panel.y+248,
-		UI_COLOR_DIM,
-	)
-	if app.statusLen > 0 {
-		UIText(fmt.ctprintf("%s", AppStatusString(app)), panel.x+40, panel.y+292, UI_COLOR_DIM)
+	MenuDrawDim(140)
+	layout := AppLobbyLayout()
+	s := layout.scale
+	panel := layout.panel
+	MenuDrawPanelFrame(panel)
+	MenuDrawPanelTitle("HOSTING MATCH", panel)
+	subtitle: cstring = "Drag players onto seats or click a player to move them."
+	if app.hostLoad {
+		subtitle = "Loaded match: colours are locked. Drag players or click to move them."
 	}
-	AppDrawMenuButton(AppHostCancelRect(panel), "CANCEL", true, false, false)
+	MenuText(subtitle, layout.leftX, panel.y+74*s, 16*s, UI_COLOR_DIM)
+	MenuText("SEATS", layout.leftX, layout.top-26*s, 18*s, UI_COLOR_GOLD)
+	MenuText("PLAYERS", layout.rightX, layout.top-26*s, 18*s, UI_COLOR_GOLD)
+
+	hostKingdom := AppLobbyHostSeat(app)
+	seatCount := AppLobbySeatCount(app)
+	mouse := rl.GetMousePosition()
+	for ordinal in 0..<seatCount {
+		kingdom := AppLobbySeatKingdom(app, ordinal)
+		row := AppLobbySeatRect(layout, ordinal)
+		highlight := false
+		if app.lobbyDragPeer >= 0 && AppLobbySeatDropValid(app, app.lobbyDragPeer, kingdom) {
+			highlight = rl.CheckCollisionPointRec(mouse, row)
+		}
+		MenuRowBackground(row, highlight)
+		swatch := rl.Rectangle{row.x+12*s, row.y+(row.height-28*s)*0.5, 28*s, 28*s}
+		if app.world != nil {
+			rl.DrawRectangleRec(swatch, app.world.kingdomColors[kingdom])
+		}
+		rl.DrawRectangleLinesEx(swatch, 1, UI_COLOR_BORDER)
+		label := fmt.ctprintf("SEAT %d", kingdom+1)
+		rl.DrawTextEx(
+			UITitleFont(),
+			label,
+			rl.Vector2{row.x+52*s, row.y+(row.height-20*s)*0.5-1*s},
+			20*s,
+			1,
+			UI_COLOR_TEXT,
+		)
+		occupant := AppLobbyOccupantPeer(app, kingdom)
+		if kingdom == hostKingdom {
+			MenuTextRight(
+				"YOU",
+				row.x+row.width-16*s,
+				row.y+(row.height-18*s)*0.5,
+				18*s,
+				UI_COLOR_GOLD,
+			)
+		} else if occupant >= 0 {
+			peer := &app.net.peers[occupant]
+			name := fmt.ctprintf("%s", string(peer.name[:int(peer.nameLen)]))
+			MenuTextRight(
+				name,
+				row.x+row.width-16*s,
+				row.y+(row.height-18*s)*0.5,
+				18*s,
+				peer.ready ? UI_COLOR_TEXT : UI_COLOR_DIM,
+			)
+		} else {
+			length := int(app.net.seatNameLens[kingdom])
+			if length > 0 {
+				reserved := fmt.ctprintf(
+					"%s  OPEN",
+					string(app.net.seatNames[kingdom][:length]),
+				)
+				MenuTextRight(
+					reserved,
+					row.x+row.width-16*s,
+					row.y+(row.height-18*s)*0.5,
+					18*s,
+					UI_COLOR_DIM,
+				)
+			} else {
+				MenuTextRight(
+					"AI",
+					row.x+row.width-16*s,
+					row.y+(row.height-18*s)*0.5,
+					18*s,
+					UI_COLOR_DIM,
+				)
+			}
+		}
+	}
+
+	players, playerCount := AppLobbyPlayers(app)
+	if playerCount == 0 {
+		MenuText("No remote players yet.", layout.rightX, layout.top+8*s, 18*s, UI_COLOR_DIM)
+	}
+	for ordinal in 0..<playerCount {
+		peerIndex := players[ordinal]
+		peer := &app.net.peers[peerIndex]
+		row := AppLobbyPlayerRect(layout, ordinal)
+		dragging := app.lobbyDragPeer == peerIndex && rl.IsMouseButtonDown(.LEFT)
+		hovered := !peer.spectator && app.lobbySeatPeer < 0 &&
+			rl.CheckCollisionPointRec(mouse, row)
+		MenuRowBackground(row, dragging || hovered)
+		name := fmt.ctprintf("%s", string(peer.name[:int(peer.nameLen)]))
+		MenuRowLabel(row, name, dragging || hovered ? UI_COLOR_GOLD : UI_COLOR_TEXT, 18*s)
+		tag: cstring
+		if peer.spectator {
+			tag = "SPECTATOR"
+		} else {
+			tag = fmt.ctprintf("SEAT %d", peer.kingdom+1)
+		}
+		MenuTextRight(
+			tag,
+			row.x+row.width-14*s,
+			row.y+(row.height-16*s)*0.5,
+			16*s,
+			UI_COLOR_DIM,
+		)
+	}
+
+	if app.lobbyDragPeer >= 0 && app.lobbyDragPeer < len(app.net.peers) &&
+		rl.IsMouseButtonDown(.LEFT) {
+		peer := &app.net.peers[app.lobbyDragPeer]
+		name := fmt.ctprintf("%s", string(peer.name[:int(peer.nameLen)]))
+		MenuText(name, mouse.x+12*s, mouse.y-12*s, 18*s, UI_COLOR_GOLD)
+	}
+
+	if app.statusLen > 0 {
+		MenuText(
+			fmt.ctprintf("%s", AppStatusString(app)),
+			layout.leftX,
+			panel.y+panel.height-94*s,
+			16*s,
+			UI_COLOR_DIM,
+		)
+	}
+	startReady := AppLobbyCanStart(app)
+	MenuActionButton(AppLobbyStartRect(panel), "START MATCH", true, startReady)
+	MenuActionButton(AppLobbyCancelRect(panel), "CANCEL", false, true)
+	if !startReady && !app.startRequested {
+		cancel := AppLobbyCancelRect(panel)
+		MenuText(
+			"At least one ready remote player is required.",
+			cancel.x+cancel.width+18*s,
+			panel.y+panel.height-56*s,
+			16*s,
+			UI_COLOR_DIM,
+		)
+	}
+	if app.lobbySeatPeer >= 0 {
+		AppDrawLobbySeatMenu(app)
+	}
 }
 
 AppDrawConnecting :: proc(app: ^App) {
