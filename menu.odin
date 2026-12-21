@@ -37,7 +37,7 @@ when ONLINE_ENABLED {
 	MENU_MULTI_LABELS := [3]cstring{"HOST GAME", "JOIN GAME", "BACK"}
 	MENU_HOST_LABELS := [3]cstring{"NEW GAME", "LOAD GAME", "BACK"}
 }
-MENU_OPTIONS_LABELS := [3]cstring{"GRAPHICS", "AUDIO", "BACK"}
+MENU_OPTIONS_LABELS := [4]cstring{"GRAPHICS", "AUDIO", "LANGUAGE", "BACK"}
 
 // --- shared layout -----------------------------------------------------------
 
@@ -51,9 +51,9 @@ MenuLeft :: proc() -> f32 {
 
 MenuMapLabel :: proc(tiles: int) -> cstring {
 	for size in APP_MAP_SIZES {
-		if size.tiles == tiles do return size.label
+		if size.tiles == tiles do return Loc(size.label)
 	}
-	return "CUSTOM"
+	return Loc("CUSTOM")
 }
 
 when ONLINE_ENABLED {
@@ -149,8 +149,9 @@ MenuDrawDim :: proc(alpha: u8) {
 }
 
 MenuDrawTitle :: proc(text: cstring, x, y, size: f32, color: rl.Color) {
+	text := Loc(text)
 	offset := 3*MenuScale()
-	rl.DrawTextEx(
+	UIDrawTextLocalized(
 		UIMenuFont(),
 		text,
 		rl.Vector2{x+offset, y+offset},
@@ -158,26 +159,30 @@ MenuDrawTitle :: proc(text: cstring, x, y, size: f32, color: rl.Color) {
 		2,
 		rl.Color{0, 0, 0, 150},
 	)
-	rl.DrawTextEx(UIMenuFont(), text, rl.Vector2{x, y}, size, 2, color)
+	UIDrawTextLocalized(UIMenuFont(), text, rl.Vector2{x, y}, size, 2, color)
 }
 
 MenuDrawTitleCentered :: proc(text: cstring, centerX, y, size: f32, color: rl.Color) {
+	text := Loc(text)
 	width := rl.MeasureTextEx(UIMenuFont(), text, size, 2).x
 	MenuDrawTitle(text, centerX-width*0.5, y, size, color)
 }
 
 MenuText :: proc(text: cstring, x, y, size: f32, color: rl.Color) {
-	rl.DrawTextEx(UIFont(), text, rl.Vector2{x, y}, size, 1, color)
+	text := Loc(text)
+	UIDrawTextLocalized(UIFont(), text, rl.Vector2{x, y}, size, 1, color)
 }
 
 MenuTextRight :: proc(text: cstring, right, y, size: f32, color: rl.Color) {
+	text := Loc(text)
 	width := rl.MeasureTextEx(UIFont(), text, size, 1).x
-	rl.DrawTextEx(UIFont(), text, rl.Vector2{right-width, y}, size, 1, color)
+	UIDrawTextLocalized(UIFont(), text, rl.Vector2{right-width, y}, size, 1, color)
 }
 
 MenuTextCentered :: proc(text: cstring, centerX, y, size: f32, color: rl.Color) {
+	text := Loc(text)
 	width := rl.MeasureTextEx(UIFont(), text, size, 1).x
-	rl.DrawTextEx(UIFont(), text, rl.Vector2{centerX-width*0.5, y}, size, 1, color)
+	UIDrawTextLocalized(UIFont(), text, rl.Vector2{centerX-width*0.5, y}, size, 1, color)
 }
 
 MenuRowBackground :: proc(rect: rl.Rectangle, focused: bool, enabled := true) {
@@ -195,7 +200,8 @@ MenuRowBackground :: proc(rect: rl.Rectangle, focused: bool, enabled := true) {
 }
 
 MenuRowLabel :: proc(rect: rl.Rectangle, label: cstring, color: rl.Color, size: f32) {
-	rl.DrawTextEx(
+	label := Loc(label)
+	UIDrawTextLocalized(
 		UITitleFont(),
 		label,
 		rl.Vector2{rect.x+22*MenuScale(), rect.y+(rect.height-size)*0.5-1*MenuScale()},
@@ -231,8 +237,9 @@ MenuSmallButton :: proc(rect: rl.Rectangle, label: cstring, selected: bool, enab
 	rl.DrawRectangleRec(rect, fill)
 	rl.DrawRectangleLinesEx(rect, selected ? 2 : 1, border)
 	size := 20*MenuScale()
+	label := Loc(label)
 	width := rl.MeasureTextEx(UIFont(), label, size, 1).x
-	rl.DrawTextEx(
+	UIDrawTextLocalized(
 		UIFont(),
 		label,
 		rl.Vector2{rect.x+(rect.width-width)*0.5, rect.y+(rect.height-size)*0.5},
@@ -260,8 +267,9 @@ MenuActionButton :: proc(rect: rl.Rectangle, label: cstring, primary: bool, enab
 	rl.DrawRectangleRec(rect, fill)
 	rl.DrawRectangleLinesEx(rect, primary ? 2 : 1, border)
 	size := 22*MenuScale()
+	label := Loc(label)
 	width := rl.MeasureTextEx(UITitleFont(), label, size, 1).x
-	rl.DrawTextEx(
+	UIDrawTextLocalized(
 		UITitleFont(),
 		label,
 		rl.Vector2{rect.x+(rect.width-width)*0.5, rect.y+(rect.height-size)*0.5-1*MenuScale()},
@@ -287,7 +295,8 @@ MenuDrawPanelFrame :: proc(panel: rl.Rectangle) {
 
 MenuDrawPanelTitle :: proc(title: cstring, panel: rl.Rectangle) {
 	s := MenuScale()
-	rl.DrawTextEx(
+	title := Loc(title)
+	UIDrawTextLocalized(
 		UITitleFont(),
 		title,
 		rl.Vector2{panel.x+36*s, panel.y+24*s},
@@ -347,13 +356,13 @@ MenuBack :: proc(app: ^App) {
 		MenuGo(app, .MainMenu)
 	case .HostGame, .JoinGame:
 		MenuGo(app, .Multiplayer)
-	case .OptionsGraphics, .OptionsAudio:
+	case .OptionsGraphics, .OptionsAudio, .OptionsLanguage:
 		MenuGo(app, .Options)
 	case .NewGame:
 		MenuGo(app, app.hostSetup ? .HostGame : .Singleplayer)
 	case .LoadGame:
 		MenuGo(app, app.hostLoad ? .HostGame : .Singleplayer)
-	case .MainMenu, .HostStarting, .HostLobby, .Connecting, .Playing:
+	case .LanguageSelect, .MainMenu, .HostStarting, .HostLobby, .Connecting, .Playing:
 		app.menu.focus = 0
 		app.menu.confirm = .None
 		AppSetStatus(app, "")
@@ -472,19 +481,21 @@ MenuDrawCenteredOverlay :: proc(panel: rl.Rectangle, title, subtitle: cstring, a
 	s := MenuScale()
 	MenuDrawDim(175)
 	MenuDrawPanelFrame(panel)
+	titleText := Loc(title)
+	subtitleText := Loc(subtitle)
 	centerX := panel.x+panel.width*0.5
 	titleSize := 40*s
-	titleWidth := rl.MeasureTextEx(UIMenuFont(), title, titleSize, 2).x
+	titleWidth := rl.MeasureTextEx(UIMenuFont(), titleText, titleSize, 2).x
 	titleSpace := panel.width-72*s
 	if titleWidth > titleSpace do titleSize *= titleSpace/titleWidth
-	MenuDrawTitleCentered(title, centerX, panel.y+24*s, titleSize, accent)
+	MenuDrawTitleCentered(titleText, centerX, panel.y+24*s, titleSize, accent)
 	subtitleSize := UI_TEXT_SIZE*s
 	subtitleSpace := panel.width-72*s
 	if subtitleSpace > 0 {
-		subtitleWidth := rl.MeasureTextEx(UIFont(), subtitle, subtitleSize, 1).x
+		subtitleWidth := rl.MeasureTextEx(UIFont(), subtitleText, subtitleSize, 1).x
 		if subtitleWidth > subtitleSpace do subtitleSize *= subtitleSpace/subtitleWidth
 	}
-	MenuTextCentered(subtitle, centerX, panel.y+78*s, subtitleSize, UI_COLOR_DIM)
+	MenuTextCentered(subtitleText, centerX, panel.y+78*s, subtitleSize, UI_COLOR_DIM)
 	rl.DrawRectangleRec(
 		rl.Rectangle{panel.x+36*s, panel.y+112*s, panel.width-72*s, 2*s},
 		rl.Color{accent.r, accent.g, accent.b, 120},
@@ -848,6 +859,8 @@ MenuUpdateOptions :: proc(app: ^App) {
 	case 1:
 		MenuGo(app, .OptionsAudio)
 	case 2:
+		MenuGo(app, .OptionsLanguage)
+	case 3:
 		MenuBack(app)
 	case -1:
 	}
@@ -1012,6 +1025,107 @@ MenuUpdateAudio :: proc(app: ^App) {
 	MenuHoverFocus(MenuSubItemRect(0, 3), 0, &app.menu.focus)
 	MenuHoverFocus(MenuSubItemRect(1, 3), 1, &app.menu.focus)
 	MenuAudioRowsUpdate(app, MenuSubItemRect(0, 3), MenuSubItemRect(1, 3))
+}
+
+MenuChooseLanguage :: proc(app: ^App, code: string) {
+	OptionsSetLanguage(&app.options, code)
+	OptionsSave(app.options)
+	LocSetActiveCode(code)
+	AppSetStatus(app, "")
+}
+
+MenuUpdateLanguageSelect :: proc(app: ^App) {
+	count := LocCount()
+	if count <= 0 do return
+	panel := MenuOverlayPanelRect(count)
+	if app.menu.focus < 0 || app.menu.focus >= count do app.menu.focus = 0
+	MenuNavVertical(&app.menu.focus, count)
+	choice := -1
+	for index in 0..<count {
+		rect := MenuOverlayItemRect(panel, index)
+		MenuHoverFocus(rect, index, &app.menu.focus)
+		if AppMenuClicked(rect, true) do choice = index
+	}
+	if choice < 0 && MenuConfirmPressed() do choice = app.menu.focus
+	if choice < 0 do return
+	AudioPlayClick()
+	code := LocCodeAt(choice)
+	OptionsSetLanguage(&app.options, code)
+	OptionsSave(app.options)
+	LocSetActiveCode(code)
+	app.menu.focus = 0
+	AppSetStatus(app, "")
+	app.state = .MainMenu
+}
+
+MenuDrawLanguageSelect :: proc(app: ^App) {
+	MenuDrawBackdrop(app)
+	count := max(LocCount(), 1)
+	panel := MenuOverlayPanelRect(count)
+	MenuDrawCenteredOverlay(
+		panel,
+		"SELECT LANGUAGE",
+		"Choose the language you want to play in.",
+		UI_COLOR_GOLD,
+	)
+	for index in 0..<LocCount() {
+		MenuButton(MenuOverlayItemRect(panel, index), UITextCString(LocNameAt(index)), app.menu.focus == index)
+	}
+}
+
+MenuUpdateLanguage :: proc(app: ^App) {
+	count := LocCount()+1
+	if MenuBackPressed() {
+		AudioPlayClick()
+		MenuBack(app)
+		return
+	}
+	if app.menu.focus < 0 || app.menu.focus >= count do app.menu.focus = 0
+	MenuNavVertical(&app.menu.focus, count)
+	for index in 0..<count {
+		MenuHoverFocus(MenuSubItemRect(index, count), index, &app.menu.focus)
+	}
+	choice := -1
+	for index in 0..<count {
+		if AppMenuClicked(MenuSubItemRect(index, count), true) do choice = index
+	}
+	if choice < 0 && MenuConfirmPressed() do choice = app.menu.focus
+	if choice < 0 do return
+	AudioPlayClick()
+	if choice == count-1 {
+		MenuBack(app)
+		return
+	}
+	MenuChooseLanguage(app, LocCodeAt(choice))
+}
+
+MenuDrawLanguage :: proc(app: ^App) {
+	s := MenuScale()
+	count := LocCount()+1
+	MenuDrawSubmenuHeader("LANGUAGE")
+	selectedCode := OptionsLanguageCode(&app.options)
+	for index in 0..<LocCount() {
+		row := MenuSubItemRect(index, count)
+		focused := app.menu.focus == index
+		MenuRowBackground(row, focused)
+		MenuRowLabel(
+			row,
+			UITextCString(LocNameAt(index)),
+			focused ? UI_COLOR_GOLD : UI_COLOR_TEXT,
+			22*s,
+		)
+		if LocCodeAt(index) == selectedCode {
+			MenuTextRight(
+				"SELECTED",
+				row.x+row.width-16*s,
+				row.y+(row.height-14*s)*0.5,
+				14*s,
+				UI_COLOR_GOLD,
+			)
+		}
+	}
+	MenuDrawBackDivider(count)
+	MenuButton(MenuSubItemRect(count-1, count), "BACK", app.menu.focus == count-1, true, true)
 }
 
 // --- new game setup ----------------------------------------------------------
@@ -1406,7 +1520,7 @@ MenuDrawSaveSlots :: proc(app: ^App, panel: rl.Rectangle, includeAutosave: bool)
 		header, valid, seed, autosave := MenuSaveRowHeader(app, index, includeAutosave)
 		label := fmt.ctprintf("SAVE %d", index+1)
 		if autosave do label = fmt.ctprintf("AUTO %d", index-SAVE_SLOT_COUNT+1)
-		rl.DrawTextEx(
+		UIDrawTextLocalized(
 			UITitleFont(),
 			label,
 			rl.Vector2{row.x+18*s, row.y+(row.height-20*s)*0.5-1*s},
@@ -1421,7 +1535,7 @@ MenuDrawSaveSlots :: proc(app: ^App, panel: rl.Rectangle, includeAutosave: bool)
 				header.dayNumber,
 				int(header.kingdomCount),
 			)
-			rl.DrawTextEx(
+			UIDrawTextLocalized(
 				UIFont(),
 				summary,
 				rl.Vector2{row.x+116*s, row.y+(row.height-20*s)*0.5},
@@ -1451,7 +1565,7 @@ MenuDrawSaveSlots :: proc(app: ^App, panel: rl.Rectangle, includeAutosave: bool)
 				}
 			}
 		} else {
-			rl.DrawTextEx(
+			UIDrawTextLocalized(
 				UIFont(),
 				"EMPTY",
 				rl.Vector2{row.x+116*s, row.y+(row.height-20*s)*0.5},
@@ -1791,7 +1905,7 @@ when ONLINE_ENABLED {
 			focused := lobbyIndex == selected
 			MenuRowBackground(row, focused)
 			id := fmt.ctprintf("#%d", lobby.id)
-			rl.DrawTextEx(
+			UIDrawTextLocalized(
 				UITitleFont(),
 				id,
 				rl.Vector2{row.x+18*s, row.y+(row.height-20*s)*0.5-1*s},
@@ -1954,18 +2068,24 @@ MenuUpdate :: proc(app: ^App) {
 		when ONLINE_ENABLED {
 			MenuUpdateJoin(app)
 		}
+	case .LanguageSelect:
+		MenuUpdateLanguageSelect(app)
 	case .Options:
 		MenuUpdateOptions(app)
 	case .OptionsGraphics:
 		MenuUpdateGraphics(app)
 	case .OptionsAudio:
 		MenuUpdateAudio(app)
+	case .OptionsLanguage:
+		MenuUpdateLanguage(app)
 	case .HostStarting, .HostLobby, .Connecting, .Playing:
 	}
 }
 
 MenuDraw :: proc(app: ^App) {
 	switch app.state {
+	case .LanguageSelect:
+		MenuDrawLanguageSelect(app)
 	case .MainMenu:
 		MenuDrawBackdrop(app)
 		MenuDrawSideScrim()
@@ -2012,6 +2132,10 @@ MenuDraw :: proc(app: ^App) {
 		MenuDrawBackdrop(app)
 		MenuDrawSideScrim()
 		MenuDrawAudio(app)
+	case .OptionsLanguage:
+		MenuDrawBackdrop(app)
+		MenuDrawSideScrim()
+		MenuDrawLanguage(app)
 	case .HostStarting, .HostLobby, .Connecting, .Playing:
 	}
 }

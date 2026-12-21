@@ -1,0 +1,527 @@
+#name=Español
+COMPANIA REAL	COMPAÑÍA REAL
+A living world of crowns, colonies and carnage.	Un mundo vivo de coronas, colonias y carnicería.
+SINGLEPLAYER	UN JUGADOR
+MULTIPLAYER	MULTIJUGADOR
+OPTIONS	OPCIONES
+QUIT	SALIR
+NEW GAME	NUEVA PARTIDA
+LOAD GAME	CARGAR PARTIDA
+BACK	VOLVER
+HOST GAME	ALOJAR PARTIDA
+JOIN GAME	UNIRSE A PARTIDA
+GRAPHICS	GRÁFICOS
+AUDIO	AUDIO
+LANGUAGE	IDIOMA
+HOST	ALOJAR
+LOAD	CARGAR
+FULLSCREEN	PANTALLA COMPLETA
+V-SYNC	V-SINC
+MASTER VOLUME	VOLUMEN GENERAL
+INTERFACE SOUNDS	SONIDOS DE INTERFAZ
+Changes apply immediately.	Los cambios se aplican al instante.
+Graphics and audio settings.	Ajustes de gráficos y audio.
+ON	SÍ
+OFF	NO
+SELECT LANGUAGE	ELIGE IDIOMA
+Choose the language you want to play in.	Elige el idioma en el que quieres jugar.
+SELECTED	SELECCIONADO
+
+WORLD	MUNDO
+GENERATION	GENERACIÓN
+SEED	SEMILLA
+NEW SEED	NUEVA SEMILLA
+COLOUR	COLOR
+SPECTATE	ESPECTADOR
+PLAYERS	JUGADORES
+PLAYERS   %d/%d	JUGADORES   %d/%d
+PLAYER %d	JUGADOR %d
+YOU	TÚ
+LOCAL	LOCAL
+REMOTE	REMOTO
+AI	IA
+ADD PLAYER	AÑADIR JUGADOR
+START GAME	INICIAR PARTIDA
+A match needs at least two realms.	Una partida necesita al menos dos reinos.
+Mark a seat REMOTE to host online.	Marca un asiento como REMOTO para alojar en línea.
+Spectating has no colour.	El modo espectador no tiene color.
+CONTINENTS	CONTINENTES
+ARCHIPELAGO	ARCHIPIÉLAGO
+PANGAEA	PANGAEA
+SMALL	PEQUEÑO
+STANDARD	ESTÁNDAR
+LARGE	GRANDE
+CUSTOM	PERSONALIZADO
+SAVE GAME	GUARDAR PARTIDA
+SAVE	GUARDAR
+OVERWRITE	SOBRESCRIBIR
+DELETE	ELIMINAR
+CONFIRM?	¿SEGURO?
+EMPTY	VACÍO
+AUTO %d	AUTO %d
+SAVE %d	GUARDAR %d
+%s   DAY %d   %d REALMS	%s   DÍA %d   %d REINOS
+Autosave failed.	Error al guardar automáticamente.
+Autosaved.	Guardado automático.
+Saved.	Guardado.
+Save deleted.	Partida guardada eliminada.
+Could not save the game.	No se pudo guardar la partida.
+Could not load that save.	No se pudo cargar esa partida.
+Game loaded.	Partida cargada.
+HOSTING MATCH	ALOJANDO PARTIDA
+PAUSED	EN PAUSA
+The realm waits.	El reino espera.
+RESUME	REANUDAR
+MAIN MENU	MENÚ PRINCIPAL
+SPECTATING	EN MODO ESPECTADOR
+The simulation continues without you.	La simulación continúa sin ti.
+RESUME WATCHING	SEGUIR MIRANDO
+MATCH MENU	MENÚ DE PARTIDA
+The war continues while this menu is open.	La guerra continúa mientras este menú está abierto.
+LEAVE MATCH	ABANDONAR PARTIDA
+VICTORY	VICTORIA
+DEFEAT	DERROTA
+A KINGDOM PREVAILS	UN REINO PREVALECE
+THE WAR ENDS	LA GUERRA TERMINA
+The realm is yours.	El reino es tuyo.
+Your kingdom has fallen.	Tu reino ha caído.
+%s rules what remains.	%s gobierna lo que queda.
+No kingdom remains	No queda ningún reino
+CONTINUE WATCHING	SEGUIR MIRANDO
+Continue watching hands every kingdom	Seguir mirando entrega cada reino
+to the AI and reveals the map.	a la IA y revela el mapa.
+CONNECTION LOST	CONEXIÓN PERDIDA
+RECONNECT	RECONECTAR
+Loaded match. Assign seats, then start.	Partida cargada. Asigna asientos y luego inicia.
+Waiting for remote players...	Esperando jugadores remotos...
+SEATS	ASIENTOS
+Drag players onto seats or click a player to move them.	Arrastra jugadores a los asientos o haz clic en un jugador para moverlo.
+Loaded match: colours are locked. Drag players or click to move them.	Partida cargada: los colores están bloqueados. Arrastra jugadores o haz clic para moverlos.
+SEAT %d	ASIENTO %d
+%s  OPEN	%s  LIBRE
+No remote players yet.	Aún no hay jugadores remotos.
+MOVE PLAYER	MOVER JUGADOR
+CURRENT	ACTUAL
+SWAP	CAMBIAR
+START MATCH	INICIAR PARTIDA
+CANCEL	CANCELAR
+At least one ready remote player is required.	Se requiere al menos un jugador remoto listo.
+WAITING FOR HOST	ESPERANDO AL ANFITRIÓN
+CATCHING UP	PONIÉNDOSE AL DÍA
+The match begins when the host starts it.	La partida comienza cuando el anfitrión la inicia.
+Replaying the match history...	Reproduciendo el historial de la partida...
+Waiting for remote players through the relay.	Esperando jugadores remotos a través del repetidor.
+REMOTE PLAYERS  %d / %d	JUGADORES REMOTOS  %d / %d
+Other players join from Join Game. AI runs on this host.	Los demás se unen desde Unirse a partida. La IA corre en este anfitrión.
+HOSTED	ALOJADA
+CONNECTING	CONECTANDO
+Joining through the relay.	Uniéndose a través del repetidor.
+RELAY  %s	REPETIDOR  %s
+MATCH #%d	PARTIDA #%d
+Joining the match...	Uniéndose a la partida...
+Preparing the world...	Preparando el mundo...
+Reaching the host...	Contactando con el anfitrión...
+The match is full.	La partida está llena.
+Session config mismatch.	Configuración de sesión incompatible.
+Version mismatch or host unreachable.	Versión incompatible o anfitrión inaccesible.
+The host rejected the session.	El anfitrión rechazó la sesión.
+You were removed from the match.	Te sacaron de la partida.
+Connection failed.	Error de conexión.
+The host disconnected.	El anfitrión se desconectó.
+Connection to the match was lost.	Se perdió la conexión con la partida.
+Could not reconnect.	No se pudo reconectar.
+Reconnect failed.	Error al reconectar.
+Reconnecting...	Reconectando...
+Could not resynchronize with the host.	No se pudo resincronizar con el anfitrión.
+Host migration failed.	Error en la migración de anfitrión.
+You are now the host.	Ahora eres el anfitrión.
+State resynchronized.	Estado resincronizado.
+Desync detected; resynchronizing...	Desincronización detectada; resincronizando...
+Registering match with the master server...	Registrando partida en el servidor maestro...
+Registering the match with the master server.	Registrando la partida en el servidor maestro.
+MASTER  %s	MAESTRO  %s
+Master server unreachable.	Servidor maestro inaccesible.
+Could not query the master server.	No se pudo consultar al servidor maestro.
+Could not reach the master server.	No se pudo contactar con el servidor maestro.
+Master and relay servers are required to host.	Se requieren servidor maestro y repetidor para alojar.
+The master server rejected the match start; retrying...	El servidor maestro rechazó el inicio; reintentando...
+The relay rejected this match.	El repetidor rechazó esta partida.
+Relay connection failed.	Error de conexión con el repetidor.
+Could not reach the relay server.	No se pudo contactar con el servidor repetidor.
+Could not open the relay connection.	No se pudo abrir la conexión con el repetidor.
+Relay server is not configured.	El servidor repetidor no está configurado.
+No master server configured.	No hay servidor maestro configurado.
+Could not match the host session config.	No se pudo igualar la configuración de sesión del anfitrión.
+Starting match...	Iniciando partida...
+Searching for open games...	Buscando partidas abiertas...
+No open games.	No hay partidas abiertas.
+No games match the filter.	Ninguna partida coincide con el filtro.
+JOIN	UNIRSE
+REFRESH	ACTUALIZAR
+FILTER	FILTRO
+ALL	TODO
+HIDE FULL	OCULTAR LLENAS
+%s   %d/%d	%s   %d/%d
+%s founded	%s fundada
+%s lost	%s perdida
+%s under attack	%s bajo ataque
+Enemy spotted: %s	Enemigo avistado: %s
+%s milestone ready	%s hito listo
+War declared on %s	%s declaró la guerra
+Peace with %s	Paz con %s
+Crown Insight +%d	Perspicacia de la Corona +%d
+%s +%d villager	%s +%d aldeano
+%s +%d villagers	%s +%d aldeanos
+%s fused into %s	%s se fusionó en %s
+A new settlement has been founded. It will grow into a new source of workers, buildings and levies.	Se ha fundado un nuevo asentamiento. Crecerá hasta ser una nueva fuente de trabajadores, edificios y levas.
+One of your towns has fallen. Its districts and remaining population are lost.	Una de tus ciudades ha caído. Sus distritos y población restante se han perdido.
+Enemy forces are striking this town. Send soldiers to defend it or retaliate against their homeland.	Las fuerzas enemigas están atacando esta ciudad. Envía soldados a defenderla o contraataca en su tierra.
+Forces of a rival realm have been sighted. Track their movement and prepare your defences.	Se han avistado fuerzas de un reino rival. Sigue sus movimientos y prepara tus defensas.
+This town has earned a milestone. Open the town to choose one of two rewards.	Esta ciudad ha ganado un hito. Abre la ciudad para elegir una de dos recompensas.
+A realm has declared war. Its armies can now march on your towns and yours on theirs.	Un reino ha declarado la guerra. Sus ejércitos ya pueden marchar sobre tus ciudades y los tuyos sobre las suyas.
+A peace treaty has ended hostilities with this realm.	Un tratado de paz ha terminado las hostilidades con este reino.
+A Crown Insight was gained. Spend it in the Crown panel to unlock a new technology.	Se ha ganado una Perspicacia de la Corona. Gástala en el panel de la Corona para desbloquear una nueva tecnología.
+New villagers have arrived. They add to this town's workforce and tax base.	Han llegado nuevos aldeanos. Se suman a la fuerza laboral y la base fiscal de esta ciudad.
+Two town halls have been fused into one district, combining their land and population.	Se han fusionado dos ayuntamientos en un solo distrito, combinando su tierra y población.
+%s - %s. Weather damage is a share of each body's maximum health, so damaged buildings and residents recover with time.	%s - %s. El daño climático es una parte de la salud máxima de cada cuerpo, así que los edificios y habitantes dañados se recuperan con el tiempo.
+Left click to focus, right click to dismiss.	Clic izquierdo para enfocar, clic derecho para descartar.
+Spring	Primavera
+Summer	Verano
+Autumn	Otoño
+Winter	Invierno
+Night	Noche
+Wildfire	Incendio forestal
+Flood	Inundación
+Drought	Sequía
+Blizzard	Ventisca
+Earthquake	Terremoto
+Locusts	Langostas
+Hurricane	Huracán
+Eruption	Erupción
+Minor	Leve
+Moderate	Moderado
+Major	Grave
+Cataclysm	Cataclismo
+Unknown	Desconocido
+Independent	Independiente
+Independent Hall	Ayuntamiento independiente
+District	Distrito
+District Hall	Ayuntamiento de distrito
+Town Hall	Ayuntamiento
+Home	Casa
+Farmland	Tierras de cultivo
+Wall	Muro
+Bridge	Puente
+Cannon	Cañón
+Watchtower	Torre de vigilancia
+Archery Range	Campo de tiro con arco
+Magic School	Escuela de magia
+Giant Pen	Corral de gigantes
+Siege Workshop	Taller de asedio
+Turtle Pen	Corral de tortugas
+Thieves' Guild	Gremio de ladrones
+Path	Camino
+Giant Mortar	Mortero gigante
+Harbor	Puerto
+Granary	Granero
+Alchemist's Workshop	Taller de alquimista
+Fireworks Guild	Gremio de pirotecnia
+Starfall Spire	Aguja de lluvia estelar
+Villager	Aldeano
+Builder	Constructor
+Combat Builder	Constructor de combate
+Water Collector	Recolector de agua
+Farmer	Granjero
+Knight	Caballero
+Archer	Arquero
+Mage	Mago
+Giant	Gigante
+Turtle	Tortuga
+Catapult	Catapulta
+Rogue	Pícaro
+Explorer	Explorador
+Rangers	Guardabosques
+Mystics	Místicos
+Beasts	Bestias
+Tide	Marea
+Surveyors	Topógrafos
+Wood	Madera
+Water	Agua
+Water shortage	Escasez de agua
+Water shortage: movement speed -30%.	Escasez de agua: velocidad de movimiento -30%.
+Food	Comida
+Food shortage	Escasez de comida
+Food shortage: the town cannot feed everyone.	Escasez de comida: la ciudad no puede alimentar a todos.
+Housing	Vivienda
+No housing: health regenerates 4x slower.	Sin vivienda: la salud se regenera 4 veces más lento.
+Growth	Crecimiento
+Health	Salud
+Citizens	Ciudadanos
+Guards	Guardias
+Order	Orden
+Orders	Órdenes
+Task	Tarea
+Ability	Habilidad
+Effects	Efectos
+Trains	Entrena
+Building	Edificio
+Active	Activo
+Ready	Listo
+Idle	Inactivo
+Working	Trabajando
+Resting	Descansando
+Roaming	Deambulando
+Travelling	Viajando
+Returning	Regresando
+Moving	Moviéndose
+Fighting	Luchando
+Sheltering	Refugiándose
+Going home	Volviendo a casa
+Escorting	Escoltando
+Halted	Detenido
+To site	Al sitio
+Retraining	Reentrenando
+Worn earth made by many feet. An army moves only as fast as its roads.	Tierra gastada por muchos pies. Un ejército avanza tan rápido como sus caminos.
+Not unlocked	Bloqueado
+No town selected	Ninguna ciudad seleccionada
+No towns yet.	Aún no hay ciudades.
+YOUR TOWNS	TUS CIUDADES
+DIPLOMACY	DIPLOMACIA
+CROWN	CORONA
+CROWN TECHNOLOGY	TECNOLOGÍA DE LA CORONA
+INDOOR OCCUPANT	OCUPANTE INTERIOR
+No one inside.	No hay nadie dentro.
+SLEEPING INSIDE	DURMIENDO DENTRO
+SHELTERING INSIDE	REFUGIADO DENTRO
+AT WAR	EN GUERRA
+Peace	Paz
+Make Peace	Hacer las paces
+Declare War	Declarar la guerra
+No kingdoms discovered.	No se han descubierto reinos.
+No standing orders.	No hay órdenes permanentes.
+No construction sites.	No hay obras en construcción.
+STANDING ORDERS	ÓRDENES PERMANENTES
+CONSTRUCTION SITES	OBRAS EN CONSTRUCCIÓN
+FOUND	FUNDAR
+FOUND TOWN	FUNDAR CIUDAD
+BUILD	CONSTRUIR
+ATTACK	ATACAR
+DEFEND	DEFENDER
+FUSE	FUSIONAR
+ESC  PAUSE	ESC  PAUSA
+SURVEY ON	TOPOGRAFÍA SÍ
+SURVEY OFF	TOPOGRAFÍA NO
+CLOSE	CERRAR
+PREV	ANTERIOR
+NEXT	SIGUIENTE
+TOWNS	CIUDADES
+TOWN	CIUDAD
+ERA %s	ERA %s
+MILESTONE %s	HITO %s
+SEED %d	SEMILLA %d
+WARFARE	GUERRA
+PROVISIONING	ABASTECIMIENTO
+INDUSTRY	INDUSTRIA
+STATECRAFT	ESTADO
+SEAFARING	NAVEGACIÓN
+ERAS	ERAS
+Fortification	Fortificación
+Logistics	Logística
+Carpentry	Carpintería
+Masonry	Albañilería
+Census	Censo
+Irrigation	Irrigación
+Land Reclamation	Recuperación de tierras
+Roadworks	Obras viales
+Conquest	Conquista
+Dominion	Dominio
+Metropolis	Metrópolis
+Bureaucracy	Burocracia
+Muster	Leva
+Drill	Instrucción
+Bridgeworks	Obras de puentes
+High Council	Alto consejo
+Coastal Boats	Barcos costeros
+Fishing Flotillas	Flotillas pesqueras
+Sea Power	Poder naval
+Harbors can close a rival coast and starve it into silence.	Los puertos pueden cerrar la costa rival y matarla de hambre en silencio.
+A harbor opens the coast: wood, far sight and cheaper charters.	Un puerto abre la costa: madera, vista lejana y fletes más baratos.
+A raft of masts and ledgers. It watches the coast, trades, and strangles rivals.	Una balsa de mástiles y libros. Vigila la costa, comercia y estrangula a los rivales.
+Patient nets return full: coastal food +20%, water +15%.	Las redes pacientes vuelven llenas: comida costera +20 %, agua +15 %.
+War learns to swim; military units may cross water.	La guerra aprende a nadar; las unidades militares pueden cruzar el agua.
+Civilians and explorers learn the water's road, and may cross open water.	Los civiles y exploradores aprenden el camino del agua y pueden cruzar mar abierto.
+A realm bound by road and span: bridges and paths give +10% speed.	Un reino unido por camino y puente: los puentes y caminos dan +10 % de velocidad.
+Bridges rise 50% faster and stand with 50% more health.	Los puentes se construyen un 50 % más rápido y tienen un 50 % más de salud.
+The guild's old secrets: buildings cost 15% less and rise 20% faster.	Los viejos secretos del gremio: los edificios cuestan un 15 % menos y se levantan un 20 % más rápido.
+Quiet clerks win wars: the garrison demand falls from 10% to 5%.	Los escribas discretos ganan guerras: la demanda de guarnición baja del 10 % al 5 %.
+Wise voices at the table: milestones grant 2 Crown Insight.	Voces sabias en la mesa: los hitos otorgan 2 de Perspicacia de la Corona.
+The field is taught to rest. Farmland yields +20%.	Se enseña al campo a descansar. Las tierras de cultivo rinden un +20 %.
+Old channels wake; water collectors bring home +20% more.	Los viejos canales despiertan; los recolectores de agua traen un 20 % más.
+Stone and sand are made to bear seed: farmland on hills and desert.	Piedra y arena se hacen dar semilla: tierras de cultivo en colinas y desierto.
+The town's first stone. Its bells bind neighbours into one stubborn will.	La primera piedra de la ciudad. Sus campanas unen a los vecinos en una voluntad terca.
+A granary rises: +10% town growth and +10% food.	Se levanta un granero: +10 % de crecimiento urbano y +10 % de comida.
+Grain kept dry against the lean months. A full silo pulls people home.	Grano guardado seco para los meses flacos. Un silo lleno atrae gente a casa.
+Old rights, new towns: founding costs 20% less and one fewer settler.	Viejos derechos, nuevas ciudades: fundar cuesta un 20 % menos y un colono menos.
+The town's reach grows by one, and its people multiply 10% faster.	El alcance de la ciudad crece en uno y su gente se multiplica un 10 % más rápido.
+The land is measured and made legible; unlock the Survey overlay.	La tierra se mide y se vuelve legible; desbloquea la capa de topografía.
+The realm's far sight. They walk into the untold dark and return carrying the map.	La vista lejana del reino. Caminan hacia la oscuridad desconocida y vuelven con el mapa.
+The mathematics of ruin: siege units deal +25% damage to buildings.	La matemática de la ruina: las unidades de asedio infligen un +25 % de daño a edificios.
+Oil, iron and care: warriors gain +15% health and +10% damage.	Aceite, hierro y cuidado: los guerreros ganan un +15 % de salud y un +10 % de daño.
+Old as the hills and slow as winter. Each step is a sentence the ground obeys.	Tan viejo como las colinas y lento como el invierno. Cada paso es una orden que el suelo obedece.
+The same step, ten thousand times: warrior conversions 20% faster.	El mismo paso, diez mil veces: las conversiones de guerreros son un 20 % más rápidas.
+Straight grain, true joints: builders gather +20% wood.	Veta recta, uniones firmes: los constructores reúnen un +20 % de madera.
+Sawdust, iron and patience. Here catapults are born; here Siege Tremors begin.	Aserrín, hierro y paciencia. Aquí nacen las catapultas; aquí empiezan los Temblores de asedio.
+A patient beast of timber and rope. It argues with walls from a safe distance.	Una bestia paciente de madera y cuerda. Discute con los muros desde una distancia segura.
+Miasma Barrage	Descarga de miasma
+Napalm Barrage	Descarga de napalm
+Meteor Shower	Lluvia de meteoros
+Glacier Shell	Proyectil glaciar
+Siege Tremor	Temblor de asedio
+Starfall	Lluvia estelar
+Blockade	Bloqueo
+For ten breaths the sky falls, and the chosen ground is no longer ground.	Durante diez respiraciones el cielo cae y el suelo elegido deja de ser suelo.
+No sail, no grain, no water. A coastal town is slowly squeezed into silence.	Sin velas, sin grano, sin agua. Una ciudad costera es exprimida lentamente hasta el silencio.
+The air turns to glass. For a while, everything beneath it belongs to winter.	El aire se vuelve cristal. Durante un tiempo, todo lo que hay debajo pertenece al invierno.
+The land remembers old fractures. Walls and towers forget why they stood.	La tierra recuerda viejas fracturas. Muros y torres olvidan por qué se alzaron.
+A star is asked to come down. It does not stop to choose what it strikes.	Se pide a una estrella que baje. No se detiene a elegir qué golpea.
+The river is lifted and dropped. Those who cannot swim are returned to it.	El río se alza y se deja caer. Quienes no saben nadar vuelven a él.
+Overlaps another construction site	Se solapa con otra obra
+Overlaps a combat construction site	Se solapa con una obra de combate
+Invalid or blocked terrain	Terreno inválido u obstruido
+Too close to another town	Demasiado cerca de otra ciudad
+Too far from your land	Demasiado lejos de tu tierra
+Area not explored	Zona sin explorar
+Target must be explored	El objetivo debe estar explorado
+Town no longer exists	La ciudad ya no existe
+Not a combat building	No es un edificio de combate
+Not enough wood for the fusion	No hay madera suficiente para la fusión
+Only towns of the same kingdom can fuse	Solo se pueden fusionar ciudades del mismo reino
+Both towns must be in era 5	Ambas ciudades deben estar en la era 5
+Towns must share a frontier	Las ciudades deben compartir frontera
+This town has reached its district limit	Esta ciudad alcanzó su límite de distritos
+A town hall is already under construction	Ya se está construyendo un ayuntamiento
+A town hall is missing	Falta un ayuntamiento
+Finish active construction first	Termina primero la obra en curso
+Resolve milestone rewards first	Resuelve primero las recompensas de hito
+Too many conversion jobs to merge	Demasiados trabajos de conversión para fusionar
+Click a building of an enemy town  -  Esc to cancel	Haz clic en un edificio de una ciudad enemiga  -  Esc para cancelar
+Click a building of a non-enemy town  -  Esc to cancel	Haz clic en un edificio de una ciudad no enemiga  -  Esc para cancelar
+Choose a combat building  -  Esc to cancel	Elige un edificio de combate  -  Esc para cancelar
+Choose another town	Elige otra ciudad
+A reward is waiting.	Te espera una recompensa.
+%d orders  -  garrison %d%%	%d órdenes  -  guarnición %d%%
+%d sites	%d obras
+%d villagers	%d aldeanos
+%s  -  %s  -  %d citizens  -  reward %d of %d	%s  -  %s  -  %d ciudadanos  -  recompensa %d de %d
+%s  -  active %.0fs	%s  -  activo %.0fs
+%s  -  click a target  -  Esc to cancel	%s  -  haz clic en un objetivo  -  Esc para cancelar
+%s  -  impact in %.1fs	%s  -  impacto en %.1fs
+%s  Day %d  %02dh	%s  Día %d  %02dh
+%s reloading  -  wait for a ready source	%s recargando  -  espera una fuente lista
+5 - complete	5 - completo
+A bargain with the river. It grants passage, but never forgets the current.	Un pacto con el río. Concede el paso, pero nunca olvida la corriente.
+A buried giant of iron. At its keepers' word the sky falls on a chosen field.	Un gigante de hierro enterrado. A la orden de sus guardianes, el cielo cae sobre un campo elegido.
+A crouched iron throat. It speaks rarely, and the walls listen.	Una garganta de hierro agazapada. Habla pocas veces, y los muros escuchan.
+A green breath settles and stays. It does not care whose lungs it finds.	Un aliento verde se posa y permanece. No le importa en qué pulmones encuentre.
+A hall of borrowed fire. Its scholars train mages and call down a Glacier Shell.	Una sala de fuego prestado. Sus eruditos entrenan magos e invocan un Proyectil glaciar.
+A high-walled pen for the hills' oldest children. The ropes are a courtesy.	Un corral de altos muros para los hijos más antiguos de las colinas. Las cuerdas son una cortesía.
+A living rampart. It crosses waters that would drown an army and shelters those behind.	Una muralla viva. Cruza aguas que ahogarían a un ejército y cobija a quienes van detrás.
+A lonely eye above the treeline. It sees far, warns early and dies first.	Un ojo solitario sobre la línea de árboles. Ve lejos, avisa pronto y muere primero.
+A needle pointed at heaven, daring the dark to answer. It answers.	Una aguja apuntada al cielo, desafiando a la oscuridad a responder. Responde.
+A roof, a hearth, a name. Without these a people is only a crowd.	Un techo, un hogar, un nombre. Sin eso, un pueblo es solo una multitud.
+A shadow with a knife. It takes what war forgets and is gone before the answer.	Una sombra con cuchillo. Toma lo que la guerra olvida y se va antes de la respuesta.
+A shingle beach where the slow armoured ones are bred and bound to war.	Una playa de guijarros donde se crían los lentos acorazados y se atan a la guerra.
+AEGIS	ÉGIDA
+Active  -  %ds remaining	Activo  -  quedan %ds
+Active for %ds, then %ds cooldown.	Activo durante %ds y luego %ds de recarga.
+Armory	Armería
+Attack  %s	Atacar  %s
+Bastion	Bastión
+Blockades for 90s, then a 180s cooldown.	Bloquea durante 90 s y luego 180 s de recarga.
+Both paths	Ambos caminos
+Brewers of green fog. Their poisons linger long after the battle forgets.	Cerveceros de niebla verde. Sus venenos permanecen mucho después de que la batalla olvide.
+Bridge Project	Proyecto de puente
+Building  %d%%	Construyendo  %d%%
+Building %s	Construyendo %s
+CHOOSE A PATH	ELIGE UN CAMINO
+CROWN %d	CORONA %d
+Cancel	Cancelar
+Catapults, cannons and patient ruin.	Catapultas, cañones y ruina paciente.
+Charters	Fletes
+Chilled	Helado
+Clearing ground  %d%%	Despejando terreno  %d%%
+Click an adjacent era 5 town  -  %d wood  -  Esc to cancel	Haz clic en una ciudad adyacente de era 5  -  %d madera  -  Esc para cancelar
+Click land to found a town  -  %d wood  -  Esc to cancel	Haz clic en tierra para fundar una ciudad  -  %d madera  -  Esc para cancelar
+Click to choose	Haz clic para elegir
+Cold stone raised between what is ours and what has not yet been claimed.	Piedra fría alzada entre lo nuestro y lo aún no reclamado.
+Cold: slowed and losing health while exposed.	Frío: ralentizado y perdiendo salud mientras está expuesto.
+Cooldown  %ds	Recarga  %ds
+Cooldown %ds.	Recarga %ds.
+Crop Rotation	Rotación de cultivos
+Crown Insight: %d	Perspicacia de la Corona: %d
+Defend  %s	Defender  %s
+Era	Era
+Every hand called at once: CombatBuilder conversions 50% faster.	Todas las manos llamadas a la vez: conversiones a Constructor de combate un 50 % más rápidas.
+Every name written twice: conversions complete 20% faster.	Cada nombre escrito dos veces: las conversiones terminan un 20 % más rápido.
+Every path remembers the footfall: +10% speed, 30% faster paths.	Cada sendero recuerda la pisada: +10 % de velocidad y caminos un 30 % más rápidos.
+Explorers, roads and bridges that bind realms.	Exploradores, caminos y puentes que unen reinos.
+Eyes of the greenwood. Their arrows find seams in armour; their bodies are frail.	Ojos del bosque. Sus flechas encuentran las juntas de la armadura; sus cuerpos son frágiles.
+Fire in jars, sown from above. The earth keeps the heat long after.	Fuego en tarros, sembrado desde arriba. La tierra guarda el calor mucho después.
+Firing  %ds	Disparando  %ds
+Fleeing enemies	Enemigos huyendo
+Food %.1f   Water %.1f	Comida %.1f   Agua %.1f
+Furrows cut in hope. The soil remembers every harvest and every hunger.	Surcos abiertos con esperanza. La tierra recuerda cada cosecha y cada hambre.
+Fuse era 5 towns  -  costs %d wood  -  shared frontier required	Fusionar ciudades de era 5  -  cuesta %d madera  -  se requiere frontera compartida
+Greenwood archers, scouts and field builders.	Arqueros, exploradores y constructores de campo del bosque.
+Guild masons who work beneath arrowfall, raising war-works where no road reaches.	Albañiles del gremio que trabajan bajo lluvia de flechas, alzando obras de guerra donde no llegan los caminos.
+Heat stressed	Estrés por calor
+Heat: slowed and losing health while exposed.	Calor: ralentizado y perdiendo salud mientras está expuesto.
+Hill-giant handlers and high watchtowers.	Cuidadores de gigantes de colina y altas torres de vigilancia.
+Homeless	Sin hogar
+INSIGHT	PERSPICACIA
+Keepers of the burning word. They unmake the air where enemies stand.	Guardianes de la palabra ardiente. Deshacen el aire donde están los enemigos.
+Knights and catapults breaking the walls.	Caballeros y catapultas rompiendo los muros.
+Lorekeepers of fire, iron and older words.	Custodios de la tradición del fuego, el hierro y las palabras antiguas.
+Mages and giants claiming the horizon.	Magos y gigantes reclamando el horizonte.
+Move x%.2f   Wood %.1f	Mov. x%.2f   Madera %.1f
+Needs %s	Necesita %s
+Next %d in %ds	Siguiente %d en %ds
+Next era	Siguiente era
+Next ready in %ds  -  %d built	Próximo listo en %ds  -  %d construidos
+No sign above the door. Inside, knives learn manners and rogues learn silence.	Sin cartel sobre la puerta. Dentro, los cuchillos aprenden modales y los pícaros aprenden silencio.
+None	Ninguno
+ORDER	ORDEN
+ORDERS	ÓRDENES
+Oath-bound riders in old iron. Their charge breaks lines and old certainties alike.	Jinetes ligados por juramento con viejo hierro. Su carga rompe líneas y viejas certezas por igual.
+PLAYER	JUGADOR
+Place %s  -  right click to stop	Colocar %s  -  clic derecho para detener
+Poison: losing health and dealing less damage.	Veneno: pierde salud e inflige menos daño.
+Poisoned	Envenenado
+Pyromancers in festival masks. Their celebrations leave the field black.	Piromantes con máscaras de fiesta. Sus celebraciones dejan el campo negro.
+Rain-soaked: slowed while exposed to the weather.	Empapado: ralentizado mientras está expuesto al clima.
+Reach %d citizens to unlock.	Alcanza %d ciudadanos para desbloquear.
+Reach %d citizens.	Alcanza %d ciudadanos.
+Ready  -  %d of %d built	Listo  -  %d de %d construidos
+Ready to fuse	Lista para fusionar
+Requires tech	Requiere tecnología
+Rogues, hidden guilds and quiet towers.	Pícaros, gremios ocultos y torres silenciosas.
+SPECTATOR	ESPECTADOR
+Servants of the soil, coaxing grain from ground the seasons have not yet claimed.	Siervos de la tierra, sacando grano de un suelo que las estaciones aún no han reclamado.
+Shadows	Sombras
+Siege	Asedio
+Siegecraft	Arte de asedio
+Stone-singers of the guild. They raise walls and mend what fire and war undo.	Cantores de piedra del gremio. Alzan muros y reparan lo que el fuego y la guerra deshacen.
+Strike  %.1fs	Impacto  %.1fs
+Strike in %ds	Impacto en %ds
+The first hall of a swallowed town. Its district feeds the greater town that took it.	El primer salón de una ciudad absorbida. Su distrito alimenta a la ciudad mayor que la tomó.
+The realm's hands. They raise homes, carry water and keep the old hearths burning.	Las manos del reino. Levantan casas, acarrean agua y mantienen encendidos los viejos hogares.
+Town Aegis absorbs up to %d%% of the strike.	La Égida de la ciudad absorbe hasta un %d%% del golpe.
+Town Milestone	Hito de ciudad
+Turtle-riders, salt pens and sea bridges.	Jinetes de tortuga, corrales de sal y puentes marinos.
+Uses the nearest ready source.	Usa la fuente lista más cercana.
+Veteran masons who answer siege with stone.	Albañiles veteranos que responden al asedio con piedra.
+WORKS	OBRAS
+Walls learn patience: walls, towers and cannons gain +25% health.	Los muros aprenden paciencia: muros, torres y cañones ganan un +25 % de salud.
+Water Bomber	Bombardero de agua
+Wet	Mojado
+Where greenwood children learn to breathe, draw, and let the world go quiet.	Donde los niños del bosque aprenden a respirar, tensar el arco y dejar que el mundo calle.

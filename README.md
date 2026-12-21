@@ -19,3 +19,14 @@
 - Balance is measured, not argued. `./tools/balance.sh` runs `cmd/balance` over a fixed seed block (40 seeds, 256 map, 2 kingdoms, 20000 ticks) with the scripted brain in every seat — no policy involved — and writes `tools/logs/balance/<label>.csv` with one row per match: winner, end tick, contact tick, wars started/ended, orders fired, eras, damage deaths by kind, and per-kingdom towns/population/food shortage/walls/bridges/works/techs. The counters behind it are read-outs only: nothing in the simulation reads them and they are not hashed, so adding them cannot change a match. Compare runs with `tools/balance_report.py before.csv after.csv`, always on the same seed block; `removals_other` is units consumed rather than killed (settlers spent on a founding, mostly).
 - Profiling is opt-in at compile time: `odin build . -define:PROFILING=true` enables instrumentation, `profiler.log` and the periodic `WORLD HASH` (which costs a few ms on a large map). It is disabled by default.
 - Online play is opt-out at compile time: `odin build . -define:ONLINE=false` builds the stripped singleplayer-only executable, with the multiplayer menu, lobby, hosting/joining, master-server client and relay networking compiled out. Online play is enabled by default.
+
+## Languages
+- Language files are tab-separated UTF-8 text files in `lang/`.
+- Every `.tsv` file in `lang/` is embedded into the executable at build time (`#load_directory`), so rebuild the game after editing or adding a language. The `lang/` folder is not needed next to the built executable.
+- Each file is one selectable language: name the file with its short code (`en.tsv`, `es.tsv`, `fr.tsv`, ...).
+- The first line sets the name shown in the language picker: `#name=Español`.
+- Every other non-comment line is `English source text<TAB>translated text`. The first column must match the English text used by the game exactly.
+- Format placeholders (`%s`, `%d`, `%.1f`, etc.) must be kept in the translation with the same count and order.
+- Empty or absent entries fall back to the English source text.
+- To add a language, copy `es.tsv`, translate the second column and save it as `lang/<code>.tsv`, then rebuild.
+- On first launch, if no language is stored in `options.cfg`, the game asks the player to choose one. Changing it later in Options → Language applies immediately.

@@ -20,12 +20,12 @@ main :: proc() {
 	rl.SetExitKey(.KEY_NULL)
 	rl.SetTargetFPS(60)
 
-	app := AppInit()
-	defer AppDeinit(&app)
 	ParallelInit()
 	defer ParallelDeinit()
 	ProfilerInit()
 	defer ProfilerDeinit()
+
+	app := AppInit()
 	crazyWorld := CommandLineFlagPresent(CRAZY_WORLD_FLAG)
 	if crazyWorld {
 		app.crazyWorld = true
@@ -54,4 +54,6 @@ main :: proc() {
 		ProfilerEnd(presentStamp)
 		ProfilerFrameEnd(app.world)
 	}
+	AppDeinit(&app)
+	LocShutdown()
 }

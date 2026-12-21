@@ -8,6 +8,7 @@ import "core:time"
 import wsserver "wsServer"
 
 AppState :: enum {
+	LanguageSelect,
 	MainMenu,
 	Singleplayer,
 	Multiplayer,
@@ -18,6 +19,7 @@ AppState :: enum {
 	Options,
 	OptionsGraphics,
 	OptionsAudio,
+	OptionsLanguage,
 	HostStarting,
 	HostLobby,
 	Connecting,
@@ -190,10 +192,18 @@ App :: struct {
 
 AppInit :: proc() -> App {
 	options := OptionsLoad()
+	selected := OptionsLanguageCode(&options)
+	LocInit(selected)
+	if len(selected) > 0 && LocFind(selected) < 0 {
+		OptionsSetLanguage(&options, LocActiveCode())
+		OptionsSave(options)
+	}
+	state := AppState.MainMenu
+	if len(selected) == 0 do state = .LanguageSelect
 	OptionsApplyGraphics(options)
 	AudioInit(options)
 	app := App{
-		state = .MainMenu,
+		state = state,
 		options = options,
 		config = NewGameConfig{
 			playerCount = 3,
@@ -228,8 +238,9 @@ AppInit :: proc() -> App {
 }
 
 AppSetStatus :: proc(app: ^App, message: string) {
-	length := min(len(message), len(app.statusMessage))
-	copy(app.statusMessage[:], message[:length])
+	localized := LocString(message)
+	length := min(len(localized), len(app.statusMessage))
+	copy(app.statusMessage[:], localized[:length])
 	app.statusLen = length
 }
 
@@ -238,8 +249,9 @@ AppStatusString :: proc(app: ^App) -> string {
 }
 
 AppSetNotice :: proc(app: ^App, message: string, duration: f32) {
-	length := min(len(message), len(app.noticeMessage))
-	copy(app.noticeMessage[:], message[:length])
+	localized := LocString(message)
+	length := min(len(localized), len(app.noticeMessage))
+	copy(app.noticeMessage[:], localized[:length])
 	app.noticeLen = length
 	app.noticeUntil = app.menuTime+duration
 }
@@ -1146,8 +1158,8 @@ AppUpdate :: proc(app: ^App, deltaTime: f32) {
 	}
 
 	switch app.state {
-	case .MainMenu, .Singleplayer, .Multiplayer, .HostGame, .NewGame, .LoadGame, .JoinGame,
-		.Options, .OptionsGraphics, .OptionsAudio:
+	case .LanguageSelect, .MainMenu, .Singleplayer, .Multiplayer, .HostGame, .NewGame, .LoadGame,
+		.JoinGame, .Options, .OptionsGraphics, .OptionsAudio, .OptionsLanguage:
 		AttractEnsure(&app.attract)
 		AttractUpdate(&app.attract, deltaTime)
 		MenuUpdate(app)
@@ -1379,8 +1391,8 @@ AppUpdate :: proc(app: ^App, deltaTime: f32) {
 
 AppDraw :: proc(app: ^App) {
 	switch app.state {
-	case .MainMenu, .Singleplayer, .Multiplayer, .HostGame, .NewGame, .LoadGame, .JoinGame,
-		.Options, .OptionsGraphics, .OptionsAudio:
+	case .LanguageSelect, .MainMenu, .Singleplayer, .Multiplayer, .HostGame, .NewGame, .LoadGame,
+		.JoinGame, .Options, .OptionsGraphics, .OptionsAudio, .OptionsLanguage:
 		MenuDraw(app)
 	case .HostStarting:
 		when ONLINE_ENABLED {
@@ -2427,7 +2439,7 @@ when ONLINE_ENABLED {
 			}
 			rl.DrawRectangleLinesEx(swatch, 1, UI_COLOR_BORDER)
 			label := fmt.ctprintf("SEAT %d", kingdom+1)
-			rl.DrawTextEx(
+			UIDrawTextLocalized(
 				UITitleFont(),
 				label,
 				rl.Vector2{row.x+50*s, row.y+(row.height-20*s)*0.5-1*s},
@@ -2491,7 +2503,7 @@ when ONLINE_ENABLED {
 			}
 			rl.DrawRectangleLinesEx(swatch, 1, UI_COLOR_BORDER)
 			label := fmt.ctprintf("SEAT %d", kingdom+1)
-			rl.DrawTextEx(
+			UIDrawTextLocalized(
 				UITitleFont(),
 				label,
 				rl.Vector2{row.x+52*s, row.y+(row.height-20*s)*0.5-1*s},
@@ -2673,8 +2685,9 @@ when ONLINE_ENABLED {
 		centerX, y: f32,
 		color: rl.Color,
 	) {
+		text := Loc(text)
 		width := rl.MeasureTextEx(font, text, size, spacing).x
-		rl.DrawTextEx(font, text, rl.Vector2{centerX-width*0.5, y}, size, spacing, color)
+		UIDrawTextLocalized(font, text, rl.Vector2{centerX-width*0.5, y}, size, spacing, color)
 	}
 }
 
