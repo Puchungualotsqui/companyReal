@@ -5,7 +5,7 @@ import "base:intrinsics"
 import "core:math"
 import "d32"
 
-// Live-match backdrop for the menus: four AI realms at war, with a director that
+// Live-match backdrop for the menus: AI realms at war, with a director that
 // cuts between fights.
 
 ATTRACT_MAP_SIZE :: 384
@@ -21,14 +21,17 @@ ATTRACT_SCENE_JITTER :: 5
 ATTRACT_FADE_IN_SECONDS :: 1.4
 ATTRACT_FADE_OUT_SECONDS :: 0.55
 ATTRACT_WORLD_SECONDS :: 260
-ATTRACT_FOCUS_REFRESH :: 0.5
+ATTRACT_FOCUS_REFRESH :: 1.0
 ATTRACT_FOCUS_RADIUS :: 26
-ATTRACT_FOCUS_LOST :: 2.2
+ATTRACT_FOCUS_LOST :: 3.0
+ATTRACT_FOCUS_DEADZONE :: f32(2.0)
+ATTRACT_FOCUS_STEP :: f32(5.0)
+ATTRACT_FOCUS_SPRING :: f32(1.5)
 ATTRACT_GRID_CELL :: 12
 ATTRACT_GRID_SIZE :: (ATTRACT_MAP_SIZE+ATTRACT_GRID_CELL-1)/ATTRACT_GRID_CELL
 ATTRACT_ZOOM_MIN :: 12
 ATTRACT_ZOOM_MAX :: 18
-ATTRACT_PAN_SWING :: 7
+ATTRACT_PAN_SWING :: 6
 ATTRACT_AVOID_RADIUS :: 30
 ATTRACT_MIN_SCORE :: 4
 
@@ -60,6 +63,7 @@ AttractMode :: struct {
 	camera:       rl.Camera2D,
 	focus:        rl.Vector2,
 	focusTarget:  rl.Vector2,
+	focusVel:     rl.Vector2,
 	panX, panY:   f32,
 	zoomFrom:     f32,
 	zoomTo:       f32,
@@ -599,6 +603,7 @@ AttractBeginScene :: proc(mode: ^AttractMode) {
 	}
 	mode.focus = position
 	mode.focusTarget = position
+	mode.focusVel = {}
 }
 
 // --- per-frame ---------------------------------------------------------------
@@ -640,7 +645,16 @@ AttractUpdate :: proc(mode: ^AttractMode, deltaTime: f32) {
 			mode.refreshTimer = ATTRACT_FOCUS_REFRESH
 			centroid, count := AttractLocalFocus(w, mode.focus, ATTRACT_FOCUS_RADIUS)
 			mode.actionCount = count
-			if count >= 2 do mode.focusTarget = centroid
+			if count >= 2 {
+				deltaX := AttractWrappedDelta(centroid.x-mode.focusTarget.x, f32(w.maxX))
+				deltaY := AttractWrappedDelta(centroid.y-mode.focusTarget.y, f32(w.maxY))
+				distance := math.sqrt(deltaX*deltaX+deltaY*deltaY)
+				if distance > ATTRACT_FOCUS_DEADZONE {
+					scale := min(1, ATTRACT_FOCUS_STEP/distance)
+					mode.focusTarget.x += deltaX*scale
+					mode.focusTarget.y += deltaY*scale
+				}
+			}
 		}
 		if mode.actionCount < 2 {
 			mode.lostTime += deltaTime
@@ -676,9 +690,15 @@ AttractCameraUpdate :: proc(mode: ^AttractMode, deltaTime: f32) {
 	screenWidth := f32(rl.GetScreenWidth())
 	screenHeight := f32(rl.GetScreenHeight())
 	mode.camera.offset = rl.Vector2{screenWidth*0.5, screenHeight*0.5}
-	follow := 1-math.exp(-deltaTime*2.4)
-	mode.focus.x += (mode.focusTarget.x-mode.focus.x)*follow
-	mode.focus.y += (mode.focusTarget.y-mode.focus.y)*follow
+	// Critically damped spring: the camera glides toward the fight instead of chasing it.
+	omega := ATTRACT_FOCUS_SPRING
+	step := min(deltaTime, WORLD_MAX_FRAME_DELTA)
+	deltaX := AttractWrappedDelta(mode.focusTarget.x-mode.focus.x, f32(mode.world.maxX))
+	deltaY := AttractWrappedDelta(mode.focusTarget.y-mode.focus.y, f32(mode.world.maxY))
+	mode.focusVel.x += (omega*omega*deltaX-2*omega*mode.focusVel.x)*step
+	mode.focusVel.y += (omega*omega*deltaY-2*omega*mode.focusVel.y)*step
+	mode.focus.x += mode.focusVel.x*step
+	mode.focus.y += mode.focusVel.y*step
 	progress := clamp(mode.sceneTime/max(mode.sceneLength, 1), 0, 1)
 	eased := progress*progress*(3-2*progress)
 	drift := (eased-0.5)*ATTRACT_PAN_SWING*2

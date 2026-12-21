@@ -177,7 +177,7 @@ AppInit :: proc() -> App {
 		state = .MainMenu,
 		options = options,
 		config = NewGameConfig{
-			playerCount = 1,
+			playerCount = 3,
 			colorIndex = 0,
 			mapSizeIndex = 2,
 			generationKind = .Continents,

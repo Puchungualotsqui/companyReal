@@ -49,6 +49,37 @@ MenuSetupHasRemote :: proc(config: NewGameConfig) -> bool {
 	return false
 }
 
+MENU_SETUP_DEFAULT_PLAYERS :: 3
+
+MenuFillPlayers :: proc(config: ^NewGameConfig, count: int) {
+	for config.playerCount < count && config.playerCount < APP_MAX_PLAYERS {
+		config.slots[config.playerCount] = AIPlayer{}
+		config.playerCount += 1
+	}
+}
+
+MenuPrepareLocalSetup :: proc(config: ^NewGameConfig) {
+	for index in 0..<KINGDOMS_CAPACITY {
+		if _, isRemote := config.slots[index].(RemotePlayer); isRemote {
+			config.slots[index] = AIPlayer{}
+		}
+	}
+	if !config.spectator do config.slots[0] = LocalPlayer{}
+	MenuFillPlayers(config, MENU_SETUP_DEFAULT_PLAYERS)
+}
+
+MenuPrepareHostSetup :: proc(config: ^NewGameConfig) {
+	MenuFillPlayers(config, MENU_SETUP_DEFAULT_PLAYERS)
+	if MenuSetupHasRemote(config^) do return
+	start := config.spectator ? 0 : 1
+	for index in start..<config.playerCount {
+		if _, isAI := config.slots[index].(AIPlayer); isAI {
+			config.slots[index] = RemotePlayer{}
+			return
+		}
+	}
+}
+
 MenuSetupCanStart :: proc(app: ^App) -> bool {
 	if !AppSetupCanStart(app.config) do return false
 	if app.hostSetup && !MenuSetupHasRemote(app.config) do return false
@@ -147,9 +178,9 @@ MenuRowLabel :: proc(rect: rl.Rectangle, label: cstring, color: rl.Color, size: 
 	)
 }
 
-MenuButton :: proc(rect: rl.Rectangle, label: cstring, focused: bool, enabled := true) {
+MenuButton :: proc(rect: rl.Rectangle, label: cstring, focused: bool, enabled := true, muted := false) {
 	MenuRowBackground(rect, focused, enabled)
-	color := enabled ? UI_COLOR_TEXT : UI_COLOR_DISABLED_TEXT
+	color := enabled ? (muted ? UI_COLOR_DIM : UI_COLOR_TEXT) : UI_COLOR_DISABLED_TEXT
 	if focused && enabled do color = UI_COLOR_GOLD
 	MenuRowLabel(rect, label, color, 24*MenuScale())
 }
@@ -354,9 +385,28 @@ MenuUpdateMain :: proc(app: ^App) {
 
 // --- submenus ----------------------------------------------------------------
 
-MenuSubItemRect :: proc(index: int) -> rl.Rectangle {
+MenuSubItemRect :: proc(index, count: int) -> rl.Rectangle {
 	s := MenuScale()
-	return rl.Rectangle{MenuLeft(), 232*s+f32(index)*64*s, 384*s, 54*s}
+	offset: f32 = index == count-1 ? 20*s : 0
+	return rl.Rectangle{MenuLeft(), 232*s+f32(index)*64*s+offset, 384*s, 54*s}
+}
+
+MenuDrawBackDivider :: proc(count: int) {
+	s := MenuScale()
+	rl.DrawRectangleRec(
+		rl.Rectangle{
+			MenuLeft(),
+			232*s+f32(count-1)*64*s+9*s,
+			384*s,
+			1*s,
+		},
+		rl.Color{
+			UI_COLOR_BORDER_INNER.r,
+			UI_COLOR_BORDER_INNER.g,
+			UI_COLOR_BORDER_INNER.b,
+			90,
+		},
+	)
 }
 
 MenuDrawSubmenuHeader :: proc(title: cstring) {
@@ -371,19 +421,25 @@ MenuDrawSubmenuHeader :: proc(title: cstring) {
 
 MenuDrawSubmenu :: proc(title: cstring, focus: int, labels: []cstring) {
 	MenuDrawSubmenuHeader(title)
+	count := len(labels)
 	for label, index in labels {
-		MenuButton(MenuSubItemRect(index), label, focus == index)
+		if index == count-1 {
+			MenuDrawBackDivider(count)
+			MenuButton(MenuSubItemRect(index, count), label, focus == index, true, true)
+		} else {
+			MenuButton(MenuSubItemRect(index, count), label, focus == index)
+		}
 	}
 }
 
 MenuListChoice :: proc(app: ^App, count: int) -> int {
 	MenuNavVertical(&app.menu.focus, count)
 	for index in 0..<count {
-		MenuHoverFocus(MenuSubItemRect(index), index, &app.menu.focus)
+		MenuHoverFocus(MenuSubItemRect(index, count), index, &app.menu.focus)
 	}
 	choice := -1
 	for index in 0..<count {
-		if AppMenuClicked(MenuSubItemRect(index), true) do choice = index
+		if AppMenuClicked(MenuSubItemRect(index, count), true) do choice = index
 	}
 	if choice < 0 && MenuConfirmPressed() do choice = app.menu.focus
 	if choice >= 0 do AudioPlayClick()
@@ -398,6 +454,7 @@ MenuUpdateSingleplayer :: proc(app: ^App) {
 	switch MenuListChoice(app, len(MENU_SINGLE_LABELS)) {
 	case 0:
 		app.hostSetup = false
+		MenuPrepareLocalSetup(&app.config)
 		MenuGo(app, .NewGame)
 	case 1:
 		app.hostLoad = false
@@ -438,19 +495,7 @@ MenuUpdateHost :: proc(app: ^App) {
 	switch MenuListChoice(app, len(MENU_HOST_LABELS)) {
 	case 0:
 		app.hostSetup = true
-		if !MenuSetupHasRemote(app.config) {
-			if app.config.playerCount < 2 {
-				app.config.slots[1] = RemotePlayer{}
-				app.config.playerCount = 2
-			} else {
-				for index in 1..<app.config.playerCount {
-					if _, isAI := app.config.slots[index].(AIPlayer); isAI {
-						app.config.slots[index] = RemotePlayer{}
-						break
-					}
-				}
-			}
-		}
+		MenuPrepareHostSetup(&app.config)
 		MenuGo(app, .NewGame)
 	case 1:
 		app.hostLoad = true
@@ -486,7 +531,7 @@ MenuToggleRect :: proc(row: rl.Rectangle) -> rl.Rectangle {
 MenuDrawGraphics :: proc(app: ^App) {
 	s := MenuScale()
 	MenuDrawSubmenuHeader("GRAPHICS")
-	fullscreenRow := MenuSubItemRect(0)
+	fullscreenRow := MenuSubItemRect(0, 3)
 	MenuRowBackground(fullscreenRow, app.menu.focus == 0)
 	MenuRowLabel(
 		fullscreenRow,
@@ -495,26 +540,27 @@ MenuDrawGraphics :: proc(app: ^App) {
 		22*s,
 	)
 	MenuToggleControl(MenuToggleRect(fullscreenRow), app.options.fullscreen)
-	vsyncRow := MenuSubItemRect(1)
+	vsyncRow := MenuSubItemRect(1, 3)
 	MenuRowBackground(vsyncRow, app.menu.focus == 1)
 	MenuRowLabel(vsyncRow, "V-SYNC", app.menu.focus == 1 ? UI_COLOR_GOLD : UI_COLOR_TEXT, 22*s)
 	MenuToggleControl(MenuToggleRect(vsyncRow), app.options.vsync)
-	MenuButton(MenuSubItemRect(2), "BACK", app.menu.focus == 2)
+	MenuDrawBackDivider(3)
+	MenuButton(MenuSubItemRect(2, 3), "BACK", app.menu.focus == 2, true, true)
 }
 
 MenuUpdateGraphics :: proc(app: ^App) {
-	if MenuBackPressed() || AppMenuClicked(MenuSubItemRect(2), true) ||
+	if MenuBackPressed() || AppMenuClicked(MenuSubItemRect(2, 3), true) ||
 		(MenuConfirmPressed() && app.menu.focus == 2) {
 		AudioPlayClick()
 		MenuBack(app)
 		return
 	}
 	MenuNavVertical(&app.menu.focus, 3)
-	MenuHoverFocus(MenuSubItemRect(0), 0, &app.menu.focus)
-	MenuHoverFocus(MenuSubItemRect(1), 1, &app.menu.focus)
+	MenuHoverFocus(MenuSubItemRect(0, 3), 0, &app.menu.focus)
+	MenuHoverFocus(MenuSubItemRect(1, 3), 1, &app.menu.focus)
 	activate := -1
-	if AppMenuClicked(MenuSubItemRect(0), true) do activate = 0
-	if AppMenuClicked(MenuSubItemRect(1), true) do activate = 1
+	if AppMenuClicked(MenuSubItemRect(0, 3), true) do activate = 0
+	if AppMenuClicked(MenuSubItemRect(1, 3), true) do activate = 1
 	if activate < 0 && MenuConfirmPressed() && app.menu.focus < 2 do activate = app.menu.focus
 	switch activate {
 	case 0:
@@ -544,7 +590,7 @@ MenuVolumeTrackRect :: proc(row: rl.Rectangle) -> rl.Rectangle {
 MenuDrawAudio :: proc(app: ^App) {
 	s := MenuScale()
 	MenuDrawSubmenuHeader("AUDIO")
-	volumeRow := MenuSubItemRect(0)
+	volumeRow := MenuSubItemRect(0, 3)
 	MenuRowBackground(volumeRow, app.menu.focus == 0)
 	MenuRowLabel(
 		volumeRow,
@@ -566,26 +612,27 @@ MenuDrawAudio :: proc(app: ^App) {
 	percent := fmt.ctprintf("%d%%", int(math.round(app.options.masterVolume*100)))
 	MenuTextRight(percent, volumeRow.x+volumeRow.width-18*s, volumeRow.y+(volumeRow.height-20*s)*0.5, 20*s, UI_COLOR_TEXT)
 
-	soundsRow := MenuSubItemRect(1)
+	soundsRow := MenuSubItemRect(1, 3)
 	MenuRowBackground(soundsRow, app.menu.focus == 1)
 	MenuRowLabel(soundsRow, "INTERFACE SOUNDS", app.menu.focus == 1 ? UI_COLOR_GOLD : UI_COLOR_TEXT, 20*s)
 	MenuToggleControl(MenuToggleRect(soundsRow), app.options.uiSounds)
-	MenuButton(MenuSubItemRect(2), "BACK", app.menu.focus == 2)
+	MenuDrawBackDivider(3)
+	MenuButton(MenuSubItemRect(2, 3), "BACK", app.menu.focus == 2, true, true)
 }
 
 MenuUpdateAudio :: proc(app: ^App) {
 	s := MenuScale()
-	if MenuBackPressed() || AppMenuClicked(MenuSubItemRect(2), true) ||
+	if MenuBackPressed() || AppMenuClicked(MenuSubItemRect(2, 3), true) ||
 		(MenuConfirmPressed() && app.menu.focus == 2) {
 		AudioPlayClick()
 		MenuBack(app)
 		return
 	}
 	MenuNavVertical(&app.menu.focus, 3)
-	MenuHoverFocus(MenuSubItemRect(0), 0, &app.menu.focus)
-	MenuHoverFocus(MenuSubItemRect(1), 1, &app.menu.focus)
+	MenuHoverFocus(MenuSubItemRect(0, 3), 0, &app.menu.focus)
+	MenuHoverFocus(MenuSubItemRect(1, 3), 1, &app.menu.focus)
 
-	volumeRow := MenuSubItemRect(0)
+	volumeRow := MenuSubItemRect(0, 3)
 	track := MenuVolumeTrackRect(volumeRow)
 	area := rl.Rectangle{track.x-14*s, volumeRow.y, track.width+28*s, volumeRow.height}
 	if rl.IsMouseButtonPressed(.LEFT) && rl.CheckCollisionPointRec(rl.GetMousePosition(), area) {
@@ -615,7 +662,7 @@ MenuUpdateAudio :: proc(app: ^App) {
 		}
 	}
 
-	soundsRow := MenuSubItemRect(1)
+	soundsRow := MenuSubItemRect(1, 3)
 	if AppMenuClicked(soundsRow, true) || (MenuConfirmPressed() && app.menu.focus == 1) {
 		app.options.uiSounds = !app.options.uiSounds
 		AudioApplyOptions(app.options)

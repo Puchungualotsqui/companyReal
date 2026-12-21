@@ -509,6 +509,25 @@ FogUpdate :: proc(w: ^World) {
 	if count <= 0 || len(w.fog.visible) != count do return
 
 	observer := w.observerKingdom
+	if observer < 0 {
+		// Spectator omniscience is not diplomatic contact. Only touch the tiles
+		// once, otherwise every tick would re-upload the whole fog texture.
+		if !w.fog.allVisible {
+			for i in 0..<count {
+				w.fog.visible[i] = true
+				w.fog.explored[i] = true
+			}
+			FogDirtyMarkAll(w)
+			w.fog.allVisible = true
+		}
+		FogUpdateContact(w)
+		clear(&w.fog.visibleTiles)
+		clear(&w.fog.ghosts)
+		for i in 0..<KINGDOMS_CAPACITY do w.fog.enemyAlerted[i] = false
+		return
+	}
+	w.fog.allVisible = false
+
 	// Tiles that were visible last tick may become explored or fogged again.
 	for index in w.fog.visibleTiles do FogDirtyMarkIndex(w, index)
 	slice.zero(w.fog.visible)
@@ -605,24 +624,6 @@ FogUpdate :: proc(w: ^World) {
 
 	// Kingdom contact no longer rides on the per-tile reveal.
 	FogUpdateContact(w)
-
-	if observer < 0 {
-		// Spectator omniscience is not diplomatic contact. Only touch the tiles
-		// once, otherwise every tick would re-upload the whole fog texture.
-		if !w.fog.allVisible {
-			for i in 0..<count {
-				w.fog.visible[i] = true
-				w.fog.explored[i] = true
-			}
-			FogDirtyMarkAll(w)
-			w.fog.allVisible = true
-		}
-		clear(&w.fog.visibleTiles)
-		clear(&w.fog.ghosts)
-		for i in 0..<KINGDOMS_CAPACITY do w.fog.enemyAlerted[i] = false
-		return
-	}
-	w.fog.allVisible = false
 
 	fogStamp = ProfilerBegin("Fog:Snapshot")
 	// A building seen at all reveals its whole footprint. This keeps sprites
