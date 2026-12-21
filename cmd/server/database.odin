@@ -1,12 +1,39 @@
 package main
 
 import "core:c"
+import "core:fmt"
 import "core:strings"
 import "core:sync"
 import sqlite3 "../../odin-sqlite3"
 
 MATCH_STALE_SECONDS :: i64(6 * 60 * 60)
 MATCH_PLAYING_STALE_SECONDS :: i64(7 * 24 * 60 * 60)
+
+DB_SCHEMA_VERSION :: 1
+
+DB_MIGRATIONS := [DB_SCHEMA_VERSION]string {
+	`
+CREATE TABLE IF NOT EXISTS matches (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	host_name TEXT NOT NULL,
+	host_address TEXT NOT NULL,
+	host_port INTEGER NOT NULL,
+	seed INTEGER NOT NULL,
+	map_size INTEGER NOT NULL,
+	player_count INTEGER NOT NULL,
+	human_mask INTEGER NOT NULL,
+	status TEXT NOT NULL,
+	joined_players INTEGER NOT NULL,
+	created_at INTEGER NOT NULL,
+	winner_kingdom INTEGER NOT NULL DEFAULT -1,
+	end_tick INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS match_keys (
+	match_id INTEGER PRIMARY KEY,
+	host_key TEXT NOT NULL
+);
+`,
+}
 
 Db :: struct {
 	conn:  ^sqlite3.Connection,
@@ -69,29 +96,42 @@ DbOpen :: proc(db: ^Db, path: string) -> bool {
 		DbClose(db)
 		return false
 	}
-	schema := `
-CREATE TABLE IF NOT EXISTS matches (
-	id INTEGER PRIMARY KEY AUTOINCREMENT,
-	host_name TEXT NOT NULL,
-	host_address TEXT NOT NULL,
-	host_port INTEGER NOT NULL,
-	seed INTEGER NOT NULL,
-	map_size INTEGER NOT NULL,
-	player_count INTEGER NOT NULL,
-	human_mask INTEGER NOT NULL,
-	status TEXT NOT NULL,
-	joined_players INTEGER NOT NULL,
-	created_at INTEGER NOT NULL,
-	winner_kingdom INTEGER NOT NULL DEFAULT -1,
-	end_tick INTEGER NOT NULL DEFAULT 0
-);
-CREATE TABLE IF NOT EXISTS match_keys (
-	match_id INTEGER PRIMARY KEY,
-	host_key TEXT NOT NULL
-);
-`
-	if !DbExecSql(db, schema) {
+	version, versionOk := DbReadUserVersion(db)
+	if !versionOk || version > DB_SCHEMA_VERSION {
 		DbClose(db)
+		return false
+	}
+	for index := version; index < DB_SCHEMA_VERSION; index += 1 {
+		if !DbApplyMigration(db, index+1, DB_MIGRATIONS[index]) {
+			DbClose(db)
+			return false
+		}
+	}
+	return true
+}
+
+DbReadUserVersion :: proc(db: ^Db) -> (version: int, ok: bool) {
+	stmt := DbPrepareLocked(db, "PRAGMA user_version;")
+	if stmt == nil do return 0, false
+	defer sqlite3.finalize(stmt)
+	if sqlite3.step(stmt) != .Row do return 0, false
+	return int(sqlite3.column_int(stmt, 0)), true
+}
+
+DbApplyMigration :: proc(db: ^Db, version: int, sql: string) -> bool {
+	if !DbExecSql(db, "BEGIN IMMEDIATE;") do return false
+	applied := DbExecSql(db, sql)
+	if applied {
+		versionSql: [64]u8
+		text := fmt.bprintf(versionSql[:], "PRAGMA user_version = %d;", version)
+		applied = DbExecSql(db, text)
+	}
+	if !applied {
+		_ = DbExecSql(db, "ROLLBACK;")
+		return false
+	}
+	if !DbExecSql(db, "COMMIT;") {
+		_ = DbExecSql(db, "ROLLBACK;")
 		return false
 	}
 	return true
@@ -224,6 +264,11 @@ DbMatchActive :: proc(db: ^Db, matchId: i64) -> bool {
 DbCreateMatch :: proc(db: ^Db, request: CreateMatchRequest, now: i64, hostKey: string) -> (id: i64, ok: bool) {
 	sync.lock(&db.mutex)
 	defer sync.unlock(&db.mutex)
+	if !DbExecSql(db, "BEGIN IMMEDIATE;") do return 0, false
+	committed := false
+	defer {
+		if !committed do _ = DbExecSql(db, "ROLLBACK;")
+	}
 	joined := 0
 	if request.hostIsPlayer do joined = 1
 	stmt := DbPrepareLocked(
@@ -231,7 +276,6 @@ DbCreateMatch :: proc(db: ^Db, request: CreateMatchRequest, now: i64, hostKey: s
 		"INSERT INTO matches (host_name, host_address, host_port, seed, map_size, player_count, human_mask, status, joined_players, created_at, winner_kingdom, end_tick) VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, -1, 0);",
 	)
 	if stmt == nil do return 0, false
-	defer sqlite3.finalize(stmt)
 	bound := DbBindText(stmt, 1, request.hostName) &&
 		DbBindText(stmt, 2, request.hostAddress) &&
 		DbBindInt(stmt, 3, request.hostPort) &&
@@ -241,8 +285,13 @@ DbCreateMatch :: proc(db: ^Db, request: CreateMatchRequest, now: i64, hostKey: s
 		DbBindInt(stmt, 7, request.humanMask) &&
 		DbBindInt(stmt, 8, joined) &&
 		DbBindInt64(stmt, 9, now)
-	if !bound do return 0, false
-	if sqlite3.step(stmt) != .Done do return 0, false
+	if !bound {
+		_ = sqlite3.finalize(stmt)
+		return 0, false
+	}
+	insertResult := sqlite3.step(stmt)
+	_ = sqlite3.finalize(stmt)
+	if insertResult != .Done do return 0, false
 
 	rowQuery := DbPrepareLocked(db, "SELECT last_insert_rowid();")
 	if rowQuery == nil do return 0, false
@@ -259,9 +308,15 @@ DbCreateMatch :: proc(db: ^Db, request: CreateMatchRequest, now: i64, hostKey: s
 		"INSERT INTO match_keys (match_id, host_key) VALUES (?, ?);",
 	)
 	if keyStmt == nil do return 0, false
-	defer sqlite3.finalize(keyStmt)
-	if !DbBindInt64(keyStmt, 1, id) || !DbBindText(keyStmt, 2, hostKey) do return 0, false
-	if sqlite3.step(keyStmt) != .Done do return 0, false
+	if !DbBindInt64(keyStmt, 1, id) || !DbBindText(keyStmt, 2, hostKey) {
+		_ = sqlite3.finalize(keyStmt)
+		return 0, false
+	}
+	keyResult := sqlite3.step(keyStmt)
+	_ = sqlite3.finalize(keyStmt)
+	if keyResult != .Done do return 0, false
+	if !DbExecSql(db, "COMMIT;") do return 0, false
+	committed = true
 	return id, true
 }
 

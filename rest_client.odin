@@ -70,10 +70,15 @@ RestLobby :: struct {
 	playerCount: int,
 }
 
-RestConfigFromArgs :: proc() -> (masterUrl, relayUrl, advertiseAddress: string) {
+RestConfigFromArgs :: proc() -> (
+	masterUrl, relayUrl, advertiseAddress, caCertPath, displayName: string,
+	spectator: bool,
+) {
 	masterUrl = REST_DEFAULT_MASTER_URL
 	relayUrl = REST_DEFAULT_RELAY_URL
 	advertiseAddress = REST_DEFAULT_ADVERTISE
+	caCertPath = ""
+	displayName = "Player"
 	for index := 1; index < len(os.args); index += 1 {
 		argument := os.args[index]
 		if argument == "--master" && index+1 < len(os.args) {
@@ -91,6 +96,18 @@ RestConfigFromArgs :: proc() -> (masterUrl, relayUrl, advertiseAddress: string) 
 			advertiseAddress = os.args[index]
 		} else if strings.has_prefix(argument, "--advertise=") {
 			advertiseAddress = argument[len("--advertise="):]
+		} else if argument == "--ca" && index+1 < len(os.args) {
+			index += 1
+			caCertPath = os.args[index]
+		} else if strings.has_prefix(argument, "--ca=") {
+			caCertPath = argument[len("--ca="):]
+		} else if argument == "--name" && index+1 < len(os.args) {
+			index += 1
+			displayName = os.args[index]
+		} else if strings.has_prefix(argument, "--name=") {
+			displayName = argument[len("--name="):]
+		} else if argument == "--spectate" {
+			spectator = true
 		}
 	}
 	if masterUrl == "none" || masterUrl == "off" do masterUrl = ""
@@ -116,9 +133,13 @@ RestSocketSendAll :: proc(socket: net.TCP_Socket, data: []u8) -> bool {
 
 RestHttpRequest :: proc(masterUrl, method, path, body: string, response: []u8) -> (status: int, responseBody: []u8, ok: bool) {
 	url := masterUrl
+	secure := false
 	if strings.has_prefix(url, "http://") {
 		url = url[len("http://"):]
 	} else if strings.has_prefix(url, "https://") {
+		secure = true
+		url = url[len("https://"):]
+	} else if strings.index(url, "://") >= 0 {
 		return 0, nil, false
 	}
 	authority := url
@@ -135,13 +156,22 @@ RestHttpRequest :: proc(masterUrl, method, path, body: string, response: []u8) -
 	hostPortBuffer: [128]u8
 	hostPort := authority
 	if strings.index_byte(authority, ':') < 0 {
-		hostPort = fmt.bprintf(hostPortBuffer[:], "%s:80", authority)
+		defaultPort := secure ? 443 : 80
+		hostPort = fmt.bprintf(hostPortBuffer[:], "%s:%d", authority, defaultPort)
 	}
 	socket, dialError := net.dial_tcp_from_hostname_and_port_string(hostPort)
 	if dialError != nil do return 0, nil, false
 	defer net.close(socket)
-	_ = net.set_option(socket, .Send_Timeout, 2*time.Second)
-	_ = net.set_option(socket, .Receive_Timeout, 2*time.Second)
+	tls: TlsClient
+	defer TlsClientCloseLocked(&tls)
+	if secure {
+		_ = net.set_blocking(socket, false)
+		hostName := TlsHostNameFromAuthority(authority)
+		if !TlsClientConnect(&tls, socket, hostName, nil) do return 0, nil, false
+	} else {
+		_ = net.set_option(socket, .Send_Timeout, 2*time.Second)
+		_ = net.set_option(socket, .Receive_Timeout, 2*time.Second)
+	}
 
 	fullPathBuffer: [512]u8
 	fullPath := fmt.bprintf(fullPathBuffer[:], "%s%s", pathPrefix, path)
@@ -167,16 +197,41 @@ RestHttpRequest :: proc(masterUrl, method, path, body: string, response: []u8) -
 		copy(requestBuffer[position:], body)
 		position += len(body)
 	}
-	if !RestSocketSendAll(socket, requestBuffer[:position]) do return 0, nil, false
+	if secure {
+		if !TlsClientWriteAll(&tls, requestBuffer[:position], TlsNowNs()+2_000_000_000) {
+			return 0, nil, false
+		}
+	} else if !RestSocketSendAll(socket, requestBuffer[:position]) {
+		return 0, nil, false
+	}
 
 	raw: [REST_HTTP_MAX_RESPONSE]u8
 	used := 0
-	for used < len(raw) {
-		count, err := net.recv_tcp(socket, raw[used:])
-		if err == .Timeout do break
-		if err != nil do break
-		if count <= 0 do break
-		used += count
+	if secure {
+		deadline := TlsNowNs()+2_000_000_000
+		for used < len(raw) {
+			count, wantRead, closed, failed := TlsClientReadLocked(&tls, raw[used:])
+			if count > 0 {
+				used += count
+				deadline = TlsNowNs()+2_000_000_000
+				continue
+			}
+			if closed || failed do break
+			if wantRead {
+				if TlsNowNs() >= deadline do break
+				time.sleep(1 * time.Millisecond)
+				continue
+			}
+			break
+		}
+	} else {
+		for used < len(raw) {
+			count, err := net.recv_tcp(socket, raw[used:])
+			if err == .Timeout do break
+			if err != nil do break
+			if count <= 0 do break
+			used += count
+		}
 	}
 	rawText := string(raw[:used])
 	headerEnd := strings.index(rawText, "\r\n\r\n")

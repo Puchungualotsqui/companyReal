@@ -1,5 +1,6 @@
 package main
 
+import "core:crypto"
 import "core:encoding/json"
 import "core:net"
 import "core:strconv"
@@ -22,6 +23,7 @@ ServerState :: struct {
 	db:           Db,
 	contexts:     [32]ApiContext,
 	contextMutex: sync.Mutex,
+	metrics:      ServerMetrics,
 }
 
 CreateMatchResponse :: struct {
@@ -60,10 +62,10 @@ HealthResponse :: struct {
 	status:     string,
 	service:    string,
 	maxPlayers: int,
+	metrics:    ServerMetricsSnapshot,
 }
 
 serverState: ServerState
-apiTokenSequence: u32
 
 ApiNowSeconds :: proc() -> i64 {
 	return i64(time.to_unix_nanoseconds(time.now())/1_000_000_000)
@@ -71,14 +73,11 @@ ApiNowSeconds :: proc() -> i64 {
 
 ApiGenerateToken :: proc(out: []u8) {
 	if len(out) < API_TOKEN_CHARS do return
-	sequence := sync.atomic_add(&apiTokenSequence, 1)
-	seed := u64(time.to_unix_nanoseconds(time.now())) ~ u64(sequence)*0x9E3779B97F4A7C15
-	seed ~= 0xD1B54A32D192ED03
-	if seed == 0 do seed = 1
+	raw: [API_TOKEN_CHARS/2]u8
+	crypto.rand_bytes(raw[:])
 	alphabet := "0123456789abcdef"
-	for index in 0 ..< API_TOKEN_CHARS/2 {
-		seed = seed*6364136223846793005+1442695040888963407
-		value := u8(seed >> 56)
+	for index in 0 ..< len(raw) {
+		value := raw[index]
 		out[index*2] = alphabet[value >> 4]
 		out[index*2+1] = alphabet[value & 0x0f]
 	}
@@ -158,6 +157,7 @@ ApiValidateCreateMatch :: proc(request: CreateMatchRequest) -> string {
 ApiCreateMatchBody :: proc(userData: rawptr, body: http.Body, err: http.Body_Error) {
 	res := cast(^http.Response)userData
 	if err != nil {
+		ServerLogEvent("match_create_rejected", 0, "body_error")
 		http.respond(res, http.body_error_status(err))
 		return
 	}
@@ -167,10 +167,12 @@ ApiCreateMatchBody :: proc(userData: rawptr, body: http.Body, err: http.Body_Err
 		if len(request.hostAddress) > 0 do delete(request.hostAddress)
 	}
 	if json.unmarshal_string(body, &request) != nil {
+		ServerLogEvent("match_create_rejected", 0, "invalid_json")
 		ApiRespondError(res, .Unprocessable_Content, "invalid JSON body")
 		return
 	}
 	if problem := ApiValidateCreateMatch(request); len(problem) > 0 {
+		ServerLogEvent("match_create_rejected", 0, "validation_failed")
 		ApiRespondError(res, .Unprocessable_Content, problem)
 		return
 	}
@@ -178,9 +180,11 @@ ApiCreateMatchBody :: proc(userData: rawptr, body: http.Body, err: http.Body_Err
 	ApiGenerateToken(hostKey[:])
 	id, ok := DbCreateMatch(&serverState.db, request, ApiNowSeconds(), string(hostKey[:]))
 	if !ok {
+		ServerLogEvent("match_create_failed", 0, "database")
 		ApiRespondError(res, .Internal_Server_Error, "could not store match")
 		return
 	}
+	sync.atomic_add(&serverState.metrics.matchesCreated, u64(1))
 	_ = http.respond_json(
 		res,
 		CreateMatchResponse{id = id, status = "open", hostKey = string(hostKey[:])},
@@ -220,11 +224,13 @@ ApiGetMatch :: proc(req: ^http.Request, res: ^http.Response) {
 ApiStartMatch :: proc(req: ^http.Request, res: ^http.Response) {
 	matchId, ok := ApiParseMatchId(req)
 	if !ok {
+		ServerLogEvent("match_start_rejected", 0, "invalid_match_id")
 		ApiRespondError(res, .Bad_Request, "invalid match id")
 		return
 	}
 	ctx := ApiContextAcquire(res, matchId)
 	if ctx == nil {
+		ServerLogEvent("match_start_rejected", matchId, "server_busy")
 		ApiRespondError(res, .Service_Unavailable, "server is busy")
 		return
 	}
@@ -236,35 +242,42 @@ ApiStartMatchBody :: proc(userData: rawptr, body: http.Body, err: http.Body_Erro
 	defer ApiContextRelease(ctx)
 	res := ctx.res
 	if err != nil {
+		ServerLogEvent("match_start_rejected", ctx.matchId, "body_error")
 		http.respond(res, http.body_error_status(err))
 		return
 	}
 	request: StartMatchRequest
 	defer if len(request.hostKey) > 0 {delete(request.hostKey)}
 	if json.unmarshal_string(body, &request) != nil {
+		ServerLogEvent("match_start_rejected", ctx.matchId, "invalid_json")
 		ApiRespondError(res, .Unprocessable_Content, "invalid JSON body")
 		return
 	}
 	if len(request.hostKey) != API_TOKEN_CHARS {
+		ServerLogEvent("match_start_rejected", ctx.matchId, "invalid_host_key")
 		ApiRespondError(res, .Unprocessable_Content, "hostKey must be 32 characters")
 		return
 	}
 	dbErr := DbStartMatch(&serverState.db, ctx.matchId, request.hostKey)
 	if dbErr != .None {
+		ServerLogEvent("match_start_failed", ctx.matchId, DbMatchErrorName(dbErr))
 		ApiRespondMatchError(res, dbErr)
 		return
 	}
+	sync.atomic_add(&serverState.metrics.matchesStarted, u64(1))
 	_ = http.respond_json(res, StartMatchResponse{ok = true})
 }
 
 ApiFinishMatch :: proc(req: ^http.Request, res: ^http.Response) {
 	matchId, ok := ApiParseMatchId(req)
 	if !ok {
+		ServerLogEvent("match_result_rejected", 0, "invalid_match_id")
 		ApiRespondError(res, .Bad_Request, "invalid match id")
 		return
 	}
 	ctx := ApiContextAcquire(res, matchId)
 	if ctx == nil {
+		ServerLogEvent("match_result_rejected", matchId, "server_busy")
 		ApiRespondError(res, .Service_Unavailable, "server is busy")
 		return
 	}
@@ -276,24 +289,29 @@ ApiFinishMatchBody :: proc(userData: rawptr, body: http.Body, err: http.Body_Err
 	defer ApiContextRelease(ctx)
 	res := ctx.res
 	if err != nil {
+		ServerLogEvent("match_result_rejected", ctx.matchId, "body_error")
 		http.respond(res, http.body_error_status(err))
 		return
 	}
 	request: ResultRequest
 	defer if len(request.hostKey) > 0 {delete(request.hostKey)}
 	if json.unmarshal_string(body, &request) != nil {
+		ServerLogEvent("match_result_rejected", ctx.matchId, "invalid_json")
 		ApiRespondError(res, .Unprocessable_Content, "invalid JSON body")
 		return
 	}
 	if len(request.hostKey) != API_TOKEN_CHARS {
+		ServerLogEvent("match_result_rejected", ctx.matchId, "invalid_host_key")
 		ApiRespondError(res, .Unprocessable_Content, "hostKey must be 32 characters")
 		return
 	}
 	if request.winnerKingdom < -1 || request.winnerKingdom > SERVER_MAX_KINGDOMS-1 {
+		ServerLogEvent("match_result_rejected", ctx.matchId, "winner_out_of_range")
 		ApiRespondError(res, .Unprocessable_Content, "winnerKingdom is out of range")
 		return
 	}
 	if request.endTick < 0 {
+		ServerLogEvent("match_result_rejected", ctx.matchId, "end_tick_out_of_range")
 		ApiRespondError(res, .Unprocessable_Content, "endTick must not be negative")
 		return
 	}
@@ -305,9 +323,11 @@ ApiFinishMatchBody :: proc(userData: rawptr, body: http.Body, err: http.Body_Err
 		request.endTick,
 	)
 	if dbErr != .None {
+		ServerLogEvent("match_result_failed", ctx.matchId, DbMatchErrorName(dbErr))
 		ApiRespondMatchError(res, dbErr)
 		return
 	}
+	sync.atomic_add(&serverState.metrics.matchesFinished, u64(1))
 	_ = http.respond_json(res, ResultResponse{ok = true})
 }
 
@@ -318,6 +338,7 @@ ApiHealth :: proc(_: ^http.Request, res: ^http.Response) {
 			status = "ok",
 			service = "compania-real-server",
 			maxPlayers = SERVER_MAX_PLAYERS,
+			metrics = ServerMetricsSnapshotNow(),
 		},
 	)
 }
@@ -345,6 +366,6 @@ ApiSetupRoutes :: proc(router: ^http.Router) {
 	)
 }
 
-ApiEndpointFromPort :: proc(port: int) -> net.Endpoint {
-	return net.Endpoint{address = net.IP4_Any, port = port}
+ApiEndpointFromPort :: proc(port: int, bindAddress: net.IP4_Address) -> net.Endpoint {
+	return net.Endpoint{address = bindAddress, port = port}
 }

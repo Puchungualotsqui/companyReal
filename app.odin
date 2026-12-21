@@ -2,6 +2,8 @@ package main
 
 import rl "vendor:raylib"
 import "core:fmt"
+import "core:sync"
+import "core:thread"
 import "core:time"
 import wsserver "wsServer"
 
@@ -63,6 +65,7 @@ APP_MAP_SIZES := [3]AppMapSize {
 APP_MAX_PLAYERS :: NET_MAX_PLAYERS
 RESYNC_JOB_BUDGET_NS :: u64(6_000_000)
 RESYNC_JOB_PROGRESS_NS :: u64(1_000_000_000)
+RESYNC_WORKER_SLOT :: PARALLEL_MAX_THREADS-1
 
 ResyncJobKind :: enum {
 	None,
@@ -70,16 +73,34 @@ ResyncJobKind :: enum {
 	Incremental,
 }
 
+ResyncJobStage :: enum {
+	None,
+	Initializing,
+	Replaying,
+	Hashing,
+}
+
 ResyncJob :: struct {
-	active:        bool,
-	kind:          ResyncJobKind,
-	world:         ^World, // New world for Full, existing world for Incremental
-	target:        u64,
-	expectedHash:  u64,
-	tick:          u64,
-	entryIndex:    int,
-	baseTick:      u64,
-	progressNs:    u64,
+	active:             bool,
+	kind:               ResyncJobKind,
+	stage:              ResyncJobStage,
+	world:              ^World, // New world for Full, existing world for Incremental
+	target:             u64,
+	expectedHash:       u64,
+	tick:               u64,
+	entryIndex:         int,
+	baseTick:           u64,
+	progressNs:         u64,
+	config:             SessionConfig,
+	localKingdom:       int,
+	localCommandOrigin: [KINGDOMS_CAPACITY]u32,
+	workerThread:       ^thread.Thread,
+	workerMutex:        sync.Mutex,
+	workerDone:         bool,
+	workerOk:           bool,
+	workerHash:         u64,
+	snapshotTick:       u64,
+	snapshot:           []u8,
 }
 
 ResyncStepResult :: enum {
@@ -97,6 +118,8 @@ App :: struct {
 	resultHandled:   bool,
 	quitRequested:   bool,
 	config:          NewGameConfig,
+	displayName:     string,
+	joinSpectator:   bool,
 	world:           ^World,
 	view:            WorldView,
 	hasGame:         bool,
@@ -110,6 +133,7 @@ App :: struct {
 	masterUrl:        string,
 	relayUrl:         string,
 	advertiseAddress: string,
+	tlsCaCertPath:    string,
 	matchId:          i64,
 	matchReported:    bool,
 	hostKey:          [wsserver.RELAY_TOKEN_BYTES]u8,
@@ -127,6 +151,7 @@ App :: struct {
 	lobbyFetchQuiet:   bool,
 	lobbyRefreshAt:    f32,
 	resyncJob:         ResyncJob,
+	snapshots:         SnapshotRing,
 }
 
 AppInit :: proc() -> App {
@@ -146,13 +171,19 @@ AppInit :: proc() -> App {
 	defaultAddress := "1"
 	copy(app.joinAddress[:], defaultAddress)
 	app.joinAddressLen = len(defaultAddress)
-	app.masterUrl, app.relayUrl, app.advertiseAddress = RestConfigFromArgs()
+	app.masterUrl, app.relayUrl, app.advertiseAddress, app.tlsCaCertPath, app.displayName, app.joinSpectator = RestConfigFromArgs()
+	if len(app.displayName) == 0 do app.displayName = "Player"
+	if len(app.displayName) > PLAYER_NAME_MAX do app.displayName = app.displayName[:PLAYER_NAME_MAX]
+	TlsClientConfigure(app.tlsCaCertPath)
 	app.restWorker = new(RestWorker)
 	if !RestWorkerInit(app.restWorker) {
 		free(app.restWorker)
 		app.restWorker = nil
 	}
 	NetworkInit(&app.net)
+	app.net.localNameLen = u8(len(app.displayName))
+	copy(app.net.localName[:int(app.net.localNameLen)], app.displayName[:int(app.net.localNameLen)])
+	app.net.localSpectator = app.joinSpectator
 	return app
 }
 
@@ -192,6 +223,7 @@ AppDeinit :: proc(app: ^App) {
 
 AppEndGame :: proc(app: ^App) {
 	AppResyncJobCancel(app)
+	SnapshotRingDeinit(&app.snapshots)
 	NetworkStop(&app.net)
 	app.matchId = 0
 	app.matchReported = false
@@ -281,7 +313,7 @@ AppStartGame :: proc(app: ^App) -> bool {
 		if app.restWorker == nil || !RestWorkerEnqueueRegister(
 			app.restWorker,
 			app.masterUrl,
-			"Host",
+			app.displayName,
 			app.advertiseAddress,
 			wsserver.RELAY_DEFAULT_PORT,
 			app.config.seed,
@@ -339,6 +371,7 @@ AppStartNetworkClient :: proc(app: ^App) -> bool {
 		if !(localKingdom in config.humanKingdoms) do return false
 	}
 
+	SnapshotRingDeinit(&app.snapshots)
 	world := new(World)
 	if !WorldInit(world, uint(config.width), uint(config.height), uint(kingdomCount), settings) {
 		WorldDeinit(world)
@@ -388,6 +421,7 @@ AppCompleteHostResync :: proc(app: ^App, target: u64) {
 	app.net.hostResyncTarget = 0
 	app.net.hostResyncHash = 0
 	app.net.hostResyncBase = 0
+	app.net.resyncApplying = false
 	resize(&app.net.hostResyncLog, 0)
 	app.net.migrationHold = false
 	app.net.holdSinceNs = 0
@@ -406,72 +440,300 @@ AppCompleteHostResync :: proc(app: ^App, target: u64) {
 	if app.world != nil do app.world.desyncDetected = false
 	app.wasDesynced = false
 	_ = NetworkClientSendResyncDone(&app.net, target)
+	SnapshotRingDeinit(&app.snapshots)
 	AppSetNotice(app, "State resynchronized.", 4.0)
+}
+
+ResyncWorkerCompleted :: proc(job: ^ResyncJob) -> bool {
+	sync.lock(&job.workerMutex)
+	done := job.workerDone
+	sync.unlock(&job.workerMutex)
+	return done
+}
+
+ResyncWorkerJoin :: proc(job: ^ResyncJob) -> (ok: bool, hash: u64) {
+	if job.workerThread != nil {
+		thread.join(job.workerThread)
+		thread.destroy(job.workerThread)
+		job.workerThread = nil
+	}
+	sync.lock(&job.workerMutex)
+	ok = job.workerOk
+	hash = job.workerHash
+	sync.unlock(&job.workerMutex)
+	return
+}
+
+ResyncJobSendProgress :: proc(app: ^App) {
+	job := &app.resyncJob
+	now := NetworkNowNs()
+	if now-job.progressNs < RESYNC_JOB_PROGRESS_NS do return
+	job.progressNs = now
+	_ = NetworkClientSendResyncProgress(&app.net)
+}
+
+ResyncInitWorker :: proc(data: rawptr) {
+	job := cast(^ResyncJob)data
+	ParallelWorkerBind(RESYNC_WORKER_SLOT)
+	newWorld := new(World)
+	ok := false
+	if job.snapshotTick > 0 && len(job.snapshot) > 0 {
+		ok = WorldDeserialize(newWorld, job.snapshot)
+	} else {
+		settings := WorldGenerationSettingsForMatch(job.config.seed, int(job.config.width))
+		ok = WorldInit(
+			newWorld,
+			uint(job.config.width),
+			uint(job.config.height),
+			uint(job.config.kingdomCount),
+			settings,
+		)
+	}
+	if ok {
+		savedGameOver := newWorld.gameOver
+		savedWinner := newWorld.winnerKingdom
+		WorldConfigureRemoteGame(
+			newWorld,
+			job.config.humanKingdoms,
+			job.localKingdom,
+			job.config.spectator,
+		)
+		if job.snapshotTick > 0 {
+			newWorld.gameOver = savedGameOver
+			newWorld.winnerKingdom = savedWinner
+			resize(&newWorld.pendingCommands, 0)
+			resize(&newWorld.outgoingCommands, 0)
+		} else {
+			FogUpdate(newWorld)
+		}
+		newWorld.networkActive = true
+		newWorld.networkHost = false
+		newWorld.networkTickAllowed = false
+		newWorld.localCommandOrigin = job.localCommandOrigin
+	}
+	if !ok {
+		if job.snapshotTick > 0 && len(job.snapshot) > 0 {
+			WorldDeserializeDiscard(newWorld)
+		} else {
+			WorldDeinit(newWorld)
+		}
+		free(newWorld)
+		newWorld = nil
+	}
+	sync.lock(&job.workerMutex)
+	job.world = newWorld
+	job.workerOk = ok
+	job.workerDone = true
+	sync.unlock(&job.workerMutex)
+}
+
+ResyncHashWorker :: proc(data: rawptr) {
+	job := cast(^ResyncJob)data
+	hash := SessionHashWithState(job.world, WorldStateHash(job.world, false))
+	sync.lock(&job.workerMutex)
+	job.workerHash = hash
+	job.workerOk = true
+	job.workerDone = true
+	sync.unlock(&job.workerMutex)
+}
+
+AppTakeSnapshot :: proc(app: ^App) {
+	w := app.world
+	if w == nil do return
+	ring := &app.snapshots
+	entry := &ring.entries[ring.next]
+	resize(&entry.data, 0)
+	entry.tick = 0
+	if !WorldSerialize(w, &entry.data) do return
+	entry.tick = w.simulationTick
+	ring.next = (ring.next+1)%SNAPSHOT_RING_CAPACITY
+	if ring.count < SNAPSHOT_RING_CAPACITY do ring.count += 1
+}
+
+AppMaybeSnapshotWorld :: proc(app: ^App) {
+	w := app.world
+	if w == nil || !w.networkActive || w.networkHost || app.resyncJob.active do return
+	if w.simulationInTick do return
+	tick := w.simulationTick
+	if tick == 0 do return
+	latestTick: u64 = 0
+	for entry in app.snapshots.entries {
+		if entry.tick > latestTick do latestTick = entry.tick
+	}
+	if latestTick == 0 {
+		if tick < SNAPSHOT_INTERVAL_TICKS do return
+	} else if tick < latestTick+SNAPSHOT_INTERVAL_TICKS {
+		return
+	}
+	AppTakeSnapshot(app)
 }
 
 AppResyncJobCancel :: proc(app: ^App) {
 	job := &app.resyncJob
+	if job.workerThread != nil {
+		thread.join(job.workerThread)
+		thread.destroy(job.workerThread)
+		job.workerThread = nil
+	}
 	if job.kind == .Full && job.world != nil {
 		WorldDeinit(job.world)
 		free(job.world)
 	}
 	job^ = {}
+	app.net.resyncApplying = false
 }
 
 AppStepResyncJob :: proc(app: ^App) -> ResyncStepResult {
 	job := &app.resyncJob
 	if !job.active do return .Idle
-	if job.world == nil do return .Failed
-	startNs := NetworkNowNs()
-	log := app.net.hostResyncLog[:]
-	for job.tick <= job.target {
-		for job.entryIndex < len(log) {
-			entry := log[job.entryIndex]
-			if entry.tick > job.tick do break
-			if entry.tick == job.tick && entry.source == .Human {
-				_ = WorldQueueCommandScheduled(job.world, entry.kingdom, entry.command, entry.tick, entry.origin)
-			}
-			job.entryIndex += 1
+	if job.stage == .Initializing {
+		if !ResyncWorkerCompleted(job) {
+			ResyncJobSendProgress(app)
+			return .Running
 		}
-		WorldTick(job.world)
-		job.tick += 1
-		if NetworkNowNs()-startNs >= RESYNC_JOB_BUDGET_NS do break
+		initOk, _ := ResyncWorkerJoin(job)
+		if !initOk {
+			failedSnapshotTick := job.snapshotTick
+			target := job.target
+			expectedHash := job.expectedHash
+			AppResyncJobCancel(app)
+			if failedSnapshotTick > 0 {
+				return ResyncStartFullJob(app, target, expectedHash, failedSnapshotTick)
+			}
+			return .Failed
+		}
+		job.stage = .Replaying
 	}
-	now := NetworkNowNs()
-	if now-job.progressNs >= RESYNC_JOB_PROGRESS_NS {
-		job.progressNs = now
-		_ = NetworkClientSendResyncProgress(&app.net)
-	}
-	if job.tick <= job.target do return .Running
-	target := job.target
-	expectedHash := job.expectedHash
-	kind := job.kind
-	localHash := SessionHashWithState(job.world, WorldStateHash(job.world, false))
-	if job.world.simulationTick != target || localHash != expectedHash {
-		if kind == .Full {
+	if job.stage == .Replaying {
+		if job.world == nil {
 			AppResyncJobCancel(app)
 			return .Failed
 		}
-		job^ = {}
-		NetworkClientRequestResync(&app.net)
-		return .RetryFull
-	}
-	if kind == .Full {
-		old := app.world
-		newWorld := job.world
-		job^ = {}
-		WorldRendererDeinit(&app.view.renderer)
-		if old != nil {
-			WorldDeinit(old)
-			free(old)
+		startNs := NetworkNowNs()
+		log := app.net.hostResyncLog[:]
+		for job.tick <= job.target {
+			for job.entryIndex < len(log) {
+				entry := log[job.entryIndex]
+				if entry.tick > job.tick do break
+				if entry.tick == job.tick && entry.source == .Human {
+					_ = WorldQueueCommandScheduled(job.world, entry.kingdom, entry.command, entry.tick, entry.origin)
+				}
+				job.entryIndex += 1
+			}
+			WorldTick(job.world)
+			job.tick += 1
+			if NetworkNowNs()-startNs >= RESYNC_JOB_BUDGET_NS do break
 		}
-		app.world = newWorld
-		app.view = WorldViewInit(newWorld)
+		if job.tick <= job.target {
+			ResyncJobSendProgress(app)
+			return .Running
+		}
+		job.stage = .Hashing
+		job.workerDone = false
+		job.workerOk = false
+		job.workerHash = 0
+		job.workerThread = thread.create_and_start_with_data(rawptr(job), ResyncHashWorker)
+		if job.workerThread == nil {
+			job.workerHash = SessionHashWithState(job.world, WorldStateHash(job.world, false))
+			job.workerOk = true
+			job.workerDone = true
+		}
+		ResyncJobSendProgress(app)
+		return .Running
 	}
-	AppQueueResyncTail(app, log, target)
-	AppCompleteHostResync(app, target)
-	app.resyncJob = {}
-	return .Completed
+	if job.stage == .Hashing {
+		if !ResyncWorkerCompleted(job) {
+			ResyncJobSendProgress(app)
+			return .Running
+		}
+		hashOk, localHash := ResyncWorkerJoin(job)
+		target := job.target
+		expectedHash := job.expectedHash
+		kind := job.kind
+		log := app.net.hostResyncLog[:]
+		if !hashOk || job.world == nil || job.world.simulationTick != target ||
+			localHash != expectedHash {
+			if kind == .Full {
+				failedSnapshotTick := job.snapshotTick
+				AppResyncJobCancel(app)
+				if failedSnapshotTick > 0 {
+					return ResyncStartFullJob(app, target, expectedHash, failedSnapshotTick)
+				}
+				return .Failed
+			}
+			job^ = {}
+			NetworkClientRequestResync(&app.net)
+			return .RetryFull
+		}
+		if kind == .Full {
+			old := app.world
+			newWorld := job.world
+			job.world = nil
+			job^ = {}
+			WorldRendererDeinit(&app.view.renderer)
+			if old != nil {
+				WorldDeinit(old)
+				free(old)
+			}
+			app.world = newWorld
+			app.view = WorldViewInit(newWorld)
+		}
+		AppQueueResyncTail(app, log, target)
+		AppCompleteHostResync(app, target)
+		app.resyncJob = {}
+		return .Completed
+	}
+	return .Idle
+}
+
+ResyncStartFullJob :: proc(app: ^App, target, expectedHash, belowSnapshotTick: u64) -> ResyncStepResult {
+	if app.resyncJob.active do AppResyncJobCancel(app)
+	old := app.world
+	if old == nil do return .Failed
+	config := app.net.clientConfig
+	settings := WorldGenerationSettingsForMatch(config.seed, int(config.width))
+	if WorldGenerationHash(settings) != config.generationHash do return .Failed
+	local := config.spectator ? -1 : int(config.localKingdom)
+	snapshotTick: u64 = 0
+	snapshotData: []u8 = nil
+	if index, found := SnapshotRingLatestAtOrBefore(&app.snapshots, target, belowSnapshotTick); found {
+		entry := &app.snapshots.entries[index]
+		snapshotTick = entry.tick
+		snapshotData = entry.data[:]
+	}
+	startTick: u64 = 1
+	entryIndex := 0
+	if snapshotTick > 0 {
+		startTick = snapshotTick+1
+		log := app.net.hostResyncLog[:]
+		for entryIndex < len(log) && log[entryIndex].tick <= snapshotTick do entryIndex += 1
+	}
+	app.net.resyncApplying = true
+	app.resyncJob = ResyncJob {
+		active             = true,
+		kind               = .Full,
+		stage              = .Initializing,
+		world              = nil,
+		target             = target,
+		expectedHash       = expectedHash,
+		tick               = startTick,
+		entryIndex         = entryIndex,
+		baseTick            = 0,
+		progressNs         = NetworkNowNs(),
+		config             = config,
+		localKingdom       = local,
+		localCommandOrigin = old.localCommandOrigin,
+		snapshotTick       = snapshotTick,
+		snapshot           = snapshotData,
+	}
+	job := &app.resyncJob
+	job.workerThread = thread.create_and_start_with_data(rawptr(job), ResyncInitWorker)
+	if job.workerThread == nil {
+		app.resyncJob = {}
+		app.net.resyncApplying = false
+		return .Failed
+	}
+	return AppStepResyncJob(app)
 }
 
 AppStartHostResyncJob :: proc(app: ^App) -> ResyncStepResult {
@@ -488,9 +750,11 @@ AppStartHostResyncJob :: proc(app: ^App) -> ResyncStepResult {
 	if baseTick > 0 {
 		resize(&old.pendingCommands, 0)
 		resize(&old.outgoingCommands, 0)
+		app.net.resyncApplying = true
 		app.resyncJob = ResyncJob {
 			active       = true,
 			kind         = .Incremental,
+			stage        = .Replaying,
 			world        = old,
 			target       = target,
 			expectedHash = expectedHash,
@@ -501,34 +765,7 @@ AppStartHostResyncJob :: proc(app: ^App) -> ResyncStepResult {
 		}
 		return AppStepResyncJob(app)
 	}
-	config := app.net.clientConfig
-	settings := WorldGenerationSettingsForMatch(config.seed, int(config.width))
-	if WorldGenerationHash(settings) != config.generationHash do return .Failed
-	local := config.spectator ? -1 : int(config.localKingdom)
-	newWorld := new(World)
-	if !WorldInit(newWorld, uint(config.width), uint(config.height), uint(config.kingdomCount), settings) {
-		WorldDeinit(newWorld)
-		free(newWorld)
-		return .Failed
-	}
-	WorldConfigureRemoteGame(newWorld, config.humanKingdoms, local, config.spectator)
-	FogUpdate(newWorld)
-	newWorld.networkActive = true
-	newWorld.networkHost = false
-	newWorld.networkTickAllowed = false
-	newWorld.localCommandOrigin = old.localCommandOrigin
-	app.resyncJob = ResyncJob {
-		active       = true,
-		kind         = .Full,
-		world        = newWorld,
-		target       = target,
-		expectedHash = expectedHash,
-		tick         = 1,
-		entryIndex   = 0,
-		baseTick     = 0,
-		progressNs   = NetworkNowNs(),
-	}
-	return AppStepResyncJob(app)
+	return ResyncStartFullJob(app, target, expectedHash, target+1)
 }
 
 AppHostFinishMigration :: proc(app: ^App) -> bool {
@@ -613,7 +850,9 @@ AppHostFinishMigration :: proc(app: ^App) -> bool {
 		if baseTick > target do baseTick = 0
 		_ = NetworkHostStartResync(&app.net, world, index, baseTick)
 	}
+	NetworkHostBroadcastRoster(&app.net)
 	app.wasDesynced = false
+	SnapshotRingDeinit(&app.snapshots)
 	AppSetNotice(app, "You are now the host.", 4.0)
 	return true
 }
@@ -786,16 +1025,28 @@ AppUpdate :: proc(app: ^App, deltaTime: f32) {
 
 		if app.world.networkActive {
 			if app.net.role == .Client && app.resyncJob.active {
-				switch AppStepResyncJob(app) {
-				case .Running, .Completed, .RetryFull:
-					return
-				case .Failed:
-					NetworkClientClearRecovery(&app.net)
-					app.net.clientPhase = .Failed
-					AppSetStatus(app, "Could not resynchronize with the host.")
-					app.overlay = .ConnectionLost
-					return
-				case .Idle:
+				NetworkProcessInbox(&app.net, app.world)
+				if app.net.role != .Client || !app.net.hostResyncActive {
+					AppResyncJobCancel(app)
+					if app.net.role == .Client &&
+						(app.net.clientPhase == .Disconnected || app.net.clientPhase == .Failed) {
+						AppSetStatus(app, "Connection to the match was lost.")
+						if app.net.rejectReason == .Kicked do AppSetStatus(app, "You were removed from the match.")
+						app.overlay = .ConnectionLost
+						return
+					}
+				} else {
+					switch AppStepResyncJob(app) {
+					case .Running, .Completed, .RetryFull:
+						return
+					case .Failed:
+						NetworkClientClearRecovery(&app.net)
+						app.net.clientPhase = .Failed
+						AppSetStatus(app, "Could not resynchronize with the host.")
+						app.overlay = .ConnectionLost
+						return
+					case .Idle:
+					}
 				}
 			}
 			NetworkProcessInbox(&app.net, app.world)
@@ -854,6 +1105,7 @@ AppUpdate :: proc(app: ^App, deltaTime: f32) {
 			}
 			app.wasDesynced = desynced
 		}
+		AppMaybeSnapshotWorld(app)
 	}
 }
 
@@ -1270,6 +1522,7 @@ AppReportMatchResult :: proc(app: ^App) {
 	if app.world == nil || app.net.role != .Host || app.matchId <= 0 || app.matchReported do return
 	if app.hostKeyLen != wsserver.RELAY_TOKEN_BYTES do return
 	app.matchReported = true
+	_ = NetworkHostSendMatchOver(&app.net)
 	_ = RestWorkerEnqueueReport(
 		app.restWorker,
 		app.masterUrl,
@@ -1377,17 +1630,22 @@ AppConnectionLostOverlayUpdate :: proc(app: ^App) {
 	specificFailure := false
 	if app.world != nil && app.world.networkActive && app.net.role != .None {
 		if app.net.role == .Client && app.resyncJob.active {
-			switch AppStepResyncJob(app) {
-			case .Completed:
-				app.overlay = .None
-				AppSetStatus(app, "")
-				return
-			case .Failed:
-				NetworkClientClearRecovery(&app.net)
-				app.net.clientPhase = .Failed
-				AppSetStatus(app, "Could not resynchronize with the host.")
-				specificFailure = true
-			case .Running, .RetryFull, .Idle:
+			NetworkProcessInbox(&app.net, app.world)
+			if app.net.role != .Client || !app.net.hostResyncActive {
+				AppResyncJobCancel(app)
+			} else {
+				switch AppStepResyncJob(app) {
+				case .Completed:
+					app.overlay = .None
+					AppSetStatus(app, "")
+					return
+				case .Failed:
+					NetworkClientClearRecovery(&app.net)
+					app.net.clientPhase = .Failed
+					AppSetStatus(app, "Could not resynchronize with the host.")
+					specificFailure = true
+				case .Running, .RetryFull, .Idle:
+				}
 			}
 		} else {
 			NetworkProcessInbox(&app.net, app.world)
@@ -1423,6 +1681,12 @@ AppConnectionLostOverlayUpdate :: proc(app: ^App) {
 		}
 		attempting = app.net.resuming || app.net.migrationHold || app.net.hostResyncActive ||
 			app.net.hostResyncComplete || app.resyncJob.active
+		if wasAttempting && !attempting && !specificFailure && app.net.role == .Client &&
+			app.net.clientPhase == .World {
+			app.overlay = .None
+			AppSetStatus(app, "")
+			return
+		}
 		if wasAttempting && !attempting && !specificFailure && app.net.role == .Client &&
 			(app.net.clientPhase == .Failed || app.net.clientPhase == .Disconnected) {
 			if app.net.rejectReason == .Kicked {

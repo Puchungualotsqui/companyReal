@@ -40,8 +40,9 @@ Events :: struct {
 Server :: struct {
 	endpoint:         net.Endpoint,
 	allocator:        runtime.Allocator,
-	maxConnections:   int, // 0 disables the active connection cap
-	maxFrameSize:     int,
+	maxConnections:      int, // 0 disables the active connection cap
+	maxConnectionsPerIP: int, // 0 disables the per-address cap
+	maxFrameSize:        int,
 	maxMessageSize:   int,
 	handshakeTimeout: time.Duration,
 	closeTimeout:     time.Duration,
@@ -56,6 +57,14 @@ Server :: struct {
 	nextClientID:     u64,
 	isRunning:        bool,
 	stopping:         bool,
+	acceptedConnections: u64,
+	rejectedConnections: u64,
+}
+
+ServerCounts :: struct {
+	connections: int,
+	accepted:    u64,
+	rejected:    u64,
 }
 
 ConnectionPool :: struct {
@@ -88,13 +97,14 @@ SocketReader :: struct {
 	end:    int,
 }
 
-ServerInit :: proc(server: ^Server, endpoint: net.Endpoint, events: Events, maxConnections: int = DEFAULT_MAX_CONNECTIONS, maxMessageSize: int = DEFAULT_MAX_MESSAGE_SIZE, handshakeTimeout: time.Duration = DEFAULT_HANDSHAKE_TIMEOUT, closeTimeout: time.Duration = DEFAULT_CLOSE_TIMEOUT, sendTimeout: time.Duration = DEFAULT_SEND_TIMEOUT, userContext: rawptr = nil) -> ServerError {
-	if maxConnections < 0 || maxMessageSize < 1 || maxMessageSize > MAX_FRAME_LENGTH || handshakeTimeout <= 0 || closeTimeout <= 0 || sendTimeout < 0 do return .InvalidConfiguration
+ServerInit :: proc(server: ^Server, endpoint: net.Endpoint, events: Events, maxConnections: int = DEFAULT_MAX_CONNECTIONS, maxMessageSize: int = DEFAULT_MAX_MESSAGE_SIZE, handshakeTimeout: time.Duration = DEFAULT_HANDSHAKE_TIMEOUT, closeTimeout: time.Duration = DEFAULT_CLOSE_TIMEOUT, sendTimeout: time.Duration = DEFAULT_SEND_TIMEOUT, userContext: rawptr = nil, maxConnectionsPerIP: int = 0) -> ServerError {
+	if maxConnections < 0 || maxConnectionsPerIP < 0 || maxMessageSize < 1 || maxMessageSize > MAX_FRAME_LENGTH || handshakeTimeout <= 0 || closeTimeout <= 0 || sendTimeout < 0 do return .InvalidConfiguration
 
 	server^ = {}
 	server.endpoint = endpoint
 	server.allocator = context.allocator
 	server.maxConnections = maxConnections
+	server.maxConnectionsPerIP = maxConnectionsPerIP
 	server.maxFrameSize = max(maxMessageSize, 125)
 	server.maxMessageSize = maxMessageSize
 	server.handshakeTimeout = handshakeTimeout
@@ -214,7 +224,20 @@ ServerRun :: proc(server: ^Server) -> ServerError {
 
 		ServerReapWorkers(server)
 		sync.lock(&server.mutex)
-		if server.stopping || (server.maxConnections > 0 && len(server.connections) >= server.maxConnections) {
+		if server.stopping {
+			sync.unlock(&server.mutex)
+			net.close(clientSocket)
+			continue
+		}
+		if server.maxConnections > 0 && len(server.connections) >= server.maxConnections {
+			server.rejectedConnections += 1
+			sync.unlock(&server.mutex)
+			net.close(clientSocket)
+			continue
+		}
+		if server.maxConnectionsPerIP > 0 &&
+			ServerCountAddressLocked(server, remoteEndpoint.address) >= server.maxConnectionsPerIP {
+			server.rejectedConnections += 1
 			sync.unlock(&server.mutex)
 			net.close(clientSocket)
 			continue
@@ -233,6 +256,7 @@ ServerRun :: proc(server: ^Server) -> ServerError {
 		server.nextClientID += 1
 		if server.nextClientID == 0 do server.nextClientID = 1
 		server.connections[connection.id] = connection
+		server.acceptedConnections += 1
 
 		connection.handshakeTimer = thread.create_and_start_with_data(rawptr(connection), ConnectionHandshakeTimeoutThread)
 		if connection.handshakeTimer == nil {
@@ -283,6 +307,73 @@ ServerStop :: proc(server: ^Server) {
 		if wakeError == nil do net.close(wakeSocket)
 	}
 	ServerCloseListener(server)
+}
+
+// Stops accepting new connections, sends WebSocket close frames (1001) and waits
+// for active connections up to timeout before forcing the remaining sockets.
+ServerStopGraceful :: proc(server: ^Server, timeout: time.Duration) {
+	clientIDs := make([dynamic]ClientID, 0, 16, context.temp_allocator)
+	defer delete(clientIDs)
+	sync.lock(&server.mutex)
+	server.stopping = true
+	for clientID in server.connections do append(&clientIDs, clientID)
+	listener := server.listener
+	endpoint := server.endpoint
+	sync.unlock(&server.mutex)
+
+	if listener != 0 {
+		wakeSocket, wakeError := net.dial_tcp_from_endpoint(ServerWakeEndpoint(endpoint))
+		if wakeError == nil do net.close(wakeSocket)
+	}
+	for clientID in clientIDs do _ = ServerCloseClient(server, clientID, 1001)
+	remaining := timeout
+	poll := 10 * time.Millisecond
+	for remaining > 0 {
+		if ServerGetCounts(server).connections == 0 do break
+		delay := min(remaining, poll)
+		time.sleep(delay)
+		remaining -= delay
+	}
+	ServerStop(server)
+}
+
+ServerAddressEqual :: proc(a, b: net.Address) -> bool {
+	switch av in a {
+	case net.IP4_Address:
+		bv, ok := b.(net.IP4_Address)
+		if !ok do return false
+		for index in 0 ..< len(av) {
+			if av[index] != bv[index] do return false
+		}
+		return true
+	case net.IP6_Address:
+		bv, ok := b.(net.IP6_Address)
+		if !ok do return false
+		for index in 0 ..< len(av) {
+			if av[index] != bv[index] do return false
+		}
+		return true
+	}
+	return false
+}
+
+ServerCountAddressLocked :: proc(server: ^Server, address: net.Address) -> int {
+	count := 0
+	for _, connection in server.connections {
+		if ServerAddressEqual(connection.remoteEndpoint.address, address) do count += 1
+	}
+	return count
+}
+
+ServerGetCounts :: proc(server: ^Server) -> ServerCounts {
+	sync.lock(&server.mutex)
+	counts := ServerCounts {
+		connections = len(server.connections),
+		accepted    = server.acceptedConnections,
+		rejected    = server.rejectedConnections,
+	}
+	sync.unlock(&server.mutex)
+	return counts
 }
 
 ServerWakeEndpoint :: proc(endpoint: net.Endpoint) -> net.Endpoint {
@@ -401,8 +492,8 @@ ServerSendFrame :: proc(server: ^Server, client: ClientID, opcode: Opcode, paylo
 	return sent
 }
 
-ServerCloseClient :: proc(server: ^Server, client: ClientID) -> bool {
-	closeCode := [?]byte{0x03, 0xe8}
+ServerCloseClient :: proc(server: ^Server, client: ClientID, code: u16 = 1000) -> bool {
+	closeCode := [?]byte{byte(code >> 8), byte(code)}
 	sync.lock(&server.mutex)
 	connection, found := server.connections[client]
 	if !found {

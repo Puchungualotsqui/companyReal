@@ -2,9 +2,13 @@ package main
 
 // Fixed-size multiplayer transport limits.
 NET_MAX_PLAYERS :: 4
+NET_MAX_SPECTATORS :: 4
+NET_MAX_PEERS :: NET_MAX_PLAYERS+NET_MAX_SPECTATORS
+NET_ROSTER_CAPACITY :: NET_MAX_PLAYERS+NET_MAX_SPECTATORS+1
 NET_MAX_MESSAGE_BYTES :: 8 * 1024
 NET_COMMAND_BATCH_MAX :: 32
 NET_HASH_INTERVAL :: WORLD_HASH_INTERVAL
+NET_JOIN_PACKET_MAX_BYTES :: SESSION_PACKET_HEADER_BYTES+2+PLAYER_NAME_MAX
 
 NetRejectReason :: enum u8 {
 	None = 0,
@@ -21,11 +25,27 @@ NetWritePacketHeader :: proc(w: ^WireWrite, kind: SessionPacketKind, length: u32
 	WirePutU32(w, length)
 }
 
-NetEncodeJoinPacket :: proc(buf: []u8) -> (used: int, ok: bool) {
-	if len(buf) < SESSION_PACKET_HEADER_BYTES do return 0, false
+NetEncodeJoinPacket :: proc(buf: []u8, spectator: bool, name: []u8) -> (used: int, ok: bool) {
+	nameLen := min(len(name), PLAYER_NAME_MAX)
+	payloadLength := 2+nameLen
+	if len(buf) < SESSION_PACKET_HEADER_BYTES+payloadLength do return 0, false
 	w := WireWrite{buf = buf, ok = true}
-	NetWritePacketHeader(&w, .Join, 0)
+	NetWritePacketHeader(&w, .Join, u32(payloadLength))
+	WirePutBool(&w, spectator)
+	WirePutU8(&w, u8(nameLen))
+	for index in 0 ..< nameLen do WirePutU8(&w, name[index])
 	return w.pos, w.ok
+}
+
+NetDecodeJoinPacket :: proc(payload: []u8) -> (spectator: bool, name: []u8, ok: bool) {
+	reader := WireRead{buf = payload, ok = true}
+	spectator = WireGetBool(&reader)
+	nameLen := int(WireGetU8(&reader))
+	if !reader.ok || nameLen > PLAYER_NAME_MAX || reader.pos+nameLen > len(payload) {
+		return false, nil, false
+	}
+	name = payload[reader.pos:reader.pos+nameLen]
+	return spectator, name, true
 }
 
 NetEncodeWelcomePacket :: proc(buf: []u8, config: SessionConfig) -> (used: int, ok: bool) {

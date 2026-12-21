@@ -76,6 +76,9 @@ NetPeer :: struct {
 	assigned:          bool, // Welcome sent, waiting for config ack
 	ready:             bool, // Config accepted, slot is live
 	kingdom:           int,
+	spectator:         bool, // Host-side observer seat
+	name:              PlayerName,
+	nameLen:           u8,
 	completedTick:     u64,
 	tickSeen:          bool,
 	hashes:            NetHashRing,
@@ -102,6 +105,11 @@ Network :: struct {
 	inbox:                  ^NetInbox,
 	linkThread:             ^thread.Thread,
 	linkSocket:             net.TCP_Socket,
+	linkSecure:             bool,
+	linkTlsReady:           bool,
+	linkTls:                TlsClient,
+	linkHost:               [256]u8,
+	linkHostLen:            int,
 	linkSendMutex:          sync.Mutex,
 	linkStop:               bool,
 	linkMaskState:          u64,
@@ -127,6 +135,7 @@ Network :: struct {
 	hostResyncBase:         u64,
 	hostResyncExpected:     int,
 	resyncAwaitingHost:     bool,
+	resyncApplying:         bool,
 	heldCommands:           [dynamic]LoggedCommand,
 	localHashes:            NetHashRing,
 	hostHashes:             NetHashRing,
@@ -145,6 +154,11 @@ Network :: struct {
 	lastHashTick:           u64,
 	clientPhase:            NetClientPhase,
 	clientConfig:           SessionConfig,
+	localName:              PlayerName,
+	localNameLen:           u8,
+	localSpectator:         bool, // Requested relay role for client joins
+	roster:                 [NET_ROSTER_CAPACITY]RosterEntry,
+	rosterCount:            int,
 	welcomeReady:           bool,
 	rejectReason:           NetRejectReason,
 	hostTick:               u64,
@@ -176,16 +190,22 @@ NetworkDeinit :: proc(n: ^Network) {
 NetInboxPush :: proc(n: ^Network, kind: NetInboxKind, data: []u8) {
 	inbox := n.inbox
 	if inbox == nil do return
-	sync.lock(&inbox.mutex)
-	if inbox.count < NET_INBOX_CAPACITY {
-		entry := &inbox.entries[inbox.tail]
-		entry.kind = kind
-		entry.size = min(len(data), len(entry.data))
-		if entry.size > 0 do copy(entry.data[:entry.size], data[:entry.size])
-		inbox.tail = (inbox.tail+1)%NET_INBOX_CAPACITY
-		inbox.count += 1
+	for {
+		sync.lock(&inbox.mutex)
+		if inbox.count < NET_INBOX_CAPACITY {
+			entry := &inbox.entries[inbox.tail]
+			entry.kind = kind
+			entry.size = min(len(data), len(entry.data))
+			if entry.size > 0 do copy(entry.data[:entry.size], data[:entry.size])
+			inbox.tail = (inbox.tail+1)%NET_INBOX_CAPACITY
+			inbox.count += 1
+			sync.unlock(&inbox.mutex)
+			return
+		}
+		sync.unlock(&inbox.mutex)
+		if sync.atomic_load(&n.linkStop) do return
+		time.sleep(1 * time.Millisecond)
 	}
-	sync.unlock(&inbox.mutex)
 }
 
 NetInboxPop :: proc(n: ^Network, buffer: []u8) -> (kind: NetInboxKind, size: int, found: bool) {
@@ -224,6 +244,20 @@ NetworkBeginHold :: proc(n: ^Network) {
 	n.holdSinceNs = NetworkNowNs()
 }
 
+NetworkQueueHeldCommand :: proc(n: ^Network, entry: LoggedCommand) {
+	if !entry.accepted || entry.source != .Human do return
+	if len(n.heldCommands) >= NET_HELD_COMMANDS_MAX do return
+	entryHash := CommandHash(entry.command)
+	for existing in n.heldCommands {
+		if existing.tick != entry.tick || existing.kingdom != entry.kingdom ||
+			existing.origin != entry.origin {
+			continue
+		}
+		if CommandHash(existing.command) == entryHash do return
+	}
+	append(&n.heldCommands, entry)
+}
+
 NetHashRingStore :: proc(ring: ^NetHashRing, tick, hash: u64) {
 	ring.samples[ring.next] = NetHashSample{tick = tick, hash = hash}
 	ring.next = (ring.next+1)%NET_HASH_HISTORY
@@ -242,25 +276,38 @@ NetHashRingFind :: proc(ring: ^NetHashRing, tick: u64) -> (hash: u64, found: boo
 
 NetworkLinkOpen :: proc(n: ^Network, relayUrl: string) -> bool {
 	address := relayUrl
+	secure := false
 	if strings.has_prefix(address, "ws://") {
 		address = address[len("ws://"):]
+	} else if strings.has_prefix(address, "wss://") {
+		secure = true
+		address = address[len("wss://"):]
 	} else if strings.has_prefix(address, "http://") {
 		address = address[len("http://"):]
-	} else if strings.has_prefix(address, "wss://") || strings.has_prefix(address, "https://") {
+	} else if strings.has_prefix(address, "https://") {
+		secure = true
+		address = address[len("https://"):]
+	} else if strings.index(address, "://") >= 0 {
 		return false
 	}
 	if slash := strings.index_byte(address, '/'); slash >= 0 do address = address[:slash]
 	if len(address) == 0 do return false
+	hostName := TlsHostNameFromAuthority(address)
+	n.linkHostLen = min(len(hostName), len(n.linkHost))
+	if n.linkHostLen > 0 do copy(n.linkHost[:], hostName[:n.linkHostLen])
+	defaultPort := secure ? 443 : wsserver.RELAY_DEFAULT_PORT
 	if strings.index_byte(address, ':') < 0 {
 		if len(address)+6 > len(n.linkAddress) do return false
 		n.linkAddressLen = len(
-			fmt.bprintf(n.linkAddress[:], "%s:%d", address, wsserver.RELAY_DEFAULT_PORT),
+			fmt.bprintf(n.linkAddress[:], "%s:%d", address, defaultPort),
 		)
 	} else {
 		if len(address) > len(n.linkAddress) do return false
 		copy(n.linkAddress[:], address)
 		n.linkAddressLen = len(address)
 	}
+	n.linkSecure = secure
+	n.linkTlsReady = false
 	sync.atomic_store(&n.linkStop, false)
 	n.linkMaskState = u64(time.to_unix_nanoseconds(time.now())) ~ 0x9E3779B97F4A7C15
 	n.linkThread = thread.create_and_start_with_data(rawptr(n), WsClientThreadMain)
@@ -278,6 +325,9 @@ NetworkStopLink :: proc(n: ^Network) {
 		n.linkThread = nil
 	}
 	sync.lock(&n.linkSendMutex)
+	if n.linkTls.ssl != nil do TlsClientCloseLocked(&n.linkTls)
+	n.linkTlsReady = false
+	n.linkSecure = false
 	n.linkSocket = 0
 	sync.unlock(&n.linkSendMutex)
 }
@@ -318,7 +368,7 @@ NetworkHostExpectedCount :: proc(n: ^Network) -> int {
 NetworkHostReadyCount :: proc(n: ^Network) -> int {
 	count := 0
 	for peer in n.peers {
-		if peer.connected && peer.assigned && peer.ready do count += 1
+		if peer.connected && peer.assigned && peer.ready && !peer.spectator do count += 1
 	}
 	return count
 }
@@ -343,6 +393,68 @@ NetworkHostSendRaw :: proc(n: ^Network, target, exclude: wsserver.RelayPeerID, p
 	if n.role != .Host do return false
 	buffer: [wsserver.RELAY_MAX_MESSAGE_BYTES]u8
 	used, ok := wsserver.RelayEncodeHostSend(buffer[:], target, exclude, payload)
+	if !ok do return false
+	return WsClientSendFrame(n, .Binary, buffer[:used])
+}
+
+NetworkPeerSetName :: proc(peer: ^NetPeer, name: []u8) {
+	length := min(len(name), PLAYER_NAME_MAX)
+	peer.name = {}
+	if length > 0 do copy(peer.name[:length], name[:length])
+	peer.nameLen = u8(length)
+}
+
+NetworkHostSendSessionWelcome :: proc(n: ^Network, client: wsserver.RelayPeerID, peer: ^NetPeer) {
+	config := n.baseConfig
+	config.localKingdom = peer.spectator ? -1 : i8(peer.kingdom)
+	config.spectator = peer.spectator
+	config.displayName = n.localName
+	config.displayNameLen = n.localNameLen
+	buffer: [SESSION_PACKET_HEADER_BYTES+128]u8
+	used, encoded := NetEncodeWelcomePacket(buffer[:], config)
+	if encoded do _ = NetworkHostSendRaw(n, client, 0, buffer[:used])
+}
+
+NetworkHostBroadcastRoster :: proc(n: ^Network) {
+	if n.role != .Host do return
+	entries: [NET_ROSTER_CAPACITY]RosterEntry
+	count := 0
+	hostKingdom: i8 = -1
+	if !n.baseConfig.spectator && n.baseConfig.localKingdom >= 0 {
+		hostKingdom = n.baseConfig.localKingdom
+	}
+	hostFlags := u8(ROSTER_FLAG_HOST)
+	if n.baseConfig.spectator do hostFlags |= ROSTER_FLAG_SPECTATOR
+	entries[count] = RosterEntry {
+		kingdom = hostKingdom,
+		flags   = hostFlags,
+		nameLen = n.localNameLen,
+		name    = n.localName,
+	}
+	count += 1
+	for peer in n.peers {
+		if !peer.connected || !peer.assigned || count >= len(entries) do continue
+		flags: u8
+		if peer.spectator do flags = ROSTER_FLAG_SPECTATOR
+		entries[count] = RosterEntry {
+			kingdom = peer.spectator ? -1 : i8(peer.kingdom),
+			flags   = flags,
+			nameLen = peer.nameLen,
+			name    = peer.name,
+		}
+		count += 1
+	}
+	n.rosterCount = count
+	for index in 0 ..< count do n.roster[index] = entries[index]
+	buffer: [SESSION_PACKET_HEADER_BYTES+1+NET_ROSTER_CAPACITY*(6+PLAYER_NAME_MAX)]u8
+	used, encoded := SessionEncodeRosterPacket(buffer[:], entries[:count])
+	if encoded do _ = NetworkHostSendRaw(n, 0, 0, buffer[:used])
+}
+
+NetworkHostSendMatchOver :: proc(n: ^Network) -> bool {
+	if n.role != .Host do return false
+	buffer: [1]u8
+	used, ok := wsserver.RelayEncodeMatchOver(buffer[:])
 	if !ok do return false
 	return WsClientSendFrame(n, .Binary, buffer[:used])
 }
@@ -438,6 +550,7 @@ NetworkClientResume :: proc(n: ^Network, relayUrl: string) -> bool {
 	n.hostResyncExpected = 0
 	n.resyncAwaitingHost = false
 	n.resyncRequested = false
+	n.resyncApplying = false
 	n.resyncTick = 0
 	n.resyncHash = 0
 	n.hostTickSeen = false
@@ -518,8 +631,9 @@ NetworkClientRequestResync :: proc(n: ^Network) {
 	used, ok := NetEncodeResyncRequestPacket(buffer[:])
 	if ok do _ = WsClientSendFrame(n, .Binary, buffer[:used])
 	NetworkBeginHold(n)
-	n.resyncAwaitingHost = true
+	n.resyncAwaitingHost = false
 	n.resyncRequested = false
+	n.resyncApplying = false
 	n.resyncTick = 0
 	n.resyncHash = 0
 	n.hostResyncActive = false
@@ -570,6 +684,7 @@ NetworkStop :: proc(n: ^Network) {
 	n.hostResyncBase = 0
 	n.hostResyncExpected = 0
 	n.resyncAwaitingHost = false
+	n.resyncApplying = false
 	resize(&n.hostResyncLog, 0)
 	resize(&n.heldCommands, 0)
 	n.localHashes = {}
@@ -579,6 +694,8 @@ NetworkStop :: proc(n: ^Network) {
 	n.resyncHash = 0
 	n.hostLastTickNs = 0
 	n.desyncCount = 0
+	n.roster = {}
+	n.rosterCount = 0
 	for &peer in n.peers do peer = NetPeer{kingdom = -1}
 }
 
@@ -604,7 +721,9 @@ NetClientConfigValid :: proc(config: SessionConfig) -> bool {
 	if config.width < 64 || config.width != config.height do return false
 	if int(config.width) > WORLD_MAX_DIMENSION do return false
 	if config.kingdomCount < 2 || int(config.kingdomCount) > KINGDOMS_CAPACITY do return false
-	if !config.spectator {
+	if config.spectator {
+		if int(config.localKingdom) != -1 do return false
+	} else {
 		local := int(config.localKingdom)
 		if local < 0 || local >= KINGDOMS_CAPACITY do return false
 		if !(local in config.humanKingdoms) do return false
@@ -783,9 +902,13 @@ NetworkPeerDisconnect :: proc(n: ^Network, w: ^World, client: wsserver.RelayPeer
 		if !n.matchStarted {
 			peer.assigned = false
 			peer.kingdom = -1
+			peer.spectator = false
+			peer.name = {}
+			peer.nameLen = 0
 			peer.client = 0
 			peer.connectSince = 0
 		}
+		if n.role == .Host do NetworkHostBroadcastRoster(n)
 		return
 	}
 }
@@ -900,14 +1023,9 @@ NetworkHostSendResyncChunks :: proc(n: ^Network, w: ^World) {
 
 // --- session messages --------------------------------------------------------
 
-NetworkHostConfigAssignKingdom :: proc(
-	n: ^Network,
-	peer: ^NetPeer,
-	peerIndex: int,
-	config: SessionConfig,
-) -> (kingdom: int, ok: bool) {
+NetworkHostConfigAssignKingdom :: proc(n: ^Network, peer: ^NetPeer, peerIndex: int, config: SessionConfig) -> (kingdom: int, ok: bool) {
 	if !SessionConfigCompatible(n.baseConfig, config) do return -1, false
-	if config.spectator do return -1, false
+	if config.spectator || peer.spectator do return -1, false
 	kingdom = int(config.localKingdom)
 	if kingdom < 0 || kingdom >= KINGDOMS_CAPACITY do return -1, false
 	if !(kingdom in n.baseConfig.humanKingdoms) do return -1, false
@@ -939,17 +1057,34 @@ NetworkHostHandleMessage :: proc(n: ^Network, w: ^World, client: wsserver.RelayP
 	}
 	switch kind {
 	case .Join:
-		if n.migrationNewHost || n.matchStarted {
+		spectator, name, joinOk := NetDecodeJoinPacket(payload)
+		if !joinOk {
+			NetworkHostReject(n, client, .InvalidMessage)
+			return
+		}
+		if n.migrationNewHost {
 			NetworkHostReject(n, client, .Full)
 			return
 		}
 		if peer.assigned {
-			config := n.baseConfig
-			config.localKingdom = i8(peer.kingdom)
-			config.spectator = false
-			buffer: [SESSION_PACKET_HEADER_BYTES+128]u8
-			used, encoded := NetEncodeWelcomePacket(buffer[:], config)
-			if encoded do _ = NetworkHostSendRaw(n, client, 0, buffer[:used])
+			NetworkHostSendSessionWelcome(n, client, peer)
+			return
+		}
+		if n.matchStarted && !spectator {
+			NetworkHostReject(n, client, .Full)
+			return
+		}
+		peer.spectator = spectator
+		NetworkPeerSetName(peer, name)
+		if spectator {
+			peer.assigned = true
+			peer.ready = false
+			peer.kingdom = -1
+			peer.completedTick = 0
+			peer.tickSeen = false
+			peer.resyncing = false
+			NetworkHostSendSessionWelcome(n, client, peer)
+			NetworkHostBroadcastRoster(n)
 			return
 		}
 		slot := NetworkFindFreeSlot(n)
@@ -963,16 +1098,21 @@ NetworkHostHandleMessage :: proc(n: ^Network, w: ^World, client: wsserver.RelayP
 		peer.completedTick = 0
 		peer.tickSeen = false
 		peer.resyncing = false
-		config := n.baseConfig
-		config.localKingdom = i8(slot)
-		config.spectator = false
-		buffer: [SESSION_PACKET_HEADER_BYTES+128]u8
-		used, encoded := NetEncodeWelcomePacket(buffer[:], config)
-		if encoded do _ = NetworkHostSendRaw(n, client, 0, buffer[:used])
+		NetworkHostSendSessionWelcome(n, client, peer)
+		NetworkHostBroadcastRoster(n)
 	case .Config:
 		config, _, decoded := SessionConfigDecode(payload)
 		if !decoded do return
+		name := config.displayName[:int(config.displayNameLen)]
 		if n.migrationNewHost {
+			NetworkPeerSetName(peer, name)
+			if config.spectator {
+				peer.spectator = true
+				peer.kingdom = -1
+				peer.assigned = true
+				peer.ready = true
+				return
+			}
 			kingdom, valid := NetworkHostConfigAssignKingdom(n, peer, peerIndex, config)
 			if !valid do return
 			peer.assigned = true
@@ -981,6 +1121,21 @@ NetworkHostHandleMessage :: proc(n: ^Network, w: ^World, client: wsserver.RelayP
 			return
 		}
 		if peer.rejoinAwaiting {
+			NetworkPeerSetName(peer, name)
+			if config.spectator {
+				peer.spectator = true
+				peer.kingdom = -1
+				peer.assigned = true
+				peer.ready = true
+				NetworkHostBroadcastRoster(n)
+				if n.matchStarted {
+					if w != nil && peer.reportHashSet do NetworkHostStartRejoinResync(n, w, peerIndex)
+				} else {
+					peer.rejoinAwaiting = false
+					NetworkHostSendSessionWelcome(n, client, peer)
+				}
+				return
+			}
 			kingdom, valid := NetworkHostConfigAssignKingdom(n, peer, peerIndex, config)
 			if !valid {
 				NetworkHostReject(n, client, .ConfigMismatch)
@@ -990,11 +1145,26 @@ NetworkHostHandleMessage :: proc(n: ^Network, w: ^World, client: wsserver.RelayP
 			peer.kingdom = kingdom
 			peer.ready = true
 			if w != nil && kingdom >= 0 do WorldReturnKingdomToHuman(w, kingdom)
-			if peer.reportHashSet && w != nil do NetworkHostStartRejoinResync(n, w, peerIndex)
+			NetworkHostBroadcastRoster(n)
+			if n.matchStarted {
+				if w != nil && peer.reportHashSet do NetworkHostStartRejoinResync(n, w, peerIndex)
+			} else {
+				peer.rejoinAwaiting = false
+				NetworkHostSendSessionWelcome(n, client, peer)
+			}
 			return
 		}
 		if !peer.assigned {
 			NetworkHostReject(n, client, .InvalidMessage)
+			return
+		}
+		if config.spectator != peer.spectator {
+			NetworkHostReject(n, client, .ConfigMismatch)
+			return
+		}
+		expectedLocal := peer.spectator ? -1 : peer.kingdom
+		if int(config.localKingdom) != expectedLocal {
+			NetworkHostReject(n, client, .ConfigMismatch)
 			return
 		}
 		if !SessionConfigCompatible(n.baseConfig, config) {
@@ -1002,9 +1172,14 @@ NetworkHostHandleMessage :: proc(n: ^Network, w: ^World, client: wsserver.RelayP
 			return
 		}
 		peer.ready = true
+		NetworkPeerSetName(peer, name)
+		NetworkHostBroadcastRoster(n)
+		if peer.spectator && n.matchStarted && w != nil {
+			_ = NetworkHostStartResync(n, w, peerIndex, 0)
+		}
 	case .Commands:
 		if w == nil || n.migrationNewHost || peer.resyncing do return
-		if !peer.ready {
+		if !peer.ready || peer.spectator {
 			NetworkHostReject(n, client, .InvalidMessage)
 			return
 		}
@@ -1060,7 +1235,9 @@ NetworkHostHandleMessage :: proc(n: ^Network, w: ^World, client: wsserver.RelayP
 		peer.reportHashSet = true
 		peer.stallSince = 0
 		if n.migrationNewHost do return
-		if peer.rejoinAwaiting && peer.ready && w != nil do NetworkHostStartRejoinResync(n, w, peerIndex)
+		if n.matchStarted && peer.rejoinAwaiting && peer.ready && w != nil {
+			NetworkHostStartRejoinResync(n, w, peerIndex)
+		}
 	case .ResyncRequest:
 		if n.migrationNewHost || w == nil || !peer.ready do return
 		_ = NetworkHostStartResync(n, w, peerIndex, 0)
@@ -1076,7 +1253,7 @@ NetworkHostHandleMessage :: proc(n: ^Network, w: ^World, client: wsserver.RelayP
 		peer.rejoinAwaiting = false
 		NetworkPeerClearResync(peer)
 		if w != nil do w.desyncDetected = false
-	case .Welcome, .Reject, .ResyncBegin, .ResyncChunk:
+	case .Welcome, .Reject, .ResyncBegin, .ResyncChunk, .Roster:
 	}
 }
 
@@ -1092,8 +1269,14 @@ NetworkClientHandleMessage :: proc(n: ^Network, w: ^World, data: []u8) {
 			n.rejectReason = .ConfigMismatch
 			return
 		}
+		config.displayName = n.localName
+		config.displayNameLen = n.localNameLen
 		n.clientConfig = config
 		n.welcomeReady = true
+		n.resuming = false
+		n.migrationHold = false
+		n.holdSinceNs = 0
+		n.clientPhase = .World
 		buffer: [SESSION_PACKET_HEADER_BYTES+128]u8
 		used, encoded := SessionEncodeConfigPacket(buffer[:], config)
 		if encoded do _ = WsClientSendFrame(n, .Binary, buffer[:used])
@@ -1109,9 +1292,7 @@ NetworkClientHandleMessage :: proc(n: ^Network, w: ^World, data: []u8) {
 		if !decoded do return
 		if n.migrationHold {
 			for index in 0 ..< count {
-				entry := entries[index]
-				if !entry.accepted || entry.source != .Human do continue
-				if len(n.heldCommands) < NET_HELD_COMMANDS_MAX do append(&n.heldCommands, entry)
+				NetworkQueueHeldCommand(n, entries[index])
 			}
 			return
 		}
@@ -1135,6 +1316,7 @@ NetworkClientHandleMessage :: proc(n: ^Network, w: ^World, data: []u8) {
 		n.hostTickSeen = true
 		n.hostLastTickNs = NetworkNowNs()
 	case .ResyncBegin:
+		if n.resyncApplying do return
 		if len(payload) < 28 do return
 		reader := WireRead{buf = payload, ok = true}
 		target := WireGetU64(&reader)
@@ -1157,7 +1339,7 @@ NetworkClientHandleMessage :: proc(n: ^Network, w: ^World, data: []u8) {
 		n.resyncAwaitingHost = false
 		n.clientTickSent = false
 	case .ResyncChunk:
-		if !n.hostResyncActive do return
+		if n.resyncApplying || !n.hostResyncActive do return
 		reader := WireRead{buf = payload, ok = true}
 		count := int(WireGetU32(&reader))
 		if !reader.ok || count <= 0 do return
@@ -1173,6 +1355,12 @@ NetworkClientHandleMessage :: proc(n: ^Network, w: ^World, data: []u8) {
 			append(&n.hostResyncLog, entry)
 		}
 		if len(n.hostResyncLog) >= n.hostResyncExpected do n.hostResyncComplete = true
+	case .Roster:
+		entries: [NET_ROSTER_CAPACITY]RosterEntry
+		count, decoded := SessionDecodeRosterPacket(payload, entries[:])
+		if !decoded do return
+		n.rosterCount = count
+		for index in 0 ..< count do n.roster[index] = entries[index]
 	case .Join, .Config, .Report, .ResyncDone, .ResyncRequest, .ResyncProgress:
 	}
 }
@@ -1208,7 +1396,7 @@ NetworkHostHandleRelayMessage :: proc(n: ^Network, w: ^World, data: []u8) {
 			n.relayErrorSet = true
 			n.relayErrorCode = code
 		}
-	case .Hello, .HostSend, .HostChanged, .Kick:
+	case .Hello, .HostSend, .HostChanged, .Kick, .MatchOver:
 	}
 }
 
@@ -1218,7 +1406,7 @@ NetworkClientHandleEnvelope :: proc(n: ^Network, w: ^World, data: []u8) {
 	switch kind {
 	case .Welcome:
 		peerId, role, token, ok := wsserver.RelayDecodeWelcome(data)
-		if !ok || role != .Client do return
+		if !ok || (role != .Client && role != .Spectator) do return
 		n.clientPeerId = peerId
 		if len(token) == wsserver.RELAY_TOKEN_BYTES {
 			copy(n.token[:], token)
@@ -1282,6 +1470,8 @@ NetworkClientHandleEnvelope :: proc(n: ^Network, w: ^World, data: []u8) {
 			n.hostHashes = {}
 			n.relayErrorSet = false
 			n.relayErrorCode = .None
+			n.roster = {}
+			n.rosterCount = 0
 			for &peer in n.peers do peer = NetPeer{kingdom = -1}
 		} else {
 			NetworkBeginHold(n)
@@ -1311,7 +1501,7 @@ NetworkClientHandleEnvelope :: proc(n: ^Network, w: ^World, data: []u8) {
 		NetworkClientClearRecovery(n)
 		n.rejectReason = .Kicked
 		n.reconnectTokenSet = false
-	case .PeerJoined, .PeerRejoined, .PeerLeft, .ClientPacket, .HostSend, .Hello:
+	case .PeerJoined, .PeerRejoined, .PeerLeft, .ClientPacket, .HostSend, .Hello, .MatchOver:
 	}
 }
 
@@ -1328,7 +1518,7 @@ NetworkProcessInbox :: proc(n: ^Network, w: ^World) {
 			} else if n.role == .Client {
 				if wsserver.RelayIsEnvelope(data) {
 					NetworkClientHandleEnvelope(n, w, data)
-				} else {
+				} else if n.clientPhase != .Failed && n.clientPhase != .Disconnected {
 					NetworkClientHandleMessage(n, w, data)
 				}
 			}
@@ -1337,10 +1527,15 @@ NetworkProcessInbox :: proc(n: ^Network, w: ^World) {
 				_ = NetworkSendRelayHello(n, .Host)
 			} else if n.role == .Client {
 				n.clientPhase = .Joining
-				_ = NetworkSendRelayHello(n, .Client)
+				role := n.localSpectator ? wsserver.RelayRole.Spectator : wsserver.RelayRole.Client
+				_ = NetworkSendRelayHello(n, role)
 				if !n.resuming {
-					packetBuffer: [SESSION_PACKET_HEADER_BYTES]u8
-					used, encoded := NetEncodeJoinPacket(packetBuffer[:])
+					packetBuffer: [NET_JOIN_PACKET_MAX_BYTES]u8
+					used, encoded := NetEncodeJoinPacket(
+						packetBuffer[:],
+						n.localSpectator,
+						n.localName[:int(n.localNameLen)],
+					)
 					if encoded do _ = WsClientSendFrame(n, .Binary, packetBuffer[:used])
 				}
 			}
@@ -1456,6 +1651,16 @@ NetworkComputeTickGate :: proc(n: ^Network, w: ^World) {
 			allowed = true
 			for &peer in n.peers {
 				if !peer.connected || !peer.assigned do continue
+				if peer.spectator {
+					if peer.resyncing && peer.resyncSince != 0 &&
+						now-peer.resyncSince >= NETWORK_RESYNC_TIMEOUT_NS {
+						peer.resyncing = false
+						peer.resyncTick = 0
+						peer.resyncSince = 0
+						peer.resyncSending = false
+					}
+					continue
+				}
 				if peer.resyncing && peer.resyncSince != 0 &&
 					now-peer.resyncSince >= NETWORK_RESYNC_TIMEOUT_NS {
 					peer.connected = false

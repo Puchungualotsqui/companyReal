@@ -1,9 +1,12 @@
 package wsserver
 
-RELAY_PROTOCOL_VERSION :: u32(2)
+RELAY_PROTOCOL_VERSION :: u32(3)
 RELAY_DEFAULT_PORT :: 7777
 RELAY_TOKEN_BYTES :: 32
 RELAY_MAX_CLIENTS :: 4
+RELAY_MAX_SPECTATORS :: 4
+RELAY_MAX_PEERS :: RELAY_MAX_CLIENTS+RELAY_MAX_SPECTATORS
+RELAY_SPECTATOR_PEER_BASE :: RELAY_MAX_CLIENTS
 RELAY_MAX_ROOMS :: 128
 RELAY_MAX_MESSAGE_BYTES :: 16 * 1024
 RELAY_CLIENT_PACKET_MAX :: 8 * 1024
@@ -24,11 +27,13 @@ RelayKind :: enum u8 {
 	HostChanged  = 0x87,
 	PeerRejoined = 0x88,
 	Kick         = 0x89,
+	MatchOver    = 0x8a,
 }
 
 RelayRole :: enum u8 {
-	Host   = 0,
-	Client = 1,
+	Host      = 0,
+	Client    = 1,
+	Spectator = 2,
 }
 
 RelayErrorCode :: enum u8 {
@@ -83,7 +88,7 @@ RelayDecodeHello :: proc(data: []u8) -> (matchId: i64, role: RelayRole, version:
 	version = RelayGetU32(data, 1)
 	matchId = RelayGetI64(data, 5)
 	roleByte := data[13]
-	if roleByte > u8(RelayRole.Client) do return 0, .Host, 0, nil, false
+	if roleByte > u8(RelayRole.Spectator) do return 0, .Host, 0, nil, false
 	return matchId, RelayRole(roleByte), version, data[14:14+RELAY_TOKEN_BYTES], true
 }
 
@@ -100,7 +105,7 @@ RelayEncodeWelcome :: proc(dst: []u8, peerId: RelayPeerID, role: RelayRole, toke
 RelayDecodeWelcome :: proc(data: []u8) -> (peerId: RelayPeerID, role: RelayRole, token: []u8, ok: bool) {
 	if len(data) < 6+RELAY_TOKEN_BYTES || RelayKind(data[0]) != .Welcome do return 0, .Host, nil, false
 	roleByte := data[5]
-	if roleByte > u8(RelayRole.Client) do return 0, .Host, nil, false
+	if roleByte > u8(RelayRole.Spectator) do return 0, .Host, nil, false
 	return RelayPeerID(RelayGetU32(data, 1)), RelayRole(roleByte), data[6:6+RELAY_TOKEN_BYTES], true
 }
 
@@ -182,6 +187,16 @@ RelayEncodeKick :: proc(dst: []u8, peerId: RelayPeerID) -> (used: int, ok: bool)
 RelayDecodeKick :: proc(data: []u8) -> (peerId: RelayPeerID, ok: bool) {
 	if len(data) < 5 || RelayKind(data[0]) != .Kick do return 0, false
 	return RelayPeerID(RelayGetU32(data, 1)), true
+}
+
+RelayEncodeMatchOver :: proc(dst: []u8) -> (used: int, ok: bool) {
+	if len(dst) < 1 do return 0, false
+	dst[0] = u8(RelayKind.MatchOver)
+	return 1, true
+}
+
+RelayDecodeMatchOver :: proc(data: []u8) -> bool {
+	return len(data) >= 1 && RelayKind(data[0]) == .MatchOver
 }
 
 RelayTokenIsZero :: proc(token: []u8) -> bool {

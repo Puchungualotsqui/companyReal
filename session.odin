@@ -5,9 +5,14 @@ import "d32"
 
 // Session protocol and command wire format. The protocol version is exchanged
 // with the seed so peers reject incompatible builds before simulating.
-SESSION_PROTOCOL_VERSION :: u32(5)
+SESSION_PROTOCOL_VERSION :: u32(6)
 // Commands from peers arrive a couple of ticks ahead of the tick they affect.
 SESSION_INPUT_DELAY_TICKS :: u64(2)
+
+PLAYER_NAME_MAX :: 24
+PlayerName :: [PLAYER_NAME_MAX]u8
+ROSTER_FLAG_SPECTATOR :: u8(1)
+ROSTER_FLAG_HOST :: u8(2)
 
 // Fields above the line must match on every peer. Local identity below it is
 // never hashed or compared, otherwise two peers could never agree.
@@ -20,6 +25,8 @@ SessionConfig :: struct {
 	humanKingdoms:   bit_set[0..<KINGDOMS_CAPACITY], // Shared ownership
 	localKingdom:    i8, // -1 for spectators
 	spectator:       bool,
+	displayName:     PlayerName, // Local identity, never hashed or compared
+	displayNameLen:  u8,
 }
 
 WorldSessionConfig :: proc(w: ^World) -> SessionConfig {
@@ -427,6 +434,9 @@ SessionConfigEncode :: proc(buf: []u8, config: SessionConfig) -> (used: int, ok:
 	WirePutU8(&writer, transmute(u8)config.humanKingdoms)
 	WirePutU8(&writer, u8(config.localKingdom))
 	WirePutBool(&writer, config.spectator)
+	nameLen := min(int(config.displayNameLen), PLAYER_NAME_MAX)
+	WirePutU8(&writer, u8(nameLen))
+	for index in 0 ..< nameLen do WirePutU8(&writer, config.displayName[index])
 	return writer.pos, writer.ok
 }
 
@@ -450,6 +460,14 @@ SessionPacketKind :: enum u8 {
 	Report         = 10,
 	ResyncDone     = 11,
 	ResyncProgress = 12,
+	Roster         = 13,
+}
+
+RosterEntry :: struct {
+	kingdom: i8, // -1 for spectators or a spectating host
+	flags:   u8,
+	nameLen: u8,
+	name:    PlayerName,
 }
 
 SessionEncodeConfigPacket :: proc(buf: []u8, config: SessionConfig) -> (used: int, ok: bool) {
@@ -590,10 +608,49 @@ WorldReceiveSessionPacket :: proc(w: ^World, buf: []u8) -> bool {
 		if !reader.ok do return false
 		WorldCheckPeerHash(w, tick, hash)
 		return true
-	case .Join, .Welcome, .Tick, .Reject, .ResyncRequest, .ResyncBegin, .ResyncChunk, .Report, .ResyncDone, .ResyncProgress:
+	case .Join, .Welcome, .Tick, .Reject, .ResyncRequest, .ResyncBegin, .ResyncChunk, .Report, .ResyncDone, .ResyncProgress, .Roster:
 		return false
 	}
 	return false
+}
+
+SessionEncodeRosterPacket :: proc(buf: []u8, entries: []RosterEntry) -> (used: int, ok: bool) {
+	if len(entries) > 255 do return 0, false
+	payloadLength := 1
+	for entry in entries do payloadLength += 6+int(min(int(entry.nameLen), PLAYER_NAME_MAX))
+	if len(buf) < SESSION_PACKET_HEADER_BYTES+payloadLength do return 0, false
+	writer := WireWrite{buf = buf, ok = true}
+	WirePutU8(&writer, u8(SessionPacketKind.Roster))
+	WirePutU32(&writer, SESSION_PROTOCOL_VERSION)
+	WirePutU32(&writer, u32(payloadLength))
+	WirePutU8(&writer, u8(len(entries)))
+	for entry in entries {
+		nameLen := min(int(entry.nameLen), PLAYER_NAME_MAX)
+		WirePutI32(&writer, i32(entry.kingdom))
+		WirePutU8(&writer, entry.flags)
+		WirePutU8(&writer, u8(nameLen))
+		for index in 0 ..< nameLen do WirePutU8(&writer, entry.name[index])
+	}
+	return writer.pos, writer.ok
+}
+
+SessionDecodeRosterPacket :: proc(payload: []u8, entries: []RosterEntry) -> (count: int, ok: bool) {
+	reader := WireRead{buf = payload, ok = true}
+	count = int(WireGetU8(&reader))
+	if !reader.ok || count < 0 || count > len(entries) do return 0, false
+	for index in 0 ..< count {
+		kingdom := WireGetI32(&reader)
+		flags := WireGetU8(&reader)
+		nameLen := int(WireGetU8(&reader))
+		if !reader.ok || kingdom < -1 || kingdom >= i32(KINGDOMS_CAPACITY) ||
+			nameLen > PLAYER_NAME_MAX || reader.pos+nameLen > len(payload) {
+			return 0, false
+		}
+		entry := RosterEntry{kingdom = i8(kingdom), flags = flags, nameLen = u8(nameLen)}
+		for charIndex in 0 ..< nameLen do entry.name[charIndex] = WireGetU8(&reader)
+		entries[index] = entry
+	}
+	return count, reader.ok
 }
 
 SessionConfigDecode :: proc(buf: []u8) -> (config: SessionConfig, used: int, ok: bool) {
@@ -608,5 +665,9 @@ SessionConfigDecode :: proc(buf: []u8) -> (config: SessionConfig, used: int, ok:
 	config.humanKingdoms = transmute(bit_set[0..<KINGDOMS_CAPACITY])humanMask
 	config.localKingdom = i8(WireGetU8(&reader))
 	config.spectator = WireGetBool(&reader)
+	nameLen := int(WireGetU8(&reader))
+	if !reader.ok || nameLen > PLAYER_NAME_MAX do return config, reader.pos, false
+	config.displayNameLen = u8(nameLen)
+	for index in 0 ..< nameLen do config.displayName[index] = WireGetU8(&reader)
 	return config, reader.pos, reader.ok
 }

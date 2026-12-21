@@ -1,5 +1,6 @@
 package main
 
+import "core:crypto"
 import "core:fmt"
 import "core:net"
 import "core:strings"
@@ -13,13 +14,8 @@ WS_CLIENT_POLL_TIMEOUT :: 100 * time.Millisecond
 
 WsClientGenerateKey :: proc(out: []u8) {
 	assert(len(out) >= 24)
-	seed := u64(time.to_unix_nanoseconds(time.now())) ~ 0x9E3779B97F4A7C15
-	if seed == 0 do seed = 1
 	key: [16]u8
-	for &b in key {
-		seed = seed*6364136223846793005+1442695040888963407
-		b = u8(seed >> 56)
-	}
+	crypto.rand_bytes(key[:])
 	alphabet := "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 	index := 0
 	i := 0
@@ -90,7 +86,7 @@ WsClientSendFrame :: proc(n: ^Network, opcode: wsserver.Opcode, payload: []u8) -
 	frame: [NET_MAX_MESSAGE_BYTES+14]u8
 	sync.lock(&n.linkSendMutex)
 	socket := n.linkSocket
-	if socket == 0 || sync.atomic_load(&n.linkStop) {
+	if socket == 0 || sync.atomic_load(&n.linkStop) || (n.linkSecure && !n.linkTlsReady) {
 		sync.unlock(&n.linkSendMutex)
 		return false
 	}
@@ -100,13 +96,43 @@ WsClientSendFrame :: proc(n: ^Network, opcode: wsserver.Opcode, payload: []u8) -
 		sync.unlock(&n.linkSendMutex)
 		return false
 	}
-	sent := WsClientSendAll(socket, frame[:written])
+	sent := false
+	if n.linkSecure {
+		sent = TlsClientWriteLocked(&n.linkTls, frame[:written])
+	} else {
+		sent = WsClientSendAll(socket, frame[:written])
+	}
 	sync.unlock(&n.linkSendMutex)
 	return sent
 }
 
 // Reads exactly len(dst) bytes across receive timeouts.
 WsClientRecvExact :: proc(n: ^Network, socket: net.TCP_Socket, dst: []u8) -> bool {
+	if n.linkSecure {
+		received := 0
+		for received < len(dst) {
+			if sync.atomic_load(&n.linkStop) do return false
+			sync.lock(&n.linkSendMutex)
+			count, wantRead, closed, failed := 0, false, false, false
+			if n.linkTls.ssl != nil {
+				count, wantRead, closed, failed = TlsClientReadLocked(&n.linkTls, dst[received:])
+			} else {
+				closed = true
+			}
+			sync.unlock(&n.linkSendMutex)
+			if count > 0 {
+				received += count
+				continue
+			}
+			if closed || failed do return false
+			if wantRead {
+				time.sleep(2 * time.Millisecond)
+				continue
+			}
+			return false
+		}
+		return true
+	}
 	received := 0
 	for received < len(dst) {
 		if sync.atomic_load(&n.linkStop) do return false
@@ -130,7 +156,15 @@ WsClientHandshake :: proc(n: ^Network, socket: net.TCP_Socket, address: string) 
 		address,
 		string(key[:]),
 	)
-	if !WsClientSendAll(socket, transmute([]u8)request) do return false
+	if n.linkSecure {
+		sync.lock(&n.linkSendMutex)
+		requestOk := false
+		if n.linkTls.ssl != nil {
+			requestOk = TlsClientWriteLocked(&n.linkTls, transmute([]u8)request)
+		}
+		sync.unlock(&n.linkSendMutex)
+		if !requestOk do return false
+	} else if !WsClientSendAll(socket, transmute([]u8)request) do return false
 
 	response: [1024]u8
 	used := 0
@@ -154,6 +188,15 @@ WsClientHandshake :: proc(n: ^Network, socket: net.TCP_Socket, address: string) 
 	return strings.index(responseText, string(accept[:])) >= 0
 }
 
+WsClientCloseSocketLocked :: proc(n: ^Network) {
+	if n.linkTls.ssl != nil do TlsClientCloseLocked(&n.linkTls)
+	n.linkTlsReady = false
+	if n.linkSocket != 0 {
+		net.close(n.linkSocket)
+		n.linkSocket = 0
+	}
+}
+
 WsClientThreadMain :: proc(data: rawptr) {
 	n := cast(^Network)data
 	address := string(n.linkAddress[:n.linkAddressLen])
@@ -166,20 +209,34 @@ WsClientThreadMain :: proc(data: rawptr) {
 		net.close(socket)
 		return
 	}
+	if n.linkSecure do _ = net.set_blocking(socket, false)
 	sync.lock(&n.linkSendMutex)
 	n.linkSocket = socket
 	sync.unlock(&n.linkSendMutex)
-	_ = net.set_option(socket, .Receive_Timeout, WS_CLIENT_POLL_TIMEOUT)
+	if n.linkSecure {
+		host := string(n.linkHost[:n.linkHostLen])
+		if !TlsClientConnect(&n.linkTls, socket, host, &n.linkStop) {
+			sync.lock(&n.linkSendMutex)
+			WsClientCloseSocketLocked(n)
+			sync.unlock(&n.linkSendMutex)
+			if !sync.atomic_load(&n.linkStop) do NetInboxPush(n, .ConnectFailed, nil)
+			return
+		}
+	} else {
+		_ = net.set_option(socket, .Receive_Timeout, WS_CLIENT_POLL_TIMEOUT)
+	}
 
 	if !WsClientHandshake(n, socket, address) {
 		sync.lock(&n.linkSendMutex)
-		if n.linkSocket != 0 {
-			net.close(n.linkSocket)
-			n.linkSocket = 0
-		}
+		WsClientCloseSocketLocked(n)
 		sync.unlock(&n.linkSendMutex)
 		if !sync.atomic_load(&n.linkStop) do NetInboxPush(n, .ConnectFailed, nil)
 		return
+	}
+	if n.linkSecure {
+		sync.lock(&n.linkSendMutex)
+		n.linkTlsReady = true
+		sync.unlock(&n.linkSendMutex)
 	}
 	NetInboxPush(n, .Connected, nil)
 
@@ -233,10 +290,7 @@ WsClientThreadMain :: proc(data: rawptr) {
 	}
 
 	sync.lock(&n.linkSendMutex)
-	if n.linkSocket != 0 {
-		net.close(n.linkSocket)
-		n.linkSocket = 0
-	}
+	WsClientCloseSocketLocked(n)
 	sync.unlock(&n.linkSendMutex)
 	if !sync.atomic_load(&n.linkStop) do NetInboxPush(n, .Disconnected, nil)
 }
