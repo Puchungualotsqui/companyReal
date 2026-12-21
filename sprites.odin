@@ -2244,6 +2244,144 @@ DrawWoodIcon :: proc() -> Art {
 	return art
 }
 
+// One 16x16 emblem per HUD alert kind. Drawn on the dark alert tile tinted by
+// the alert colour, so the art uses the shared sprite palette with outlines.
+DrawAlertIcon :: proc(kind: AlertKind) -> Art {
+	art := ArtInit(16, 16)
+	switch kind {
+	case .TownFounded:
+		ArtTriangle(&art, 8, 2, 1, 9, 15, 9, C_OUTLINE)
+		ArtTriangle(&art, 8, 4, 3, 8, 13, 8, C_ROOF_LIGHT)
+		ArtTriangle(&art, 9, 4, 13, 8, 9, 8, C_ROOF)
+		ArtRect(&art, 2, 9, 12, 6, C_OUTLINE)
+		ArtRect(&art, 3, 10, 10, 4, C_STONE_LIGHT)
+		ArtRect(&art, 9, 10, 4, 4, C_STONE)
+		ArtRect(&art, 7, 11, 3, 3, C_WOOD_DARKEST)
+		ArtPixel(&art, 8, 11, C_GOLD)
+		ArtRect(&art, 3, 10, 2, 2, C_GOLD_LIGHT)
+		ArtRect(&art, 8, 0, 1, 3, C_OUTLINE)
+		ArtTriangle(&art, 9, 1, 14, 2, 9, 4, C_OUTLINE)
+		ArtTriangle(&art, 9, 2, 12, 2, 9, 3, C_GOLD_LIGHT)
+	case .TownLost:
+		ArtRect(&art, 4, 2, 8, 1, C_OUTLINE)
+		ArtRect(&art, 3, 3, 10, 6, C_OUTLINE)
+		ArtRect(&art, 4, 3, 8, 5, C_WHITE)
+		ArtRect(&art, 8, 3, 3, 1, C_STONE_LIGHT)
+		ArtRect(&art, 5, 5, 2, 3, C_OUTLINE)
+		ArtRect(&art, 9, 5, 2, 3, C_OUTLINE)
+		ArtPixel(&art, 7, 7, C_OUTLINE)
+		ArtPixel(&art, 8, 7, C_OUTLINE)
+		ArtRect(&art, 5, 9, 7, 5, C_OUTLINE)
+		ArtRect(&art, 6, 9, 5, 4, C_WHITE)
+		ArtRect(&art, 6, 12, 5, 1, C_STONE_LIGHT)
+		ArtPixel(&art, 7, 11, C_OUTLINE)
+		ArtPixel(&art, 9, 11, C_OUTLINE)
+	case .UnderAttack:
+		ArtTriangle(&art, 8, 1, 0, 15, 15, 15, C_OUTLINE)
+		ArtTriangle(&art, 8, 4, 3, 13, 13, 13, C_GOLD_LIGHT)
+		ArtTriangle(&art, 8, 4, 13, 13, 8, 13, C_GOLD)
+		ArtRect(&art, 7, 5, 2, 5, C_OUTLINE)
+		ArtRect(&art, 7, 11, 2, 2, C_OUTLINE)
+	case .EnemySpotted:
+		ArtPolygon(&art, []Point{{1, 8}, {4, 4}, {8, 3}, {12, 4}, {15, 8}, {12, 12}, {8, 13}, {4, 12}}, C_OUTLINE)
+		ArtPolygon(&art, []Point{{3, 8}, {5, 5}, {8, 4}, {11, 5}, {13, 8}, {11, 11}, {8, 12}, {5, 11}}, C_WHITE)
+		ArtRect(&art, 6, 6, 4, 4, C_WATER_DARK)
+		ArtRect(&art, 7, 7, 2, 2, C_OUTLINE)
+		ArtPixel(&art, 6, 6, C_WATER_LIGHT)
+	case .Milestone:
+		ArtRect(&art, 4, 1, 3, 5, C_OUTLINE)
+		ArtRect(&art, 5, 2, 2, 4, C_ROOF_LIGHT)
+		ArtRect(&art, 9, 1, 3, 5, C_OUTLINE)
+		ArtRect(&art, 10, 2, 2, 4, C_ROOF)
+		ArtCircle(&art, 8, 10, 5, C_OUTLINE)
+		ArtCircle(&art, 8, 10, 4, C_WHITE)
+		ArtCircle(&art, 9, 10, 3, C_STONE_LIGHT)
+		ArtRect(&art, 8, 8, 1, 5, C_GOLD)
+		ArtRect(&art, 6, 10, 5, 1, C_GOLD)
+		ArtPixel(&art, 7, 9, C_GOLD)
+		ArtPixel(&art, 9, 9, C_GOLD)
+		ArtPixel(&art, 7, 11, C_GOLD)
+		ArtPixel(&art, 9, 11, C_GOLD)
+	case .WarDeclared:
+		ArtPixel(&art, 8, 0, C_OUTLINE)
+		ArtRect(&art, 7, 1, 3, 8, C_OUTLINE)
+		ArtRect(&art, 8, 2, 1, 6, C_STONE_LIGHT)
+		ArtPixel(&art, 8, 2, C_WHITE)
+		ArtRect(&art, 4, 9, 9, 3, C_OUTLINE)
+		ArtRect(&art, 5, 10, 7, 1, C_GOLD_LIGHT)
+		ArtPixel(&art, 5, 10, C_GOLD)
+		ArtPixel(&art, 11, 10, C_GOLD_DARK)
+		ArtRect(&art, 7, 12, 3, 3, C_OUTLINE)
+		ArtRect(&art, 8, 12, 1, 2, C_WOOD_LIGHT)
+		ArtRect(&art, 6, 15, 5, 1, C_OUTLINE)
+		ArtPixel(&art, 7, 15, C_GOLD)
+		ArtPixel(&art, 8, 15, C_GOLD_LIGHT)
+		ArtPixel(&art, 9, 15, C_GOLD_DARK)
+	case .PeaceMade:
+		ArtPolygon(&art, []Point{{5, 2}, {12, 3}, {15, 6}, {12, 9}, {5, 8}}, C_OUTLINE)
+		ArtPolygon(&art, []Point{{6, 3}, {11, 4}, {13, 6}, {11, 8}, {6, 7}}, C_WHITE)
+		ArtRect(&art, 3, 1, 2, 13, C_OUTLINE)
+		ArtRect(&art, 4, 2, 1, 11, C_WOOD_LIGHT)
+		ArtRect(&art, 6, 5, 4, 1, C_STONE_LIGHT)
+		ArtPixel(&art, 3, 14, C_WOOD_DARK)
+	case .TownGrowth:
+		ArtCircle(&art, 6, 4, 3, C_OUTLINE)
+		ArtCircle(&art, 6, 4, 2, C_SKIN)
+		ArtRect(&art, 4, 2, 4, 1, C_HAIR)
+		ArtPixel(&art, 5, 5, C_SKIN_DARK)
+		ArtRect(&art, 2, 8, 8, 6, C_OUTLINE)
+		ArtRect(&art, 3, 9, 6, 4, C_CLOTH_LIGHT)
+		ArtRect(&art, 7, 9, 2, 4, C_CLOTH)
+		ArtRect(&art, 5, 8, 2, 1, C_GOLD)
+		ArtRect(&art, 12, 1, 3, 8, C_OUTLINE)
+		ArtRect(&art, 10, 3, 6, 4, C_OUTLINE)
+		ArtRect(&art, 13, 2, 1, 6, C_GOLD_LIGHT)
+		ArtRect(&art, 11, 4, 4, 2, C_GOLD_LIGHT)
+	case .TownFused:
+		ArtRect(&art, 2, 8, 12, 6, C_OUTLINE)
+		ArtRect(&art, 3, 9, 10, 4, C_STONE_LIGHT)
+		ArtRect(&art, 8, 9, 5, 4, C_STONE)
+		ArtTriangle(&art, 8, 2, 1, 8, 15, 8, C_OUTLINE)
+		ArtTriangle(&art, 8, 4, 3, 7, 13, 7, C_ROOF_LIGHT)
+		ArtTriangle(&art, 8, 4, 13, 7, 8, 7, C_ROOF)
+		ArtRect(&art, 4, 10, 2, 3, C_WOOD_DARKEST)
+		ArtRect(&art, 10, 10, 2, 3, C_WOOD_DARKEST)
+		ArtRect(&art, 7, 9, 2, 2, C_GOLD_LIGHT)
+	case .InsightGained:
+		ArtRect(&art, 2, 10, 12, 4, C_OUTLINE)
+		ArtRect(&art, 3, 11, 10, 2, C_GOLD_DARK)
+		ArtRect(&art, 3, 11, 10, 1, C_GOLD)
+		ArtTriangle(&art, 2, 11, 1, 4, 6, 11, C_OUTLINE)
+		ArtTriangle(&art, 3, 11, 2, 6, 5, 11, C_GOLD_DARK)
+		ArtTriangle(&art, 3, 10, 2, 6, 4, 10, C_GOLD)
+		ArtTriangle(&art, 5, 11, 8, 1, 11, 11, C_OUTLINE)
+		ArtTriangle(&art, 6, 11, 8, 3, 10, 11, C_GOLD)
+		ArtPixel(&art, 8, 2, C_GOLD_LIGHT)
+		ArtTriangle(&art, 10, 11, 15, 4, 14, 11, C_OUTLINE)
+		ArtTriangle(&art, 11, 11, 14, 6, 13, 11, C_GOLD_DARK)
+		ArtTriangle(&art, 11, 10, 14, 6, 13, 10, C_GOLD)
+		ArtPixel(&art, 5, 12, C_WATER_LIGHT)
+		ArtPixel(&art, 8, 12, C_EFFECT_BAD)
+		ArtPixel(&art, 11, 12, C_LEAF_LIGHT)
+	case .Environment:
+		ArtCircle(&art, 5, 6, 3, C_OUTLINE)
+		ArtCircle(&art, 8, 4, 4, C_OUTLINE)
+		ArtCircle(&art, 12, 6, 3, C_OUTLINE)
+		ArtRect(&art, 3, 6, 11, 4, C_OUTLINE)
+		ArtCircle(&art, 5, 6, 2, C_STONE_LIGHT)
+		ArtCircle(&art, 8, 4, 3, C_STONE_LIGHT)
+		ArtCircle(&art, 12, 6, 2, C_STONE_LIGHT)
+		ArtRect(&art, 4, 6, 9, 3, C_STONE_LIGHT)
+		ArtRect(&art, 4, 8, 9, 1, C_STONE)
+		ArtPixel(&art, 7, 2, C_WHITE)
+		ArtPixel(&art, 6, 3, C_WHITE)
+		ArtLine(&art, 5, 11, 4, 14, C_WATER_LIGHT)
+		ArtLine(&art, 8, 11, 7, 14, C_WATER_LIGHT)
+		ArtLine(&art, 11, 11, 10, 14, C_WATER_LIGHT)
+	}
+	return art
+}
+
 // Four melt stages. Later stages are sparse and translucent so the ground
 // shows through unevenly.
 DrawIceTile :: proc(stage: IceStage) -> Art {
@@ -2802,6 +2940,7 @@ SpriteSet :: struct {
 	glow:            rl.Texture2D,
 	woodIcon:        rl.Texture2D,
 	crownIcon:       rl.Texture2D,
+	alertIcon:       [AlertKind]rl.Texture2D,
 	techIcon:        [CrownTech]rl.Texture2D,
 	pathIcon:        [TownPath]rl.Texture2D,
 	iceTile:         [IceStage]rl.Texture2D,
@@ -2914,6 +3053,9 @@ SpriteSetInit :: proc(w: ^World) -> SpriteSet {
 	set.fire = ArtToTexture(DrawFireSprite())
 	set.woodIcon = ArtTakeTexture(DrawWoodIcon())
 	set.crownIcon = ArtTakeTexture(DrawCrownIcon())
+	for kind in AlertKind {
+		set.alertIcon[kind] = ArtTakeTexture(DrawAlertIcon(kind))
+	}
 	for tech in CrownTech {
 		set.techIcon[tech] = ArtTakeTexture(DrawCrownTechIcon(tech))
 	}
@@ -3003,6 +3145,9 @@ SpriteSetDeinit :: proc(set: ^SpriteSet) {
 	if set.fire.id != 0 do rl.UnloadTexture(set.fire)
 	if set.woodIcon.id != 0 do rl.UnloadTexture(set.woodIcon)
 	if set.crownIcon.id != 0 do rl.UnloadTexture(set.crownIcon)
+	for kind in AlertKind {
+		if set.alertIcon[kind].id != 0 do rl.UnloadTexture(set.alertIcon[kind])
+	}
 	for tech in CrownTech {
 		if set.techIcon[tech].id != 0 do rl.UnloadTexture(set.techIcon[tech])
 	}

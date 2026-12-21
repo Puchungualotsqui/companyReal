@@ -1903,7 +1903,7 @@ WorldUIDraw :: proc(w: ^World, renderer: ^WorldRenderer, camera: rl.Camera2D, ui
 		UIDrawEnvironmentBanner(w)
 		UIDrawTileInfo(w, ui, camera)
 		UIDrawSidePanel(w, ui)
-		UIDrawAlerts(w)
+		UIDrawAlerts(w, renderer)
 		if ui.panel == .Crown {
 			UIDrawCrownPanel(w, renderer, ui)
 		} else {
@@ -6129,112 +6129,21 @@ UIDrawSidePanel :: proc(w: ^World, ui: ^UIState) {
 	}
 }
 
-UIDrawAlertIcon :: proc(kind: AlertKind, rect: rl.Rectangle, color: rl.Color, hovered: bool) {
-	x := rect.x
-	y := rect.y
-	s := rect.width/36
-	cx := x+rect.width*0.5
-	cy := y+rect.height*0.5
-	fill := rl.Color{color.r, color.g, color.b, 255}
-	ink := rl.Color{18, 16, 20, 255}
-	rl.DrawRectangleRec(rect, fill)
-	rl.DrawRectangleLinesEx(rect, hovered ? 2 : 1, hovered ? UI_COLOR_GOLD : UI_COLOR_BORDER)
-	switch kind {
-	case .TownFounded:
-		rl.DrawRectangleRec(rl.Rectangle{x+11*s, y+16*s, 14*s, 11*s}, ink)
-		rl.DrawTriangle(
-			rl.Vector2{x+18*s, y+7*s},
-			rl.Vector2{x+8*s, y+16*s},
-			rl.Vector2{x+28*s, y+16*s},
-			ink,
-		)
-		rl.DrawRectangleRec(rl.Rectangle{x+16*s, y+20*s, 4*s, 7*s}, fill)
-	case .TownLost:
-		rl.DrawRectangleRec(rl.Rectangle{x+11*s, y+12*s, 14*s, 14*s}, ink)
-		rl.DrawLineEx(rl.Vector2{x+9*s, y+9*s}, rl.Vector2{x+27*s, y+27*s}, 3*s, fill)
-		rl.DrawLineEx(rl.Vector2{x+27*s, y+9*s}, rl.Vector2{x+9*s, y+27*s}, 3*s, fill)
-	case .UnderAttack:
-		rl.DrawRectangleRec(rl.Rectangle{x+15*s, y+8*s, 6*s, 13*s}, ink)
-		rl.DrawCircleV(rl.Vector2{x+18*s, y+26*s}, 3.4*s, ink)
-	case .EnemySpotted:
-		rl.DrawEllipse(i32(cx), i32(cy), 11*s, 7*s, ink)
-		rl.DrawCircleV(rl.Vector2{cx, cy}, 4*s, fill)
-		rl.DrawCircleV(rl.Vector2{cx, cy}, 2*s, ink)
-	case .Milestone:
-		rl.DrawTriangle(
-			rl.Vector2{cx, y+7*s},
-			rl.Vector2{cx-10*s, cy},
-			rl.Vector2{cx+10*s, cy},
-			ink,
-		)
-		rl.DrawTriangle(
-			rl.Vector2{cx, y+29*s},
-			rl.Vector2{cx-10*s, cy},
-			rl.Vector2{cx+10*s, cy},
-			ink,
-		)
-		rl.DrawTriangle(
-			rl.Vector2{cx, y+11*s},
-			rl.Vector2{cx-5*s, cy},
-			rl.Vector2{cx+5*s, cy},
-			fill,
-		)
-		rl.DrawTriangle(
-			rl.Vector2{cx, y+25*s},
-			rl.Vector2{cx-5*s, cy},
-			rl.Vector2{cx+5*s, cy},
-			fill,
-		)
-	case .WarDeclared:
-		rl.DrawLineEx(rl.Vector2{x+9*s, y+9*s}, rl.Vector2{x+27*s, y+27*s}, 3*s, ink)
-		rl.DrawLineEx(rl.Vector2{x+27*s, y+9*s}, rl.Vector2{x+9*s, y+27*s}, 3*s, ink)
-		rl.DrawLineEx(rl.Vector2{x+8*s, y+22*s}, rl.Vector2{x+14*s, y+28*s}, 2*s, ink)
-		rl.DrawLineEx(rl.Vector2{x+28*s, y+22*s}, rl.Vector2{x+22*s, y+28*s}, 2*s, ink)
-	case .PeaceMade:
-		rl.DrawRectangleRec(rl.Rectangle{x+11*s, y+8*s, 3*s, 20*s}, ink)
-		rl.DrawTriangle(
-			rl.Vector2{x+14*s, y+9*s},
-			rl.Vector2{x+27*s, y+14*s},
-			rl.Vector2{x+14*s, y+20*s},
-			ink,
-		)
-	case .TownGrowth:
-		rl.DrawCircleV(rl.Vector2{x+18*s, y+11*s}, 4*s, ink)
-		rl.DrawRectangleRec(rl.Rectangle{x+11*s, y+17*s, 14*s, 5*s}, ink)
-		rl.DrawRectangleRec(rl.Rectangle{x+13*s, y+22*s, 10*s, 8*s}, ink)
-	case .TownFused:
-		rl.DrawRectangleRec(rl.Rectangle{x+8*s, y+11*s, 10*s, 15*s}, ink)
-		rl.DrawRectangleRec(rl.Rectangle{x+18*s, y+11*s, 10*s, 15*s}, ink)
-		rl.DrawRectangleRec(rl.Rectangle{x+16*s, y+16*s, 4*s, 5*s}, fill)
-	case .InsightGained:
-		rl.DrawRectangleRec(rl.Rectangle{x+9*s, y+22*s, 18*s, 5*s}, ink)
-		rl.DrawTriangle(
-			rl.Vector2{x+9*s, y+22*s},
-			rl.Vector2{x+9*s, y+11*s},
-			rl.Vector2{x+15*s, y+17*s},
-			ink,
-		)
-		rl.DrawTriangle(
-			rl.Vector2{x+15*s, y+22*s},
-			rl.Vector2{x+18*s, y+9*s},
-			rl.Vector2{x+21*s, y+22*s},
-			ink,
-		)
-		rl.DrawTriangle(
-			rl.Vector2{x+21*s, y+17*s},
-			rl.Vector2{x+27*s, y+11*s},
-			rl.Vector2{x+27*s, y+22*s},
-			ink,
-		)
-	case .Environment:
-		rl.DrawCircleV(rl.Vector2{x+13*s, y+13*s}, 5*s, ink)
-		rl.DrawCircleV(rl.Vector2{x+19*s, y+10*s}, 6*s, ink)
-		rl.DrawCircleV(rl.Vector2{x+25*s, y+14*s}, 4.5*s, ink)
-		rl.DrawRectangleRec(rl.Rectangle{x+11*s, y+14*s, 16*s, 5*s}, ink)
-		rl.DrawLineEx(rl.Vector2{x+13*s, y+23*s}, rl.Vector2{x+11*s, y+28*s}, 2*s, ink)
-		rl.DrawLineEx(rl.Vector2{x+19*s, y+23*s}, rl.Vector2{x+17*s, y+28*s}, 2*s, ink)
-		rl.DrawLineEx(rl.Vector2{x+25*s, y+23*s}, rl.Vector2{x+23*s, y+28*s}, 2*s, ink)
+UIDrawAlertTile :: proc(renderer: ^WorldRenderer, kind: AlertKind, rect: rl.Rectangle, color: rl.Color, hovered: bool) {
+	factor: f32 = hovered ? 0.42 : 0.28
+	tile := rl.Color{
+		u8(f32(color.r)*factor),
+		u8(f32(color.g)*factor),
+		u8(f32(color.b)*factor),
+		255,
 	}
+	rl.DrawRectangleRec(rect, tile)
+	rl.DrawRectangleLinesEx(rect, 2, hovered ? UI_COLOR_GOLD : color)
+	UIDrawTexture(
+		renderer.sprites.alertIcon[kind],
+		rl.Rectangle{rect.x+2, rect.y+2, 32, 32},
+		rl.WHITE,
+	)
 }
 
 UIDrawAlertTooltip :: proc(w: ^World, alert: ^Alert, panel, icon: rl.Rectangle) {
@@ -6271,7 +6180,7 @@ UIDrawAlertTooltip :: proc(w: ^World, alert: ^Alert, panel, icon: rl.Rectangle) 
 	)
 }
 
-UIDrawAlerts :: proc(w: ^World) {
+UIDrawAlerts :: proc(w: ^World, renderer: ^WorldRenderer) {
 	if w.alerts.count == 0 do return
 	panel := UIAlertPanelRect(w)
 	rl.DrawRectangleRec(panel, UI_COLOR_BG)
@@ -6290,7 +6199,13 @@ UIDrawAlerts :: proc(w: ^World) {
 		rect := UIAlertIconRect(panel, row)
 		isHovered := rl.CheckCollisionPointRec(mouse, rect)
 		if isHovered do hovered = row
-		UIDrawAlertIcon(alert.kind, rect, UIAlertColor(alert.kind, alert.amount), isHovered)
+		UIDrawAlertTile(
+			renderer,
+			alert.kind,
+			rect,
+			UIAlertColor(alert.kind, alert.amount),
+			isHovered,
+		)
 	}
 	if hovered >= 0 {
 		if alert, found := WorldAlertNewest(w, hovered); found {
