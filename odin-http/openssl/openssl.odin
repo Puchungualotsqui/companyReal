@@ -20,7 +20,6 @@ when ODIN_OS == .Windows {
 			"system:gdi32.lib",
 			"system:advapi32.lib",
 			"system:crypt32.lib",
-			"system:user32.lib",
 		}
 	}
 } else when ODIN_OS == .Darwin {
