@@ -576,28 +576,30 @@ WorldConfigureGame :: proc(
 }
 
 // Client setup: the host owns AI controllers and streams their commands.
-WorldConfigureRemoteGame :: proc(w: ^World, humanKingdoms: bit_set[0..<KINGDOMS_CAPACITY], localKingdom: int, spectator: bool) {
-	WorldControllersDeinit(w)
-	w.gameOver = false
-	w.winnerKingdom = -1
-	w.playerKingdom = -1
-	w.observerKingdom = -1
-	w.humanKingdoms = {}
+when ONLINE_ENABLED {
+	WorldConfigureRemoteGame :: proc(w: ^World, humanKingdoms: bit_set[0..<KINGDOMS_CAPACITY], localKingdom: int, spectator: bool) {
+		WorldControllersDeinit(w)
+		w.gameOver = false
+		w.winnerKingdom = -1
+		w.playerKingdom = -1
+		w.observerKingdom = -1
+		w.humanKingdoms = {}
 
-	for kingdom in 0 ..< KINGDOMS_CAPACITY {
-		human := kingdom in humanKingdoms && w.kingdomUsed[kingdom]
-		if human {
-			w.controllers[kingdom] = Human{}
-		} else {
-			w.controllers[kingdom] = NetworkAI{}
+		for kingdom in 0 ..< KINGDOMS_CAPACITY {
+			human := kingdom in humanKingdoms && w.kingdomUsed[kingdom]
+			if human {
+				w.controllers[kingdom] = Human{}
+			} else {
+				w.controllers[kingdom] = NetworkAI{}
+			}
+			if human do w.humanKingdoms += {kingdom}
 		}
-		if human do w.humanKingdoms += {kingdom}
-	}
 
-	if !spectator && localKingdom >= 0 && localKingdom < KINGDOMS_CAPACITY &&
-		localKingdom in w.humanKingdoms {
-		w.playerKingdom = localKingdom
-		w.observerKingdom = localKingdom
+		if !spectator && localKingdom >= 0 && localKingdom < KINGDOMS_CAPACITY &&
+			localKingdom in w.humanKingdoms {
+			w.playerKingdom = localKingdom
+			w.observerKingdom = localKingdom
+		}
 	}
 }
 

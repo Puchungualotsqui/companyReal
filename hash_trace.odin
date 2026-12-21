@@ -156,67 +156,71 @@ HashTraceRun :: proc() -> bool {
 		fmt.printfln("REPLAY failed ticks=%d commands=%d", ticks, len(log))
 	}
 
-	SessionTraceNetwork(size, kingdoms, seed, liveSession, log, ticks)
+	when ONLINE_ENABLED {
+		SessionTraceNetwork(size, kingdoms, seed, liveSession, log, ticks)
+	}
 	return true
 }
 
 // Loopback check for the packet format: config handshake, command batch, then
 // compare the peer's per-tick session hashes with the live run.
-SessionTraceNetwork :: proc(
-	size, kingdoms: int,
-	seed: u64,
-	liveSession: []u64,
-	log: []LoggedCommand,
-	ticks: int,
-) {
-	peer, ok := HashTraceInit(size, kingdoms, seed)
-	if !ok {
-		fmt.printfln("NETWORK failed: peer initialization")
-		return
-	}
-	defer free(peer)
-	defer WorldDeinit(peer)
-	if kingdoms >= 2 do KingdomMeet(peer, 0, 1)
-
-	networkOk := true
-	configBuffer: [128]u8
-	configUsed, configOk := SessionEncodeConfigPacket(
-		configBuffer[:],
-		WorldSessionConfig(peer),
-	)
-	if !configOk || !WorldReceiveSessionPacket(peer, configBuffer[:configUsed]) {
-		networkOk = false
-	}
-
-	humanCount := 0
-	for entry in log {
-		if entry.source == .Human && entry.accepted do humanCount += 1
-	}
-	humans := make([]LoggedCommand, humanCount)
-	defer delete(humans)
-	// Filled backwards on purpose: the peer receives them out of order, so this
-	// only matches when both sides apply the canonical (tick, kingdom, origin) order.
-	write := humanCount-1
-	for entry in log {
-		if entry.source != .Human || !entry.accepted do continue
-		humans[write] = entry
-		write -= 1
-	}
-
-	sizeNeeded := SessionCommandsPacketSize(humans)
-	packet := make([]u8, sizeNeeded)
-	defer delete(packet)
-	packetUsed, packetOk := SessionEncodeCommandsPacket(packet, humans)
-	if !packetOk || !WorldReceiveSessionPacket(peer, packet[:packetUsed]) {
-		networkOk = false
-	}
-
-	for tick in 0..<ticks {
-		WorldTick(peer)
-		if SessionHash(peer) != liveSession[tick+1] {
-			networkOk = false
-			break
+when ONLINE_ENABLED {
+	SessionTraceNetwork :: proc(
+		size, kingdoms: int,
+		seed: u64,
+		liveSession: []u64,
+		log: []LoggedCommand,
+		ticks: int,
+	) {
+		peer, ok := HashTraceInit(size, kingdoms, seed)
+		if !ok {
+			fmt.printfln("NETWORK failed: peer initialization")
+			return
 		}
+		defer free(peer)
+		defer WorldDeinit(peer)
+		if kingdoms >= 2 do KingdomMeet(peer, 0, 1)
+
+		networkOk := true
+		configBuffer: [128]u8
+		configUsed, configOk := SessionEncodeConfigPacket(
+			configBuffer[:],
+			WorldSessionConfig(peer),
+		)
+		if !configOk || !WorldReceiveSessionPacket(peer, configBuffer[:configUsed]) {
+			networkOk = false
+		}
+
+		humanCount := 0
+		for entry in log {
+			if entry.source == .Human && entry.accepted do humanCount += 1
+		}
+		humans := make([]LoggedCommand, humanCount)
+		defer delete(humans)
+		// Filled backwards on purpose: the peer receives them out of order, so this
+		// only matches when both sides apply the canonical (tick, kingdom, origin) order.
+		write := humanCount-1
+		for entry in log {
+			if entry.source != .Human || !entry.accepted do continue
+			humans[write] = entry
+			write -= 1
+		}
+
+		sizeNeeded := SessionCommandsPacketSize(humans)
+		packet := make([]u8, sizeNeeded)
+		defer delete(packet)
+		packetUsed, packetOk := SessionEncodeCommandsPacket(packet, humans)
+		if !packetOk || !WorldReceiveSessionPacket(peer, packet[:packetUsed]) {
+			networkOk = false
+		}
+
+		for tick in 0..<ticks {
+			WorldTick(peer)
+			if SessionHash(peer) != liveSession[tick+1] {
+				networkOk = false
+				break
+			}
+		}
+		fmt.printfln("NETWORK ok=%v commands=%d", networkOk, humanCount)
 	}
-	fmt.printfln("NETWORK ok=%v commands=%d", networkOk, humanCount)
 }

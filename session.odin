@@ -61,22 +61,24 @@ WorldSessionConfig :: proc(w: ^World) -> SessionConfig {
 }
 
 // Core fields exclude seat ownership, which the host may reassign in the lobby.
-SessionConfigCoreCompatible :: proc(a, b: SessionConfig) -> bool {
-	return a.protocolVersion == b.protocolVersion &&
-		a.seed == b.seed &&
-		a.generationHash == b.generationHash &&
-		a.generationKind == b.generationKind &&
-		a.replayTick == b.replayTick &&
-		a.replayHumans == b.replayHumans &&
-		a.replayAI == b.replayAI &&
-		a.width == b.width &&
-		a.height == b.height &&
-		a.kingdomCount == b.kingdomCount
-}
+when ONLINE_ENABLED {
+	SessionConfigCoreCompatible :: proc(a, b: SessionConfig) -> bool {
+		return a.protocolVersion == b.protocolVersion &&
+			a.seed == b.seed &&
+			a.generationHash == b.generationHash &&
+			a.generationKind == b.generationKind &&
+			a.replayTick == b.replayTick &&
+			a.replayHumans == b.replayHumans &&
+			a.replayAI == b.replayAI &&
+			a.width == b.width &&
+			a.height == b.height &&
+			a.kingdomCount == b.kingdomCount
+	}
 
-// Peers must agree on the protocol and initial world before exchanging commands.
-SessionConfigCompatible :: proc(a, b: SessionConfig) -> bool {
-	return SessionConfigCoreCompatible(a, b) && a.humanKingdoms == b.humanKingdoms
+	// Peers must agree on the protocol and initial world before exchanging commands.
+	SessionConfigCompatible :: proc(a, b: SessionConfig) -> bool {
+		return SessionConfigCoreCompatible(a, b) && a.humanKingdoms == b.humanKingdoms
+	}
 }
 
 // Shared fields only: every peer must produce the same value.
@@ -446,286 +448,288 @@ LoggedCommandDecode :: proc(buf: []u8) -> (entry: LoggedCommand, used: int, ok: 
 	return entry, reader.pos+commandUsed, true
 }
 
-SessionConfigEncode :: proc(buf: []u8, config: SessionConfig) -> (used: int, ok: bool) {
-	writer := WireWrite{buf = buf, ok = true}
-	WirePutU32(&writer, config.protocolVersion)
-	WirePutU64(&writer, config.seed)
-	WirePutU64(&writer, config.generationHash)
-	WirePutU8(&writer, u8(config.generationKind))
-	WirePutU64(&writer, config.replayTick)
-	WirePutU8(&writer, transmute(u8)config.replayHumans)
-	WirePutBool(&writer, config.replayAI)
-	WirePutU32(&writer, config.width)
-	WirePutU32(&writer, config.height)
-	WirePutU8(&writer, config.kingdomCount)
-	for color in config.kingdomColors {
-		WirePutU8(&writer, color.r)
-		WirePutU8(&writer, color.g)
-		WirePutU8(&writer, color.b)
-		WirePutU8(&writer, color.a)
-	}
-	WirePutU8(&writer, transmute(u8)config.humanKingdoms)
-	WirePutU8(&writer, u8(config.localKingdom))
-	WirePutBool(&writer, config.spectator)
-	nameLen := min(int(config.displayNameLen), PLAYER_NAME_MAX)
-	WirePutU8(&writer, u8(nameLen))
-	for index in 0 ..< nameLen do WirePutU8(&writer, config.displayName[index])
-	return writer.pos, writer.ok
-}
-
-// --- session packets ---------------------------------------------------------
-
-SESSION_PACKET_HEADER_BYTES :: 9 // kind, protocol version, payload length
-SESSION_COMMANDS_HEADER_BYTES :: 4 // entry count
-SESSION_COMMAND_MAX_BYTES :: LOGGED_COMMAND_HEADER_BYTES+1+4*4
-
-SessionPacketKind :: enum u8 {
-	Config        = 0,
-	Commands      = 1,
-	Hash          = 2,
-	Join          = 3,
-	Welcome       = 4,
-	Tick          = 5,
-	Reject        = 6,
-	ResyncRequest = 7,
-	ResyncBegin   = 8,
-	ResyncChunk   = 9,
-	Report         = 10,
-	ResyncDone     = 11,
-	ResyncProgress = 12,
-	Roster         = 13,
-	SeatAssign     = 14,
-}
-
-RosterEntry :: struct {
-	kingdom: i8, // -1 for spectators or a spectating host
-	flags:   u8,
-	nameLen: u8,
-	name:    PlayerName,
-}
-
-SessionEncodeConfigPacket :: proc(buf: []u8, config: SessionConfig) -> (used: int, ok: bool) {
-	if len(buf) < SESSION_PACKET_HEADER_BYTES do return 0, false
-	payloadUsed, payloadOk := SessionConfigEncode(buf[SESSION_PACKET_HEADER_BYTES:], config)
-	if !payloadOk do return 0, false
-	writer := WireWrite{buf = buf, ok = true}
-	WirePutU8(&writer, u8(SessionPacketKind.Config))
-	WirePutU32(&writer, SESSION_PROTOCOL_VERSION)
-	WirePutU32(&writer, u32(payloadUsed))
-	if !writer.ok do return 0, false
-	return SESSION_PACKET_HEADER_BYTES+payloadUsed, true
-}
-
-SessionEncodeSeatAssignPacket :: proc(buf: []u8, config: SessionConfig) -> (used: int, ok: bool) {
-	if len(buf) < SESSION_PACKET_HEADER_BYTES do return 0, false
-	payloadUsed, payloadOk := SessionConfigEncode(buf[SESSION_PACKET_HEADER_BYTES:], config)
-	if !payloadOk do return 0, false
-	writer := WireWrite{buf = buf, ok = true}
-	WirePutU8(&writer, u8(SessionPacketKind.SeatAssign))
-	WirePutU32(&writer, SESSION_PROTOCOL_VERSION)
-	WirePutU32(&writer, u32(payloadUsed))
-	if !writer.ok do return 0, false
-	return SESSION_PACKET_HEADER_BYTES+payloadUsed, true
-}
-
-SessionEncodeHashPacket :: proc(buf: []u8, tick: u64, hash: u64) -> (used: int, ok: bool) {
-	if len(buf) < SESSION_PACKET_HEADER_BYTES+16 do return 0, false
-	writer := WireWrite{buf = buf, ok = true}
-	WirePutU8(&writer, u8(SessionPacketKind.Hash))
-	WirePutU32(&writer, SESSION_PROTOCOL_VERSION)
-	WirePutU32(&writer, 16)
-	WirePutU64(&writer, tick)
-	WirePutU64(&writer, hash)
-	return writer.pos, writer.ok
-}
-
-SessionCommandsPacketSize :: proc(entries: []LoggedCommand) -> int {
-	return SESSION_PACKET_HEADER_BYTES+SESSION_COMMANDS_HEADER_BYTES+
-		len(entries)*SESSION_COMMAND_MAX_BYTES
-}
-
-SessionEncodeCommandsPacket :: proc(buf: []u8, entries: []LoggedCommand) -> (used: int, ok: bool) {
-	if len(buf) < SESSION_PACKET_HEADER_BYTES+SESSION_COMMANDS_HEADER_BYTES do return 0, false
-	writer := WireWrite{buf = buf, ok = true}
-	WirePutU8(&writer, u8(SessionPacketKind.Commands))
-	WirePutU32(&writer, SESSION_PROTOCOL_VERSION)
-	WirePutU32(&writer, 0) // Patched below
-	WirePutU32(&writer, u32(len(entries)))
-	for entry in entries {
-		if writer.pos >= len(buf) do return 0, false
-		encoded, encodedOk := LoggedCommandEncode(buf[writer.pos:], entry)
-		if !encodedOk do return 0, false
-		writer.pos += encoded
-	}
-	if !writer.ok do return 0, false
-	length := u32(writer.pos-SESSION_PACKET_HEADER_BYTES)
-	for index in 0..<4 do buf[5+index] = u8(length>>(8*u32(index)))
-	return writer.pos, true
-}
-
-SessionDecodePacket :: proc(buf: []u8) -> (
-	kind: SessionPacketKind,
-	payload: []u8,
-	used: int,
-	ok: bool,
-) {
-	reader := WireRead{buf = buf, ok = true}
-	kindByte := WireGetU8(&reader)
-	version := WireGetU32(&reader)
-	length := int(WireGetU32(&reader))
-	if !reader.ok || version != SESSION_PROTOCOL_VERSION do return .Config, nil, 0, false
-	if length < 0 || reader.pos+length > len(buf) do return .Config, nil, 0, false
-	return SessionPacketKind(kindByte), buf[reader.pos:reader.pos+length], reader.pos+length, true
-}
-
-// Encodes human commands the peer has not received yet. Commands are logged with
-// their target tick, so the peer applies them at exactly the same boundary.
-WorldCollectHumanCommands :: proc(
-	w: ^World,
-	cursor: ^int,
-	buf: []u8,
-) -> (used: int, ok: bool) {
-	start := max(cursor^, 0)
-	count := 0
-	for entry in w.commandLog[start:] {
-		if entry.source == .Human do count += 1
-	}
-	if count == 0 do return 0, true
-	if len(buf) < SESSION_PACKET_HEADER_BYTES+SESSION_COMMANDS_HEADER_BYTES {
-		return 0, false
-	}
-	writer := WireWrite{buf = buf, ok = true}
-	WirePutU8(&writer, u8(SessionPacketKind.Commands))
-	WirePutU32(&writer, SESSION_PROTOCOL_VERSION)
-	WirePutU32(&writer, 0) // Patched below
-	WirePutU32(&writer, u32(count))
-	written := 0
-	for entry in w.commandLog[start:] {
-		if entry.source != .Human do continue
-		if writer.pos >= len(buf) {
-			writer.ok = false
-			break
+when ONLINE_ENABLED {
+	SessionConfigEncode :: proc(buf: []u8, config: SessionConfig) -> (used: int, ok: bool) {
+		writer := WireWrite{buf = buf, ok = true}
+		WirePutU32(&writer, config.protocolVersion)
+		WirePutU64(&writer, config.seed)
+		WirePutU64(&writer, config.generationHash)
+		WirePutU8(&writer, u8(config.generationKind))
+		WirePutU64(&writer, config.replayTick)
+		WirePutU8(&writer, transmute(u8)config.replayHumans)
+		WirePutBool(&writer, config.replayAI)
+		WirePutU32(&writer, config.width)
+		WirePutU32(&writer, config.height)
+		WirePutU8(&writer, config.kingdomCount)
+		for color in config.kingdomColors {
+			WirePutU8(&writer, color.r)
+			WirePutU8(&writer, color.g)
+			WirePutU8(&writer, color.b)
+			WirePutU8(&writer, color.a)
 		}
-		encoded, encodedOk := LoggedCommandEncode(buf[writer.pos:], entry)
-		if !encodedOk {
-			writer.ok = false
-			break
-		}
-		writer.pos += encoded
-		written += 1
-	}
-	if !writer.ok || written != count do return 0, false
-	length := u32(writer.pos-SESSION_PACKET_HEADER_BYTES)
-	for index in 0..<4 do buf[5+index] = u8(length>>(8*u32(index)))
-	cursor^ = len(w.commandLog)
-	return writer.pos, true
-}
-
-WorldReceiveSessionPacket :: proc(w: ^World, buf: []u8) -> bool {
-	kind, payload, _, ok := SessionDecodePacket(buf)
-	if !ok do return false
-	switch kind {
-	case .Config:
-		config, _, configOk := SessionConfigDecode(payload)
-		if !configOk do return false
-		if w.peerConfigSeen && !SessionConfigCompatible(w.peerConfig, config) {
-			w.desyncDetected = true
-			return false
-		}
-		w.peerConfig = config
-		w.peerConfigSeen = true
-		return true
-	case .Commands:
-		reader := WireRead{buf = payload, ok = true}
-		count := int(WireGetU32(&reader))
-		if !reader.ok do return false
-		for _ in 0..<count {
-			entry, entryUsed, entryOk := LoggedCommandDecode(payload[reader.pos:])
-			if !entryOk do return false
-			reader.pos += entryUsed
-			if !entry.accepted || entry.source != .Human do continue
-			WorldQueueCommandScheduled(w, entry.kingdom, entry.command, entry.tick, entry.origin)
-		}
-		return true
-	case .Hash:
-		reader := WireRead{buf = payload, ok = true}
-		tick := WireGetU64(&reader)
-		hash := WireGetU64(&reader)
-		if !reader.ok do return false
-		WorldCheckPeerHash(w, tick, hash)
-		return true
-	case .Join, .Welcome, .Tick, .Reject, .ResyncRequest, .ResyncBegin, .ResyncChunk, .Report, .ResyncDone, .ResyncProgress, .Roster, .SeatAssign:
-		return false
-	}
-	return false
-}
-
-SessionEncodeRosterPacket :: proc(buf: []u8, entries: []RosterEntry) -> (used: int, ok: bool) {
-	if len(entries) > 255 do return 0, false
-	payloadLength := 1
-	for entry in entries do payloadLength += 6+int(min(int(entry.nameLen), PLAYER_NAME_MAX))
-	if len(buf) < SESSION_PACKET_HEADER_BYTES+payloadLength do return 0, false
-	writer := WireWrite{buf = buf, ok = true}
-	WirePutU8(&writer, u8(SessionPacketKind.Roster))
-	WirePutU32(&writer, SESSION_PROTOCOL_VERSION)
-	WirePutU32(&writer, u32(payloadLength))
-	WirePutU8(&writer, u8(len(entries)))
-	for entry in entries {
-		nameLen := min(int(entry.nameLen), PLAYER_NAME_MAX)
-		WirePutI32(&writer, i32(entry.kingdom))
-		WirePutU8(&writer, entry.flags)
+		WirePutU8(&writer, transmute(u8)config.humanKingdoms)
+		WirePutU8(&writer, u8(config.localKingdom))
+		WirePutBool(&writer, config.spectator)
+		nameLen := min(int(config.displayNameLen), PLAYER_NAME_MAX)
 		WirePutU8(&writer, u8(nameLen))
-		for index in 0 ..< nameLen do WirePutU8(&writer, entry.name[index])
+		for index in 0 ..< nameLen do WirePutU8(&writer, config.displayName[index])
+		return writer.pos, writer.ok
 	}
-	return writer.pos, writer.ok
-}
 
-SessionDecodeRosterPacket :: proc(payload: []u8, entries: []RosterEntry) -> (count: int, ok: bool) {
-	reader := WireRead{buf = payload, ok = true}
-	count = int(WireGetU8(&reader))
-	if !reader.ok || count < 0 || count > len(entries) do return 0, false
-	for index in 0 ..< count {
-		kingdom := WireGetI32(&reader)
-		flags := WireGetU8(&reader)
-		nameLen := int(WireGetU8(&reader))
-		if !reader.ok || kingdom < -1 || kingdom >= i32(KINGDOMS_CAPACITY) ||
-			nameLen > PLAYER_NAME_MAX || reader.pos+nameLen > len(payload) {
+	// --- session packets ---------------------------------------------------------
+
+	SESSION_PACKET_HEADER_BYTES :: 9 // kind, protocol version, payload length
+	SESSION_COMMANDS_HEADER_BYTES :: 4 // entry count
+	SESSION_COMMAND_MAX_BYTES :: LOGGED_COMMAND_HEADER_BYTES+1+4*4
+
+	SessionPacketKind :: enum u8 {
+		Config        = 0,
+		Commands      = 1,
+		Hash          = 2,
+		Join          = 3,
+		Welcome       = 4,
+		Tick          = 5,
+		Reject        = 6,
+		ResyncRequest = 7,
+		ResyncBegin   = 8,
+		ResyncChunk   = 9,
+		Report         = 10,
+		ResyncDone     = 11,
+		ResyncProgress = 12,
+		Roster         = 13,
+		SeatAssign     = 14,
+	}
+
+	RosterEntry :: struct {
+		kingdom: i8, // -1 for spectators or a spectating host
+		flags:   u8,
+		nameLen: u8,
+		name:    PlayerName,
+	}
+
+	SessionEncodeConfigPacket :: proc(buf: []u8, config: SessionConfig) -> (used: int, ok: bool) {
+		if len(buf) < SESSION_PACKET_HEADER_BYTES do return 0, false
+		payloadUsed, payloadOk := SessionConfigEncode(buf[SESSION_PACKET_HEADER_BYTES:], config)
+		if !payloadOk do return 0, false
+		writer := WireWrite{buf = buf, ok = true}
+		WirePutU8(&writer, u8(SessionPacketKind.Config))
+		WirePutU32(&writer, SESSION_PROTOCOL_VERSION)
+		WirePutU32(&writer, u32(payloadUsed))
+		if !writer.ok do return 0, false
+		return SESSION_PACKET_HEADER_BYTES+payloadUsed, true
+	}
+
+	SessionEncodeSeatAssignPacket :: proc(buf: []u8, config: SessionConfig) -> (used: int, ok: bool) {
+		if len(buf) < SESSION_PACKET_HEADER_BYTES do return 0, false
+		payloadUsed, payloadOk := SessionConfigEncode(buf[SESSION_PACKET_HEADER_BYTES:], config)
+		if !payloadOk do return 0, false
+		writer := WireWrite{buf = buf, ok = true}
+		WirePutU8(&writer, u8(SessionPacketKind.SeatAssign))
+		WirePutU32(&writer, SESSION_PROTOCOL_VERSION)
+		WirePutU32(&writer, u32(payloadUsed))
+		if !writer.ok do return 0, false
+		return SESSION_PACKET_HEADER_BYTES+payloadUsed, true
+	}
+
+	SessionEncodeHashPacket :: proc(buf: []u8, tick: u64, hash: u64) -> (used: int, ok: bool) {
+		if len(buf) < SESSION_PACKET_HEADER_BYTES+16 do return 0, false
+		writer := WireWrite{buf = buf, ok = true}
+		WirePutU8(&writer, u8(SessionPacketKind.Hash))
+		WirePutU32(&writer, SESSION_PROTOCOL_VERSION)
+		WirePutU32(&writer, 16)
+		WirePutU64(&writer, tick)
+		WirePutU64(&writer, hash)
+		return writer.pos, writer.ok
+	}
+
+	SessionCommandsPacketSize :: proc(entries: []LoggedCommand) -> int {
+		return SESSION_PACKET_HEADER_BYTES+SESSION_COMMANDS_HEADER_BYTES+
+			len(entries)*SESSION_COMMAND_MAX_BYTES
+	}
+
+	SessionEncodeCommandsPacket :: proc(buf: []u8, entries: []LoggedCommand) -> (used: int, ok: bool) {
+		if len(buf) < SESSION_PACKET_HEADER_BYTES+SESSION_COMMANDS_HEADER_BYTES do return 0, false
+		writer := WireWrite{buf = buf, ok = true}
+		WirePutU8(&writer, u8(SessionPacketKind.Commands))
+		WirePutU32(&writer, SESSION_PROTOCOL_VERSION)
+		WirePutU32(&writer, 0) // Patched below
+		WirePutU32(&writer, u32(len(entries)))
+		for entry in entries {
+			if writer.pos >= len(buf) do return 0, false
+			encoded, encodedOk := LoggedCommandEncode(buf[writer.pos:], entry)
+			if !encodedOk do return 0, false
+			writer.pos += encoded
+		}
+		if !writer.ok do return 0, false
+		length := u32(writer.pos-SESSION_PACKET_HEADER_BYTES)
+		for index in 0..<4 do buf[5+index] = u8(length>>(8*u32(index)))
+		return writer.pos, true
+	}
+
+	SessionDecodePacket :: proc(buf: []u8) -> (
+		kind: SessionPacketKind,
+		payload: []u8,
+		used: int,
+		ok: bool,
+	) {
+		reader := WireRead{buf = buf, ok = true}
+		kindByte := WireGetU8(&reader)
+		version := WireGetU32(&reader)
+		length := int(WireGetU32(&reader))
+		if !reader.ok || version != SESSION_PROTOCOL_VERSION do return .Config, nil, 0, false
+		if length < 0 || reader.pos+length > len(buf) do return .Config, nil, 0, false
+		return SessionPacketKind(kindByte), buf[reader.pos:reader.pos+length], reader.pos+length, true
+	}
+
+	// Encodes human commands the peer has not received yet. Commands are logged with
+	// their target tick, so the peer applies them at exactly the same boundary.
+	WorldCollectHumanCommands :: proc(
+		w: ^World,
+		cursor: ^int,
+		buf: []u8,
+	) -> (used: int, ok: bool) {
+		start := max(cursor^, 0)
+		count := 0
+		for entry in w.commandLog[start:] {
+			if entry.source == .Human do count += 1
+		}
+		if count == 0 do return 0, true
+		if len(buf) < SESSION_PACKET_HEADER_BYTES+SESSION_COMMANDS_HEADER_BYTES {
 			return 0, false
 		}
-		entry := RosterEntry{kingdom = i8(kingdom), flags = flags, nameLen = u8(nameLen)}
-		for charIndex in 0 ..< nameLen do entry.name[charIndex] = WireGetU8(&reader)
-		entries[index] = entry
-	}
-	return count, reader.ok
-}
-
-SessionConfigDecode :: proc(buf: []u8) -> (config: SessionConfig, used: int, ok: bool) {
-	reader := WireRead{buf = buf, ok = true}
-	config.protocolVersion = WireGetU32(&reader)
-	config.seed = WireGetU64(&reader)
-	config.generationHash = WireGetU64(&reader)
-	config.generationKind = WorldGenerationKind(WireGetU8(&reader))
-	config.replayTick = WireGetU64(&reader)
-	config.replayHumans = transmute(bit_set[0..<KINGDOMS_CAPACITY])WireGetU8(&reader)
-	config.replayAI = WireGetBool(&reader)
-	config.width = WireGetU32(&reader)
-	config.height = WireGetU32(&reader)
-	config.kingdomCount = WireGetU8(&reader)
-	for index in 0..<KINGDOMS_CAPACITY {
-		config.kingdomColors[index] = rl.Color{
-			WireGetU8(&reader),
-			WireGetU8(&reader),
-			WireGetU8(&reader),
-			WireGetU8(&reader),
+		writer := WireWrite{buf = buf, ok = true}
+		WirePutU8(&writer, u8(SessionPacketKind.Commands))
+		WirePutU32(&writer, SESSION_PROTOCOL_VERSION)
+		WirePutU32(&writer, 0) // Patched below
+		WirePutU32(&writer, u32(count))
+		written := 0
+		for entry in w.commandLog[start:] {
+			if entry.source != .Human do continue
+			if writer.pos >= len(buf) {
+				writer.ok = false
+				break
+			}
+			encoded, encodedOk := LoggedCommandEncode(buf[writer.pos:], entry)
+			if !encodedOk {
+				writer.ok = false
+				break
+			}
+			writer.pos += encoded
+			written += 1
 		}
+		if !writer.ok || written != count do return 0, false
+		length := u32(writer.pos-SESSION_PACKET_HEADER_BYTES)
+		for index in 0..<4 do buf[5+index] = u8(length>>(8*u32(index)))
+		cursor^ = len(w.commandLog)
+		return writer.pos, true
 	}
-	humanMask := WireGetU8(&reader)
-	config.humanKingdoms = transmute(bit_set[0..<KINGDOMS_CAPACITY])humanMask
-	config.localKingdom = i8(WireGetU8(&reader))
-	config.spectator = WireGetBool(&reader)
-	nameLen := int(WireGetU8(&reader))
-	if !reader.ok || nameLen > PLAYER_NAME_MAX do return config, reader.pos, false
-	config.displayNameLen = u8(nameLen)
-	for index in 0 ..< nameLen do config.displayName[index] = WireGetU8(&reader)
-	return config, reader.pos, reader.ok
+
+	WorldReceiveSessionPacket :: proc(w: ^World, buf: []u8) -> bool {
+		kind, payload, _, ok := SessionDecodePacket(buf)
+		if !ok do return false
+		switch kind {
+		case .Config:
+			config, _, configOk := SessionConfigDecode(payload)
+			if !configOk do return false
+			if w.peerConfigSeen && !SessionConfigCompatible(w.peerConfig, config) {
+				w.desyncDetected = true
+				return false
+			}
+			w.peerConfig = config
+			w.peerConfigSeen = true
+			return true
+		case .Commands:
+			reader := WireRead{buf = payload, ok = true}
+			count := int(WireGetU32(&reader))
+			if !reader.ok do return false
+			for _ in 0..<count {
+				entry, entryUsed, entryOk := LoggedCommandDecode(payload[reader.pos:])
+				if !entryOk do return false
+				reader.pos += entryUsed
+				if !entry.accepted || entry.source != .Human do continue
+				WorldQueueCommandScheduled(w, entry.kingdom, entry.command, entry.tick, entry.origin)
+			}
+			return true
+		case .Hash:
+			reader := WireRead{buf = payload, ok = true}
+			tick := WireGetU64(&reader)
+			hash := WireGetU64(&reader)
+			if !reader.ok do return false
+			WorldCheckPeerHash(w, tick, hash)
+			return true
+		case .Join, .Welcome, .Tick, .Reject, .ResyncRequest, .ResyncBegin, .ResyncChunk, .Report, .ResyncDone, .ResyncProgress, .Roster, .SeatAssign:
+			return false
+		}
+		return false
+	}
+
+	SessionEncodeRosterPacket :: proc(buf: []u8, entries: []RosterEntry) -> (used: int, ok: bool) {
+		if len(entries) > 255 do return 0, false
+		payloadLength := 1
+		for entry in entries do payloadLength += 6+int(min(int(entry.nameLen), PLAYER_NAME_MAX))
+		if len(buf) < SESSION_PACKET_HEADER_BYTES+payloadLength do return 0, false
+		writer := WireWrite{buf = buf, ok = true}
+		WirePutU8(&writer, u8(SessionPacketKind.Roster))
+		WirePutU32(&writer, SESSION_PROTOCOL_VERSION)
+		WirePutU32(&writer, u32(payloadLength))
+		WirePutU8(&writer, u8(len(entries)))
+		for entry in entries {
+			nameLen := min(int(entry.nameLen), PLAYER_NAME_MAX)
+			WirePutI32(&writer, i32(entry.kingdom))
+			WirePutU8(&writer, entry.flags)
+			WirePutU8(&writer, u8(nameLen))
+			for index in 0 ..< nameLen do WirePutU8(&writer, entry.name[index])
+		}
+		return writer.pos, writer.ok
+	}
+
+	SessionDecodeRosterPacket :: proc(payload: []u8, entries: []RosterEntry) -> (count: int, ok: bool) {
+		reader := WireRead{buf = payload, ok = true}
+		count = int(WireGetU8(&reader))
+		if !reader.ok || count < 0 || count > len(entries) do return 0, false
+		for index in 0 ..< count {
+			kingdom := WireGetI32(&reader)
+			flags := WireGetU8(&reader)
+			nameLen := int(WireGetU8(&reader))
+			if !reader.ok || kingdom < -1 || kingdom >= i32(KINGDOMS_CAPACITY) ||
+				nameLen > PLAYER_NAME_MAX || reader.pos+nameLen > len(payload) {
+				return 0, false
+			}
+			entry := RosterEntry{kingdom = i8(kingdom), flags = flags, nameLen = u8(nameLen)}
+			for charIndex in 0 ..< nameLen do entry.name[charIndex] = WireGetU8(&reader)
+			entries[index] = entry
+		}
+		return count, reader.ok
+	}
+
+	SessionConfigDecode :: proc(buf: []u8) -> (config: SessionConfig, used: int, ok: bool) {
+		reader := WireRead{buf = buf, ok = true}
+		config.protocolVersion = WireGetU32(&reader)
+		config.seed = WireGetU64(&reader)
+		config.generationHash = WireGetU64(&reader)
+		config.generationKind = WorldGenerationKind(WireGetU8(&reader))
+		config.replayTick = WireGetU64(&reader)
+		config.replayHumans = transmute(bit_set[0..<KINGDOMS_CAPACITY])WireGetU8(&reader)
+		config.replayAI = WireGetBool(&reader)
+		config.width = WireGetU32(&reader)
+		config.height = WireGetU32(&reader)
+		config.kingdomCount = WireGetU8(&reader)
+		for index in 0..<KINGDOMS_CAPACITY {
+			config.kingdomColors[index] = rl.Color{
+				WireGetU8(&reader),
+				WireGetU8(&reader),
+				WireGetU8(&reader),
+				WireGetU8(&reader),
+			}
+		}
+		humanMask := WireGetU8(&reader)
+		config.humanKingdoms = transmute(bit_set[0..<KINGDOMS_CAPACITY])humanMask
+		config.localKingdom = i8(WireGetU8(&reader))
+		config.spectator = WireGetBool(&reader)
+		nameLen := int(WireGetU8(&reader))
+		if !reader.ok || nameLen > PLAYER_NAME_MAX do return config, reader.pos, false
+		config.displayNameLen = u8(nameLen)
+		for index in 0 ..< nameLen do config.displayName[index] = WireGetU8(&reader)
+		return config, reader.pos, reader.ok
+	}
 }

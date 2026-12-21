@@ -27,10 +27,16 @@ MenuState :: struct {
 	selectedLobby:  int,
 }
 
-MENU_MAIN_LABELS := [4]cstring{"SINGLEPLAYER", "MULTIPLAYER", "OPTIONS", "QUIT"}
+when ONLINE_ENABLED {
+	MENU_MAIN_LABELS := [4]cstring{"SINGLEPLAYER", "MULTIPLAYER", "OPTIONS", "QUIT"}
+} else {
+	MENU_MAIN_LABELS := [3]cstring{"SINGLEPLAYER", "OPTIONS", "QUIT"}
+}
 MENU_SINGLE_LABELS := [3]cstring{"NEW GAME", "LOAD GAME", "BACK"}
-MENU_MULTI_LABELS := [3]cstring{"HOST GAME", "JOIN GAME", "BACK"}
-MENU_HOST_LABELS := [3]cstring{"NEW GAME", "LOAD GAME", "BACK"}
+when ONLINE_ENABLED {
+	MENU_MULTI_LABELS := [3]cstring{"HOST GAME", "JOIN GAME", "BACK"}
+	MENU_HOST_LABELS := [3]cstring{"NEW GAME", "LOAD GAME", "BACK"}
+}
 MENU_OPTIONS_LABELS := [3]cstring{"GRAPHICS", "AUDIO", "BACK"}
 
 // --- shared layout -----------------------------------------------------------
@@ -50,11 +56,13 @@ MenuMapLabel :: proc(tiles: int) -> cstring {
 	return "CUSTOM"
 }
 
-MenuSetupHasRemote :: proc(config: NewGameConfig) -> bool {
-	for index in 0..<config.playerCount {
-		if _, remote := config.slots[index].(RemotePlayer); remote do return true
+when ONLINE_ENABLED {
+	MenuSetupHasRemote :: proc(config: NewGameConfig) -> bool {
+		for index in 0..<config.playerCount {
+			if _, remote := config.slots[index].(RemotePlayer); remote do return true
+		}
+		return false
 	}
-	return false
 }
 
 MENU_SETUP_DEFAULT_PLAYERS :: 3
@@ -67,30 +75,36 @@ MenuFillPlayers :: proc(config: ^NewGameConfig, count: int) {
 }
 
 MenuPrepareLocalSetup :: proc(config: ^NewGameConfig) {
-	for index in 0..<KINGDOMS_CAPACITY {
-		if _, isRemote := config.slots[index].(RemotePlayer); isRemote {
-			config.slots[index] = AIPlayer{}
+	when ONLINE_ENABLED {
+		for index in 0..<KINGDOMS_CAPACITY {
+			if _, isRemote := config.slots[index].(RemotePlayer); isRemote {
+				config.slots[index] = AIPlayer{}
+			}
 		}
 	}
 	if !config.spectator do config.slots[0] = LocalPlayer{}
 	MenuFillPlayers(config, MENU_SETUP_DEFAULT_PLAYERS)
 }
 
-MenuPrepareHostSetup :: proc(config: ^NewGameConfig) {
-	MenuFillPlayers(config, MENU_SETUP_DEFAULT_PLAYERS)
-	if MenuSetupHasRemote(config^) do return
-	start := config.spectator ? 0 : 1
-	for index in start..<config.playerCount {
-		if _, isAI := config.slots[index].(AIPlayer); isAI {
-			config.slots[index] = RemotePlayer{}
-			return
+when ONLINE_ENABLED {
+	MenuPrepareHostSetup :: proc(config: ^NewGameConfig) {
+		MenuFillPlayers(config, MENU_SETUP_DEFAULT_PLAYERS)
+		if MenuSetupHasRemote(config^) do return
+		start := config.spectator ? 0 : 1
+		for index in start..<config.playerCount {
+			if _, isAI := config.slots[index].(AIPlayer); isAI {
+				config.slots[index] = RemotePlayer{}
+				return
+			}
 		}
 	}
 }
 
 MenuSetupCanStart :: proc(app: ^App) -> bool {
 	if !AppSetupCanStart(app.config) do return false
-	if app.hostSetup && !MenuSetupHasRemote(app.config) do return false
+	when ONLINE_ENABLED {
+		if app.hostSetup && !MenuSetupHasRemote(app.config) do return false
+	}
 	return true
 }
 
@@ -389,9 +403,17 @@ MenuUpdateMain :: proc(app: ^App) {
 	case 0:
 		MenuGo(app, .Singleplayer)
 	case 1:
-		MenuGo(app, .Multiplayer)
+		when ONLINE_ENABLED {
+			MenuGo(app, .Multiplayer)
+		} else {
+			MenuGo(app, .Options)
+		}
 	case 2:
-		MenuGo(app, .Options)
+		when ONLINE_ENABLED {
+			MenuGo(app, .Options)
+		} else {
+			app.quitRequested = true
+		}
 	case 3:
 		app.quitRequested = true
 	}
@@ -772,44 +794,46 @@ MenuUpdateSingleplayer :: proc(app: ^App) {
 	}
 }
 
-MenuUpdateMultiplayer :: proc(app: ^App) {
-	if MenuBackPressed() {
-		MenuBack(app)
-		return
+when ONLINE_ENABLED {
+	MenuUpdateMultiplayer :: proc(app: ^App) {
+		if MenuBackPressed() {
+			MenuBack(app)
+			return
+		}
+		switch MenuListChoice(app, len(MENU_MULTI_LABELS)) {
+		case 0:
+			MenuGo(app, .HostGame)
+		case 1:
+			app.lobbyCount = 0
+			app.menu.selectedLobby = -1
+			app.menu.lobbyFilter = 0
+			app.menu.lobbyHideFull = false
+			MenuGo(app, .JoinGame)
+			AppRefreshLobbies(app, false)
+		case 2:
+			MenuBack(app)
+		case -1:
+		}
 	}
-	switch MenuListChoice(app, len(MENU_MULTI_LABELS)) {
-	case 0:
-		MenuGo(app, .HostGame)
-	case 1:
-		app.lobbyCount = 0
-		app.menu.selectedLobby = -1
-		app.menu.lobbyFilter = 0
-		app.menu.lobbyHideFull = false
-		MenuGo(app, .JoinGame)
-		AppRefreshLobbies(app, false)
-	case 2:
-		MenuBack(app)
-	case -1:
-	}
-}
 
-MenuUpdateHost :: proc(app: ^App) {
-	if MenuBackPressed() {
-		MenuBack(app)
-		return
-	}
-	switch MenuListChoice(app, len(MENU_HOST_LABELS)) {
-	case 0:
-		app.hostSetup = true
-		MenuPrepareHostSetup(&app.config)
-		MenuGo(app, .NewGame)
-	case 1:
-		app.hostLoad = true
-		AppRefreshSaveSlots(app)
-		MenuGo(app, .LoadGame)
-	case 2:
-		MenuBack(app)
-	case -1:
+	MenuUpdateHost :: proc(app: ^App) {
+		if MenuBackPressed() {
+			MenuBack(app)
+			return
+		}
+		switch MenuListChoice(app, len(MENU_HOST_LABELS)) {
+		case 0:
+			app.hostSetup = true
+			MenuPrepareHostSetup(&app.config)
+			MenuGo(app, .NewGame)
+		case 1:
+			app.hostLoad = true
+			AppRefreshSaveSlots(app)
+			MenuGo(app, .LoadGame)
+		case 2:
+			MenuBack(app)
+		case -1:
+		}
 	}
 }
 
@@ -1090,7 +1114,11 @@ MenuDrawSetup :: proc(app: ^App) {
 	s := layout.scale
 	panel := layout.panel
 	MenuDrawPanelFrame(panel)
-	MenuDrawPanelTitle(app.hostSetup ? "HOST GAME" : "NEW GAME", panel)
+	title: cstring = "NEW GAME"
+	when ONLINE_ENABLED {
+		if app.hostSetup do title = "HOST GAME"
+	}
+	MenuDrawPanelTitle(title, panel)
 
 	left := layout.leftX
 	top := layout.top
@@ -1181,11 +1209,17 @@ MenuDrawSetup :: proc(app: ^App) {
 		roleRect := MenuSetupPlayerRoleRect(row)
 		if localSlot {
 			MenuSmallButton(roleRect, "LOCAL", false, false)
-		} else if app.hostSetup {
-			_, isRemote := app.config.slots[index].(RemotePlayer)
-			MenuSmallButton(roleRect, isRemote ? "REMOTE" : "AI", isRemote)
 		} else {
-			MenuSmallButton(roleRect, "AI", false, false)
+			when ONLINE_ENABLED {
+				if app.hostSetup {
+					_, isRemote := app.config.slots[index].(RemotePlayer)
+					MenuSmallButton(roleRect, isRemote ? "REMOTE" : "AI", isRemote)
+				} else {
+					MenuSmallButton(roleRect, "AI", false, false)
+				}
+			} else {
+				MenuSmallButton(roleRect, "AI", false, false)
+			}
 		}
 		if !localSlot && app.config.playerCount > 1 {
 			MenuSmallButton(MenuSetupPlayerRemoveRect(row), "X", false)
@@ -1200,8 +1234,12 @@ MenuDrawSetup :: proc(app: ^App) {
 	hintY := top+292*s
 	if app.config.playerCount < 2 {
 		MenuText("A match needs at least two realms.", right, hintY, 18*s, UI_COLOR_ATTACK)
-	} else if app.hostSetup && !MenuSetupHasRemote(app.config) {
-		MenuText("Mark a seat REMOTE to host online.", right, hintY, 18*s, UI_COLOR_DIM)
+	} else {
+		when ONLINE_ENABLED {
+			if app.hostSetup && !MenuSetupHasRemote(app.config) {
+				MenuText("Mark a seat REMOTE to host online.", right, hintY, 18*s, UI_COLOR_DIM)
+			}
+		}
 	}
 
 	MenuActionButton(MenuSetupStartRect(layout), "START GAME", true, MenuSetupCanStart(app))
@@ -1268,14 +1306,16 @@ MenuUpdateSetup :: proc(app: ^App) {
 		row := MenuSetupPlayerRowRect(layout, index)
 		localSlot := !app.config.spectator && index == 0
 		if localSlot do continue
-		if app.hostSetup && AppMenuClicked(MenuSetupPlayerRoleRect(row), true) {
-			if _, isAI := app.config.slots[index].(AIPlayer); isAI {
-				app.config.slots[index] = RemotePlayer{}
-			} else {
-				app.config.slots[index] = AIPlayer{}
+		when ONLINE_ENABLED {
+			if app.hostSetup && AppMenuClicked(MenuSetupPlayerRoleRect(row), true) {
+				if _, isAI := app.config.slots[index].(AIPlayer); isAI {
+					app.config.slots[index] = RemotePlayer{}
+				} else {
+					app.config.slots[index] = AIPlayer{}
+				}
+				AudioPlayClick()
+				return
 			}
-			AudioPlayClick()
-			return
 		}
 		if AppMenuClicked(MenuSetupPlayerRemoveRect(row), app.config.playerCount > 1) {
 			AppSetupRemoveSlot(&app.config, index)
@@ -1363,14 +1403,16 @@ MenuDrawSaveSlots :: proc(app: ^App, panel: rl.Rectangle) {
 				1,
 				UI_COLOR_TEXT,
 			)
-			if header.hosted {
-				MenuTextRight(
-					"HOSTED",
-					row.x+row.width-18*s,
-					row.y+(row.height-16*s)*0.5,
-					16*s,
-					UI_COLOR_DIM,
-				)
+			when ONLINE_ENABLED {
+				if header.hosted {
+					MenuTextRight(
+						"HOSTED",
+						row.x+row.width-18*s,
+						row.y+(row.height-16*s)*0.5,
+						16*s,
+						UI_COLOR_DIM,
+					)
+				}
 			}
 		} else {
 			rl.DrawTextEx(
@@ -1393,7 +1435,11 @@ MenuDrawLoadGame :: proc(app: ^App) {
 	s := MenuScale()
 	selected := app.menu.focus
 	valid := app.saveSlotValid[selected]
-	MenuActionButton(MenuSavePrimaryRect(panel), app.hostLoad ? "HOST" : "LOAD", true, valid)
+	loadLabel: cstring = "LOAD"
+	when ONLINE_ENABLED {
+		if app.hostLoad do loadLabel = "HOST"
+	}
+	MenuActionButton(MenuSavePrimaryRect(panel), loadLabel, true, valid)
 	MenuActionButton(
 		MenuSaveDeleteRect(panel),
 		app.menu.confirm == .Delete ? "CONFIRM?" : "DELETE",
@@ -1440,8 +1486,12 @@ MenuUpdateLoadGame :: proc(app: ^App) {
 	valid := app.saveSlotValid[selected]
 	if AppMenuClicked(MenuSavePrimaryRect(panel), valid) || (valid && MenuConfirmPressed()) {
 		AudioPlayClick()
-		if app.hostLoad {
-			AppHostLoadedSave(app, selected)
+		when ONLINE_ENABLED {
+			if app.hostLoad {
+				AppHostLoadedSave(app, selected)
+			} else {
+				AppLoadSave(app, selected)
+			}
 		} else {
 			AppLoadSave(app, selected)
 		}
@@ -1569,255 +1619,257 @@ MenuUpdateSaveOverlay :: proc(app: ^App) {
 
 // --- join game ---------------------------------------------------------------
 
-MenuJoinPanelRect :: proc() -> rl.Rectangle {
-	s := MenuScale()
-	screenWidth := f32(rl.GetScreenWidth())
-	screenHeight := f32(rl.GetScreenHeight())
-	width := min(840*s, screenWidth-40*s)
-	height := min(560*s, screenHeight-40*s)
-	return rl.Rectangle{(screenWidth-width)*0.5, (screenHeight-height)*0.5, width, height}
-}
-
-MenuJoinRefreshRect :: proc(panel: rl.Rectangle) -> rl.Rectangle {
-	s := MenuScale()
-	return rl.Rectangle{panel.x+panel.width-36*s-130*s, panel.y+20*s, 130*s, 36*s}
-}
-
-MenuJoinFilterRect :: proc(panel: rl.Rectangle, index: int) -> rl.Rectangle {
-	s := MenuScale()
-	widths := [4]f32{64, 88, 112, 88}
-	x := panel.x+36*s+70*s
-	for i in 0..<index {
-		x += (widths[i]+6)*s
+when ONLINE_ENABLED {
+	MenuJoinPanelRect :: proc() -> rl.Rectangle {
+		s := MenuScale()
+		screenWidth := f32(rl.GetScreenWidth())
+		screenHeight := f32(rl.GetScreenHeight())
+		width := min(840*s, screenWidth-40*s)
+		height := min(560*s, screenHeight-40*s)
+		return rl.Rectangle{(screenWidth-width)*0.5, (screenHeight-height)*0.5, width, height}
 	}
-	return rl.Rectangle{x, panel.y+82*s, widths[index]*s, 32*s}
-}
 
-MenuJoinHideFullRect :: proc(panel: rl.Rectangle) -> rl.Rectangle {
-	s := MenuScale()
-	x := panel.x+36*s+70*s
-	for width in ([4]f32{64, 88, 112, 88}) {
-		x += (width+6)*s
+	MenuJoinRefreshRect :: proc(panel: rl.Rectangle) -> rl.Rectangle {
+		s := MenuScale()
+		return rl.Rectangle{panel.x+panel.width-36*s-130*s, panel.y+20*s, 130*s, 36*s}
 	}
-	return rl.Rectangle{x+8*s, panel.y+82*s, 128*s, 32*s}
-}
 
-MenuJoinRowRect :: proc(panel: rl.Rectangle, index: int) -> rl.Rectangle {
-	s := MenuScale()
-	return rl.Rectangle{panel.x+36*s, panel.y+158*s+f32(index)*60*s, panel.width-72*s, 52*s}
-}
+	MenuJoinFilterRect :: proc(panel: rl.Rectangle, index: int) -> rl.Rectangle {
+		s := MenuScale()
+		widths := [4]f32{64, 88, 112, 88}
+		x := panel.x+36*s+70*s
+		for i in 0..<index {
+			x += (widths[i]+6)*s
+		}
+		return rl.Rectangle{x, panel.y+82*s, widths[index]*s, 32*s}
+	}
 
-MenuJoinJoinRect :: proc(panel: rl.Rectangle) -> rl.Rectangle {
-	s := MenuScale()
-	return rl.Rectangle{panel.x+36*s, panel.y+panel.height-62*s, 190*s, 44*s}
-}
+	MenuJoinHideFullRect :: proc(panel: rl.Rectangle) -> rl.Rectangle {
+		s := MenuScale()
+		x := panel.x+36*s+70*s
+		for width in ([4]f32{64, 88, 112, 88}) {
+			x += (width+6)*s
+		}
+		return rl.Rectangle{x+8*s, panel.y+82*s, 128*s, 32*s}
+	}
 
-MenuJoinBackRect :: proc(panel: rl.Rectangle) -> rl.Rectangle {
-	s := MenuScale()
-	return rl.Rectangle{panel.x+36*s+204*s, panel.y+panel.height-62*s, 120*s, 44*s}
-}
+	MenuJoinRowRect :: proc(panel: rl.Rectangle, index: int) -> rl.Rectangle {
+		s := MenuScale()
+		return rl.Rectangle{panel.x+36*s, panel.y+158*s+f32(index)*60*s, panel.width-72*s, 52*s}
+	}
 
-MenuJoinFiltered :: struct {
-	indices: [REST_MAX_LOBBIES]int,
-	count:   int,
-}
+	MenuJoinJoinRect :: proc(panel: rl.Rectangle) -> rl.Rectangle {
+		s := MenuScale()
+		return rl.Rectangle{panel.x+36*s, panel.y+panel.height-62*s, 190*s, 44*s}
+	}
 
-MenuJoinFilteredLobbies :: proc(app: ^App) -> MenuJoinFiltered {
-	result: MenuJoinFiltered
-	for index in 0..<app.lobbyCount {
-		lobby := &app.lobbies[index]
-		if app.menu.lobbyFilter > 0 {
-			sizeIndex := app.menu.lobbyFilter-1
-			if sizeIndex < len(APP_MAP_SIZES) && lobby.mapSize != APP_MAP_SIZES[sizeIndex].tiles {
-				continue
+	MenuJoinBackRect :: proc(panel: rl.Rectangle) -> rl.Rectangle {
+		s := MenuScale()
+		return rl.Rectangle{panel.x+36*s+204*s, panel.y+panel.height-62*s, 120*s, 44*s}
+	}
+
+	MenuJoinFiltered :: struct {
+		indices: [REST_MAX_LOBBIES]int,
+		count:   int,
+	}
+
+	MenuJoinFilteredLobbies :: proc(app: ^App) -> MenuJoinFiltered {
+		result: MenuJoinFiltered
+		for index in 0..<app.lobbyCount {
+			lobby := &app.lobbies[index]
+			if app.menu.lobbyFilter > 0 {
+				sizeIndex := app.menu.lobbyFilter-1
+				if sizeIndex < len(APP_MAP_SIZES) && lobby.mapSize != APP_MAP_SIZES[sizeIndex].tiles {
+					continue
+				}
 			}
+			if app.menu.lobbyHideFull && lobby.players >= lobby.playerCount do continue
+			if result.count >= len(result.indices) do break
+			result.indices[result.count] = index
+			result.count += 1
 		}
-		if app.menu.lobbyHideFull && lobby.players >= lobby.playerCount do continue
-		if result.count >= len(result.indices) do break
-		result.indices[result.count] = index
-		result.count += 1
-	}
-	return result
-}
-
-MenuJoinSelectFirst :: proc(app: ^App, filtered: MenuJoinFiltered) {
-	selected := app.menu.selectedLobby
-	found := false
-	for position in 0..<filtered.count {
-		if filtered.indices[position] == selected {
-			found = true
-			break
-		}
-	}
-	if found do return
-	app.menu.selectedLobby = filtered.count > 0 ? filtered.indices[0] : -1
-}
-
-MenuDrawJoin :: proc(app: ^App) {
-	panel := MenuJoinPanelRect()
-	MenuDrawPanelFrame(panel)
-	MenuDrawPanelTitle("JOIN GAME", panel)
-	s := MenuScale()
-	MenuActionButton(MenuJoinRefreshRect(panel), "REFRESH", false, !app.lobbyFetchPending)
-	MenuText("FILTER", panel.x+36*s, panel.y+89*s, 18*s, UI_COLOR_GOLD)
-	filterLabels := [4]cstring{"ALL", "SMALL", "STANDARD", "LARGE"}
-	for index in 0..<len(filterLabels) {
-		MenuSmallButton(
-			MenuJoinFilterRect(panel, index),
-			filterLabels[index],
-			app.menu.lobbyFilter == index,
-		)
-	}
-	MenuSmallButton(
-		MenuJoinHideFullRect(panel),
-		"HIDE FULL",
-		app.menu.lobbyHideFull,
-	)
-
-	filtered := MenuJoinFilteredLobbies(app)
-	selected := app.menu.selectedLobby
-	for position in 0..<filtered.count {
-		lobbyIndex := filtered.indices[position]
-		lobby := &app.lobbies[lobbyIndex]
-		row := MenuJoinRowRect(panel, position)
-		focused := lobbyIndex == selected
-		MenuRowBackground(row, focused)
-		id := fmt.ctprintf("#%d", lobby.id)
-		rl.DrawTextEx(
-			UITitleFont(),
-			id,
-			rl.Vector2{row.x+18*s, row.y+(row.height-20*s)*0.5-1*s},
-			20*s,
-			1,
-			focused ? UI_COLOR_GOLD : UI_COLOR_DIM,
-		)
-		nameWidth := f32(96*s)
-		name := string(lobby.name[:lobby.nameLen])
-		MenuText(fmt.ctprintf("%s", name), row.x+nameWidth, row.y+(row.height-20*s)*0.5, 20*s, UI_COLOR_TEXT)
-		slots := fmt.ctprintf(
-			"%s   %d/%d",
-			MenuMapLabel(lobby.mapSize),
-			lobby.players,
-			lobby.playerCount,
-		)
-		MenuTextRight(slots, row.x+row.width-18*s, row.y+(row.height-20*s)*0.5, 20*s, focused ? UI_COLOR_TEXT : UI_COLOR_DIM)
-	}
-	if app.statusLen > 0 {
-		MenuText(
-			fmt.ctprintf("%s", AppStatusString(app)),
-			panel.x+36*s,
-			panel.y+124*s,
-			18*s,
-			UI_COLOR_DIM,
-		)
-	}
-	if filtered.count == 0 && app.statusLen == 0 {
-		message: cstring = "No games match the filter."
-		if app.lobbyFetchPending {
-			message = "Searching for open games..."
-		} else if app.lobbyCount == 0 {
-			message = "No open games."
-		}
-		MenuTextCentered(
-			message,
-			panel.x+panel.width*0.5,
-			panel.y+236*s,
-			20*s,
-			UI_COLOR_DIM,
-		)
+		return result
 	}
 
-	joinReady := selected >= 0 && selected < app.lobbyCount &&
-		app.lobbies[selected].players < app.lobbies[selected].playerCount
-	MenuActionButton(MenuJoinJoinRect(panel), "JOIN", true, joinReady)
-	MenuActionButton(MenuJoinBackRect(panel), "BACK", false, true)
-}
-
-MenuJoinSelected :: proc(app: ^App) {
-	if app.menu.selectedLobby < 0 || app.menu.selectedLobby >= app.lobbyCount do return
-	lobby := &app.lobbies[app.menu.selectedLobby]
-	if len(app.relayUrl) == 0 {
-		AppSetStatus(app, "Relay server is not configured.")
-		return
-	}
-	if NetworkClientStart(&app.net, lobby.id, app.relayUrl) {
-		MenuGo(app, .Connecting)
-	} else {
-		AppSetStatus(app, "Could not open the relay connection.")
-	}
-}
-
-MenuUpdateJoin :: proc(app: ^App) {
-	if MenuBackPressed() {
-		MenuBack(app)
-		return
-	}
-	if !app.lobbyFetchPending && app.menuTime >= app.lobbyRefreshAt {
-		AppRefreshLobbies(app, true)
-	}
-	panel := MenuJoinPanelRect()
-	if AppMenuClicked(MenuJoinRefreshRect(panel), !app.lobbyFetchPending) {
-		AudioPlayClick()
-		AppRefreshLobbies(app, false)
-		return
-	}
-	for index in 0..<4 {
-		if AppMenuClicked(MenuJoinFilterRect(panel, index), true) {
-			app.menu.lobbyFilter = index
-			AudioPlayClick()
-			return
-		}
-	}
-	if AppMenuClicked(MenuJoinHideFullRect(panel), true) {
-		app.menu.lobbyHideFull = !app.menu.lobbyHideFull
-		AudioPlayClick()
-		return
-	}
-	filtered := MenuJoinFilteredLobbies(app)
-	MenuJoinSelectFirst(app, filtered)
-	selected := app.menu.selectedLobby
-	for position in 0..<filtered.count {
-		lobbyIndex := filtered.indices[position]
-		row := MenuJoinRowRect(panel, position)
-		if selected != lobbyIndex {
-			delta := rl.GetMouseDelta()
-			if (delta.x != 0 || delta.y != 0) && rl.CheckCollisionPointRec(rl.GetMousePosition(), row) {
-				app.menu.selectedLobby = lobbyIndex
-				selected = lobbyIndex
-				AudioPlayHover()
-			}
-		}
-		if AppMenuClicked(row, true) {
-			app.menu.selectedLobby = lobbyIndex
-			selected = lobbyIndex
-			AudioPlayClick()
-			return
-		}
-	}
-	if filtered.count > 0 && (rl.IsKeyPressed(.UP) || rl.IsKeyPressed(.DOWN) ||
-		rl.IsKeyPressed(.W) || rl.IsKeyPressed(.S)) {
-		position := 0
-		for index in 0..<filtered.count {
-			if filtered.indices[index] == selected {
-				position = index
+	MenuJoinSelectFirst :: proc(app: ^App, filtered: MenuJoinFiltered) {
+		selected := app.menu.selectedLobby
+		found := false
+		for position in 0..<filtered.count {
+			if filtered.indices[position] == selected {
+				found = true
 				break
 			}
 		}
-		if rl.IsKeyPressed(.UP) || rl.IsKeyPressed(.W) do position = (position+filtered.count-1)%filtered.count
-		if rl.IsKeyPressed(.DOWN) || rl.IsKeyPressed(.S) do position = (position+1)%filtered.count
-		app.menu.selectedLobby = filtered.indices[position]
-		AudioPlayHover()
+		if found do return
+		app.menu.selectedLobby = filtered.count > 0 ? filtered.indices[0] : -1
 	}
-	joinReady := selected >= 0 && selected < app.lobbyCount &&
-		app.lobbies[selected].players < app.lobbies[selected].playerCount
-	if AppMenuClicked(MenuJoinJoinRect(panel), joinReady) || (joinReady && MenuConfirmPressed()) {
-		AudioPlayClick()
-		MenuJoinSelected(app)
-		return
+
+	MenuDrawJoin :: proc(app: ^App) {
+		panel := MenuJoinPanelRect()
+		MenuDrawPanelFrame(panel)
+		MenuDrawPanelTitle("JOIN GAME", panel)
+		s := MenuScale()
+		MenuActionButton(MenuJoinRefreshRect(panel), "REFRESH", false, !app.lobbyFetchPending)
+		MenuText("FILTER", panel.x+36*s, panel.y+89*s, 18*s, UI_COLOR_GOLD)
+		filterLabels := [4]cstring{"ALL", "SMALL", "STANDARD", "LARGE"}
+		for index in 0..<len(filterLabels) {
+			MenuSmallButton(
+				MenuJoinFilterRect(panel, index),
+				filterLabels[index],
+				app.menu.lobbyFilter == index,
+			)
+		}
+		MenuSmallButton(
+			MenuJoinHideFullRect(panel),
+			"HIDE FULL",
+			app.menu.lobbyHideFull,
+		)
+
+		filtered := MenuJoinFilteredLobbies(app)
+		selected := app.menu.selectedLobby
+		for position in 0..<filtered.count {
+			lobbyIndex := filtered.indices[position]
+			lobby := &app.lobbies[lobbyIndex]
+			row := MenuJoinRowRect(panel, position)
+			focused := lobbyIndex == selected
+			MenuRowBackground(row, focused)
+			id := fmt.ctprintf("#%d", lobby.id)
+			rl.DrawTextEx(
+				UITitleFont(),
+				id,
+				rl.Vector2{row.x+18*s, row.y+(row.height-20*s)*0.5-1*s},
+				20*s,
+				1,
+				focused ? UI_COLOR_GOLD : UI_COLOR_DIM,
+			)
+			nameWidth := f32(96*s)
+			name := string(lobby.name[:lobby.nameLen])
+			MenuText(fmt.ctprintf("%s", name), row.x+nameWidth, row.y+(row.height-20*s)*0.5, 20*s, UI_COLOR_TEXT)
+			slots := fmt.ctprintf(
+				"%s   %d/%d",
+				MenuMapLabel(lobby.mapSize),
+				lobby.players,
+				lobby.playerCount,
+			)
+			MenuTextRight(slots, row.x+row.width-18*s, row.y+(row.height-20*s)*0.5, 20*s, focused ? UI_COLOR_TEXT : UI_COLOR_DIM)
+		}
+		if app.statusLen > 0 {
+			MenuText(
+				fmt.ctprintf("%s", AppStatusString(app)),
+				panel.x+36*s,
+				panel.y+124*s,
+				18*s,
+				UI_COLOR_DIM,
+			)
+		}
+		if filtered.count == 0 && app.statusLen == 0 {
+			message: cstring = "No games match the filter."
+			if app.lobbyFetchPending {
+				message = "Searching for open games..."
+			} else if app.lobbyCount == 0 {
+				message = "No open games."
+			}
+			MenuTextCentered(
+				message,
+				panel.x+panel.width*0.5,
+				panel.y+236*s,
+				20*s,
+				UI_COLOR_DIM,
+			)
+		}
+
+		joinReady := selected >= 0 && selected < app.lobbyCount &&
+			app.lobbies[selected].players < app.lobbies[selected].playerCount
+		MenuActionButton(MenuJoinJoinRect(panel), "JOIN", true, joinReady)
+		MenuActionButton(MenuJoinBackRect(panel), "BACK", false, true)
 	}
-	if AppMenuClicked(MenuJoinBackRect(panel), true) {
-		AudioPlayClick()
-		MenuBack(app)
+
+	MenuJoinSelected :: proc(app: ^App) {
+		if app.menu.selectedLobby < 0 || app.menu.selectedLobby >= app.lobbyCount do return
+		lobby := &app.lobbies[app.menu.selectedLobby]
+		if len(app.relayUrl) == 0 {
+			AppSetStatus(app, "Relay server is not configured.")
+			return
+		}
+		if NetworkClientStart(&app.net, lobby.id, app.relayUrl) {
+			MenuGo(app, .Connecting)
+		} else {
+			AppSetStatus(app, "Could not open the relay connection.")
+		}
+	}
+
+	MenuUpdateJoin :: proc(app: ^App) {
+		if MenuBackPressed() {
+			MenuBack(app)
+			return
+		}
+		if !app.lobbyFetchPending && app.menuTime >= app.lobbyRefreshAt {
+			AppRefreshLobbies(app, true)
+		}
+		panel := MenuJoinPanelRect()
+		if AppMenuClicked(MenuJoinRefreshRect(panel), !app.lobbyFetchPending) {
+			AudioPlayClick()
+			AppRefreshLobbies(app, false)
+			return
+		}
+		for index in 0..<4 {
+			if AppMenuClicked(MenuJoinFilterRect(panel, index), true) {
+				app.menu.lobbyFilter = index
+				AudioPlayClick()
+				return
+			}
+		}
+		if AppMenuClicked(MenuJoinHideFullRect(panel), true) {
+			app.menu.lobbyHideFull = !app.menu.lobbyHideFull
+			AudioPlayClick()
+			return
+		}
+		filtered := MenuJoinFilteredLobbies(app)
+		MenuJoinSelectFirst(app, filtered)
+		selected := app.menu.selectedLobby
+		for position in 0..<filtered.count {
+			lobbyIndex := filtered.indices[position]
+			row := MenuJoinRowRect(panel, position)
+			if selected != lobbyIndex {
+				delta := rl.GetMouseDelta()
+				if (delta.x != 0 || delta.y != 0) && rl.CheckCollisionPointRec(rl.GetMousePosition(), row) {
+					app.menu.selectedLobby = lobbyIndex
+					selected = lobbyIndex
+					AudioPlayHover()
+				}
+			}
+			if AppMenuClicked(row, true) {
+				app.menu.selectedLobby = lobbyIndex
+				selected = lobbyIndex
+				AudioPlayClick()
+				return
+			}
+		}
+		if filtered.count > 0 && (rl.IsKeyPressed(.UP) || rl.IsKeyPressed(.DOWN) ||
+			rl.IsKeyPressed(.W) || rl.IsKeyPressed(.S)) {
+			position := 0
+			for index in 0..<filtered.count {
+				if filtered.indices[index] == selected {
+					position = index
+					break
+				}
+			}
+			if rl.IsKeyPressed(.UP) || rl.IsKeyPressed(.W) do position = (position+filtered.count-1)%filtered.count
+			if rl.IsKeyPressed(.DOWN) || rl.IsKeyPressed(.S) do position = (position+1)%filtered.count
+			app.menu.selectedLobby = filtered.indices[position]
+			AudioPlayHover()
+		}
+		joinReady := selected >= 0 && selected < app.lobbyCount &&
+			app.lobbies[selected].players < app.lobbies[selected].playerCount
+		if AppMenuClicked(MenuJoinJoinRect(panel), joinReady) || (joinReady && MenuConfirmPressed()) {
+			AudioPlayClick()
+			MenuJoinSelected(app)
+			return
+		}
+		if AppMenuClicked(MenuJoinBackRect(panel), true) {
+			AudioPlayClick()
+			MenuBack(app)
+		}
 	}
 }
 
@@ -1830,15 +1882,21 @@ MenuUpdate :: proc(app: ^App) {
 	case .Singleplayer:
 		MenuUpdateSingleplayer(app)
 	case .Multiplayer:
-		MenuUpdateMultiplayer(app)
+		when ONLINE_ENABLED {
+			MenuUpdateMultiplayer(app)
+		}
 	case .HostGame:
-		MenuUpdateHost(app)
+		when ONLINE_ENABLED {
+			MenuUpdateHost(app)
+		}
 	case .NewGame:
 		MenuUpdateSetup(app)
 	case .LoadGame:
 		MenuUpdateLoadGame(app)
 	case .JoinGame:
-		MenuUpdateJoin(app)
+		when ONLINE_ENABLED {
+			MenuUpdateJoin(app)
+		}
 	case .Options:
 		MenuUpdateOptions(app)
 	case .OptionsGraphics:
@@ -1860,13 +1918,17 @@ MenuDraw :: proc(app: ^App) {
 		MenuDrawSideScrim()
 		MenuDrawSubmenu("SINGLEPLAYER", app.menu.focus, MENU_SINGLE_LABELS[:])
 	case .Multiplayer:
-		MenuDrawBackdrop(app)
-		MenuDrawSideScrim()
-		MenuDrawSubmenu("MULTIPLAYER", app.menu.focus, MENU_MULTI_LABELS[:])
+		when ONLINE_ENABLED {
+			MenuDrawBackdrop(app)
+			MenuDrawSideScrim()
+			MenuDrawSubmenu("MULTIPLAYER", app.menu.focus, MENU_MULTI_LABELS[:])
+		}
 	case .HostGame:
-		MenuDrawBackdrop(app)
-		MenuDrawSideScrim()
-		MenuDrawSubmenu("HOST GAME", app.menu.focus, MENU_HOST_LABELS[:])
+		when ONLINE_ENABLED {
+			MenuDrawBackdrop(app)
+			MenuDrawSideScrim()
+			MenuDrawSubmenu("HOST GAME", app.menu.focus, MENU_HOST_LABELS[:])
+		}
 	case .NewGame:
 		MenuDrawBackdrop(app)
 		MenuDrawDim(140)
@@ -1876,9 +1938,11 @@ MenuDraw :: proc(app: ^App) {
 		MenuDrawDim(140)
 		MenuDrawLoadGame(app)
 	case .JoinGame:
-		MenuDrawBackdrop(app)
-		MenuDrawDim(140)
-		MenuDrawJoin(app)
+		when ONLINE_ENABLED {
+			MenuDrawBackdrop(app)
+			MenuDrawDim(140)
+			MenuDrawJoin(app)
+		}
 	case .Options:
 		MenuDrawBackdrop(app)
 		MenuDrawSideScrim()

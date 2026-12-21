@@ -4,41 +4,46 @@ import "d32"
 
 SNAPSHOT_MAGIC :: u32(0x4352534E)
 SNAPSHOT_FORMAT_VERSION :: u32(3)
-SNAPSHOT_INTERVAL_TICKS :: u64(512)
-SNAPSHOT_RING_CAPACITY :: 2
 #assert(size_of(FlowDirection) == 1)
 
-WorldSnapshot :: struct {
-	tick: u64,
-	data: [dynamic]u8,
-}
+when ONLINE_ENABLED {
+	SNAPSHOT_INTERVAL_TICKS :: u64(512)
+	SNAPSHOT_RING_CAPACITY :: 2
 
-SnapshotRing :: struct {
-	entries: [SNAPSHOT_RING_CAPACITY]WorldSnapshot,
-	next:    int,
-	count:   int,
-}
-
-SnapshotRingDeinit :: proc(ring: ^SnapshotRing) {
-	if ring == nil do return
-	for &entry in ring.entries {
-		delete(entry.data)
+	WorldSnapshot :: struct {
+		tick: u64,
+		data: [dynamic]u8,
 	}
-	ring^ = {}
-}
 
-SnapshotRingLatestAtOrBefore :: proc(ring: ^SnapshotRing, maxTick, belowTick: u64) -> (index: int, found: bool) {
-	if ring == nil do return -1, false
-	bestTick: u64 = 0
-	index = -1
-	for entry, entryIndex in ring.entries {
-		if entry.tick == 0 || entry.tick > maxTick || entry.tick >= belowTick do continue
-		if index < 0 || entry.tick > bestTick {
-			bestTick = entry.tick
-			index = entryIndex
+	SnapshotRing :: struct {
+		entries: [SNAPSHOT_RING_CAPACITY]WorldSnapshot,
+		next:    int,
+		count:   int,
+	}
+
+	SnapshotRingDeinit :: proc(ring: ^SnapshotRing) {
+		if ring == nil do return
+		for &entry in ring.entries {
+			delete(entry.data)
 		}
+		ring^ = {}
 	}
-	return index, index >= 0
+
+	SnapshotRingLatestAtOrBefore :: proc(ring: ^SnapshotRing, maxTick, belowTick: u64) -> (index: int, found: bool) {
+		if ring == nil do return -1, false
+		bestTick: u64 = 0
+		index = -1
+		for entry, entryIndex in ring.entries {
+			if entry.tick == 0 || entry.tick > maxTick || entry.tick >= belowTick do continue
+			if index < 0 || entry.tick > bestTick {
+				bestTick = entry.tick
+				index = entryIndex
+			}
+		}
+		return index, index >= 0
+	}
+} else {
+	SnapshotRing :: struct {}
 }
 
 SnapshotWriter :: struct {
