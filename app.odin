@@ -283,6 +283,7 @@ AppLeaveMatch :: proc(app: ^App) {
 	AppEndGame(app)
 	app.state = .MainMenu
 	app.menu.focus = 0
+	app.menu.pausePage = .Root
 }
 
 AppStartGame :: proc(app: ^App) -> bool {
@@ -1090,14 +1091,18 @@ AppUpdate :: proc(app: ^App, deltaTime: f32) {
 		}
 		wasSaveSlots := app.overlay == .SaveSlots
 		wasMatchMenu := app.overlay == .MatchMenu
+		overlayConsumedBack := false
 		if wasSaveSlots {
 			MenuUpdateSaveOverlay(app)
 		} else if wasMatchMenu {
-			switch MenuOverlayUpdate(app, app.world.networkHost) {
+			action, consumedBack := MenuOverlayUpdate(app, app.world.networkHost)
+			overlayConsumedBack = consumedBack
+			switch action {
 			case .None:
 			case .Resume:
 				app.overlay = .None
 				app.menu.focus = 0
+				app.menu.pausePage = .Root
 			case .Save:
 				AppRefreshSaveSlots(app)
 				app.menu.focus = 0
@@ -1142,27 +1147,26 @@ AppUpdate :: proc(app: ^App, deltaTime: f32) {
 			}
 		}
 
-		if rl.IsKeyPressed(.ESCAPE) && !wasSaveSlots {
-			if app.overlay == .MatchMenu {
-				app.overlay = .None
-				app.menu.focus = 0
-				suppressUI = true
-			} else if app.overlay == .None {
+		if rl.IsKeyPressed(.ESCAPE) && !wasSaveSlots && !overlayConsumedBack {
+			if app.overlay == .None {
 				if app.world.networkActive {
 					// Online ESC first cancels open orders/panels through WorldUIUpdate.
 					if app.view.ui.command == .Inspect && app.view.ui.selection.kind == .None &&
 						app.view.ui.panel == .None {
 						app.overlay = .MatchMenu
 						app.menu.focus = 0
+						app.menu.pausePage = .Root
 					}
 				} else if WorldIsSpectating(app.world) {
 					app.overlay = .SpectatorPause
 					app.menu.focus = 0
+					app.menu.pausePage = .Root
 					return
 				} else if app.view.ui.command == .Inspect && app.view.ui.selection.kind == .None &&
 					app.view.ui.panel == .None {
 					app.overlay = .Pause
 					app.menu.focus = 0
+					app.menu.pausePage = .Root
 					return
 				}
 			}
@@ -1690,16 +1694,20 @@ AppMenuClicked :: proc(rect: rl.Rectangle, enabled: bool) -> bool {
 
 // --- result / spectator overlays -------------------------------------------
 
+APP_RESULT_PANEL_EXTRA :: f32(54)
+APP_RESULT_LABELS := [3]cstring{"CONTINUE WATCHING", "NEW GAME", "MAIN MENU"}
+
 AppResultOverlayUpdate :: proc(app: ^App) {
-	count := 3
+	count := len(APP_RESULT_LABELS)
+	panel := MenuOverlayPanelRect(count, APP_RESULT_PANEL_EXTRA)
 	if app.menu.focus < 0 || app.menu.focus >= count do app.menu.focus = 0
 	MenuNavVertical(&app.menu.focus, count)
 	for index in 0..<count {
-		MenuHoverFocus(MenuMainItemRect(index), index, &app.menu.focus)
+		MenuHoverFocus(MenuOverlayItemRect(panel, index), index, &app.menu.focus)
 	}
 	choice := -1
 	for index in 0..<count {
-		if AppMenuClicked(MenuMainItemRect(index), true) do choice = index
+		if AppMenuClicked(MenuOverlayItemRect(panel, index), true) do choice = index
 	}
 	if choice < 0 && MenuConfirmPressed() do choice = app.menu.focus
 	if choice < 0 do return
@@ -1719,15 +1727,13 @@ AppResultOverlayUpdate :: proc(app: ^App) {
 
 AppPauseOverlayUpdate :: proc(app: ^App) {
 	showSave := app.world != nil && !app.world.networkActive
-	switch MenuOverlayUpdate(app, showSave) {
+	action, _ := MenuOverlayUpdate(app, showSave)
+	switch action {
 	case .None:
-		if rl.IsKeyPressed(.ESCAPE) {
-			app.overlay = .None
-			app.menu.focus = 0
-		}
 	case .Resume:
 		app.overlay = .None
 		app.menu.focus = 0
+		app.menu.pausePage = .Root
 	case .Save:
 		AppRefreshSaveSlots(app)
 		app.menu.focus = 0
@@ -1815,14 +1821,17 @@ AppConnectionLostOverlayUpdate :: proc(app: ^App) {
 	canReconnect := app.world != nil && app.net.role == .Client && app.net.matchId > 0 &&
 		app.net.reconnectTokenSet && !attempting
 	count := 2
+	panel := MenuOverlayPanelRect(count)
 	if app.menu.focus < 0 || app.menu.focus >= count do app.menu.focus = 0
 	MenuNavVertical(&app.menu.focus, count)
 	if !canReconnect && app.menu.focus == 0 do app.menu.focus = 1
-	if canReconnect do MenuHoverFocus(MenuMainItemRect(0), 0, &app.menu.focus)
-	MenuHoverFocus(MenuMainItemRect(1), 1, &app.menu.focus)
+	if canReconnect do MenuHoverFocus(MenuOverlayItemRect(panel, 0), 0, &app.menu.focus)
+	MenuHoverFocus(MenuOverlayItemRect(panel, 1), 1, &app.menu.focus)
 	choice := -1
 	for index in 0..<count {
-		if AppMenuClicked(MenuMainItemRect(index), index == 1 || canReconnect) do choice = index
+		if AppMenuClicked(MenuOverlayItemRect(panel, index), index == 1 || canReconnect) {
+			choice = index
+		}
 	}
 	if choice < 0 && MenuConfirmPressed() {
 		choice = app.menu.focus
@@ -1847,16 +1856,17 @@ AppConnectionLostOverlayUpdate :: proc(app: ^App) {
 }
 
 AppDrawConnectionLostOverlay :: proc(app: ^App) {
-	MenuDrawSideScrim()
-	MenuDrawOverlayHeader(
+	panel := MenuOverlayPanelRect(2)
+	MenuDrawCenteredOverlay(
+		panel,
 		"CONNECTION LOST",
 		fmt.ctprintf("%s", AppStatusString(app)),
 		UI_COLOR_ATTACK,
 	)
 	canReconnect := app.world != nil && app.net.role == .Client && app.net.matchId > 0 &&
 		app.net.reconnectTokenSet
-	MenuButton(MenuMainItemRect(0), "RECONNECT", app.menu.focus == 0, canReconnect)
-	MenuButton(MenuMainItemRect(1), "MAIN MENU", app.menu.focus == 1)
+	MenuButton(MenuOverlayItemRect(panel, 0), "RECONNECT", app.menu.focus == 0, canReconnect)
+	MenuButton(MenuOverlayItemRect(panel, 1), "MAIN MENU", app.menu.focus == 1)
 }
 
 // --- dialog drawing ----------------------------------------------------------
@@ -2001,8 +2011,6 @@ AppDrawTextCentered :: proc(
 AppDrawResultOverlay :: proc(app: ^App) {
 	title: cstring
 	subtitle: cstring
-	detail: cstring
-	hasDetail := false
 	accent := UI_COLOR_GOLD
 	winner := app.world.winnerKingdom
 	winnerName: cstring = "No kingdom remains"
@@ -2017,31 +2025,34 @@ AppDrawResultOverlay :: proc(app: ^App) {
 	case .Defeat:
 		title = "DEFEAT"
 		subtitle = "Your kingdom has fallen."
-		detail = "The war continues without you."
-		hasDetail = true
 		accent = UI_COLOR_ATTACK
 	case .OtherWinner:
 		title = "A KINGDOM PREVAILS"
 		subtitle = fmt.ctprintf("%s rules what remains.", winnerName)
-		detail = fmt.ctprintf("Last crown standing: %s", winnerName)
-		hasDetail = true
 	case .None:
 		title = "THE WAR ENDS"
 		subtitle = winnerName
 	}
 
-	MenuDrawSideScrim()
 	s := MenuScale()
-	x := MenuLeft()
-	MenuDrawOverlayHeader(title, subtitle, accent)
-	if hasDetail {
-		MenuText(detail, x+2*s, 244*s, UI_TEXT_SIZE*s, UI_COLOR_DIM)
+	panel := MenuOverlayPanelRect(len(APP_RESULT_LABELS), APP_RESULT_PANEL_EXTRA)
+	MenuDrawCenteredOverlay(panel, title, subtitle, accent)
+	for label, index in APP_RESULT_LABELS {
+		MenuButton(MenuOverlayItemRect(panel, index), label, app.menu.focus == index)
 	}
-	labels := [3]cstring{"CONTINUE WATCHING", "NEW GAME", "MAIN MENU"}
-	for label, index in labels {
-		MenuButton(MenuMainItemRect(index), label, app.menu.focus == index)
-	}
-	MenuText("Continue watching hands every kingdom", x+2*s, 486*s, 16*s, UI_COLOR_DIM)
-	MenuText("to the AI and reveals the map.", x+2*s, 508*s, 16*s, UI_COLOR_DIM)
+	MenuTextCentered(
+		"Continue watching hands every kingdom",
+		panel.x+panel.width*0.5,
+		panel.y+316*s,
+		16*s,
+		UI_COLOR_DIM,
+	)
+	MenuTextCentered(
+		"to the AI and reveals the map.",
+		panel.x+panel.width*0.5,
+		panel.y+336*s,
+		16*s,
+		UI_COLOR_DIM,
+	)
 }
 

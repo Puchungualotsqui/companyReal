@@ -10,9 +10,17 @@ MenuConfirm :: enum {
 	Delete,
 }
 
+MenuOverlayPage :: enum {
+	Root,
+	Options,
+	Graphics,
+	Audio,
+}
+
 MenuState :: struct {
 	focus:          int,
 	confirm:        MenuConfirm,
+	pausePage:      MenuOverlayPage,
 	volumeDragging: bool,
 	lobbyFilter:    int, // 0 all, otherwise APP_MAP_SIZES index+1
 	lobbyHideFull:  bool,
@@ -137,6 +145,11 @@ MenuDrawTitle :: proc(text: cstring, x, y, size: f32, color: rl.Color) {
 		rl.Color{0, 0, 0, 150},
 	)
 	rl.DrawTextEx(UIMenuFont(), text, rl.Vector2{x, y}, size, 2, color)
+}
+
+MenuDrawTitleCentered :: proc(text: cstring, centerX, y, size: f32, color: rl.Color) {
+	width := rl.MeasureTextEx(UIMenuFont(), text, size, 2).x
+	MenuDrawTitle(text, centerX-width*0.5, y, size, color)
 }
 
 MenuText :: proc(text: cstring, x, y, size: f32, color: rl.Color) {
@@ -309,6 +322,7 @@ MenuGo :: proc(app: ^App, state: AppState) {
 	app.state = state
 	app.menu.focus = 0
 	app.menu.confirm = .None
+	app.menu.pausePage = .Root
 	app.menu.volumeDragging = false
 	AppSetStatus(app, "")
 }
@@ -392,54 +406,286 @@ MenuOverlayAction :: enum {
 	Leave,
 }
 
-MenuOverlayUpdate :: proc(app: ^App, showSave: bool) -> MenuOverlayAction {
-	count := showSave ? 3 : 2
-	if app.menu.focus < 0 || app.menu.focus >= count do app.menu.focus = 0
-	MenuNavVertical(&app.menu.focus, count)
-	for index in 0..<count {
-		MenuHoverFocus(MenuMainItemRect(index), index, &app.menu.focus)
-	}
-	choice := -1
-	for index in 0..<count {
-		if AppMenuClicked(MenuMainItemRect(index), true) do choice = index
-	}
-	if choice < 0 && MenuConfirmPressed() do choice = app.menu.focus
-	if choice < 0 do return .None
-	AudioPlayClick()
-	if choice == 0 do return .Resume
-	if showSave && choice == 1 do return .Save
-	return .Leave
+MENU_OVERLAY_BACK_GAP :: f32(20)
+
+MenuOverlayPanelRect :: proc(itemCount: int, extra: f32 = 0) -> rl.Rectangle {
+	s := MenuScale()
+	screenWidth := f32(rl.GetScreenWidth())
+	screenHeight := f32(rl.GetScreenHeight())
+	width := min(460*s, screenWidth-40*s)
+	height := (154+f32(itemCount)*58+extra)*s
+	return rl.Rectangle{(screenWidth-width)*0.5, (screenHeight-height)*0.5, width, height}
 }
 
-MenuDrawOverlayHeader :: proc(title, subtitle: cstring, accent: rl.Color) {
+MenuOverlayItemRect :: proc(panel: rl.Rectangle, index: int, backGap := false) -> rl.Rectangle {
 	s := MenuScale()
-	x := MenuLeft()
-	titleSize := 56*s
-	titleWidth := rl.MeasureTextEx(UIMenuFont(), title, titleSize, 2).x
-	if titleWidth > 384*s do titleSize *= 384*s/titleWidth
-	MenuDrawTitle(title, x, 92*s, titleSize, accent)
-	MenuText(subtitle, x+2*s, 172*s, UI_TEXT_SIZE*s, UI_COLOR_DIM)
+	offset: f32 = backGap ? MENU_OVERLAY_BACK_GAP*s : 0
+	return rl.Rectangle{
+		panel.x+44*s,
+		panel.y+136*s+f32(index)*58*s+offset,
+		panel.width-88*s,
+		50*s,
+	}
+}
+
+MenuDrawOverlayBackDivider :: proc(panel: rl.Rectangle, count: int) {
+	s := MenuScale()
 	rl.DrawRectangleRec(
-		rl.Rectangle{x, 218*s, 384*s, 2*s},
+		rl.Rectangle{
+			panel.x+44*s,
+			panel.y+136*s+f32(count-1)*58*s+9*s,
+			panel.width-88*s,
+			1*s,
+		},
+		rl.Color{
+			UI_COLOR_BORDER_INNER.r,
+			UI_COLOR_BORDER_INNER.g,
+			UI_COLOR_BORDER_INNER.b,
+			90,
+		},
+	)
+}
+
+MenuDrawCenteredOverlay :: proc(panel: rl.Rectangle, title, subtitle: cstring, accent: rl.Color) {
+	s := MenuScale()
+	MenuDrawDim(175)
+	MenuDrawPanelFrame(panel)
+	centerX := panel.x+panel.width*0.5
+	titleSize := 40*s
+	titleWidth := rl.MeasureTextEx(UIMenuFont(), title, titleSize, 2).x
+	titleSpace := panel.width-72*s
+	if titleWidth > titleSpace do titleSize *= titleSpace/titleWidth
+	MenuDrawTitleCentered(title, centerX, panel.y+24*s, titleSize, accent)
+	subtitleSize := UI_TEXT_SIZE*s
+	subtitleSpace := panel.width-72*s
+	if subtitleSpace > 0 {
+		subtitleWidth := rl.MeasureTextEx(UIFont(), subtitle, subtitleSize, 1).x
+		if subtitleWidth > subtitleSpace do subtitleSize *= subtitleSpace/subtitleWidth
+	}
+	MenuTextCentered(subtitle, centerX, panel.y+78*s, subtitleSize, UI_COLOR_DIM)
+	rl.DrawRectangleRec(
+		rl.Rectangle{panel.x+36*s, panel.y+112*s, panel.width-72*s, 2*s},
 		rl.Color{accent.r, accent.g, accent.b, 120},
 	)
 }
 
-MenuOverlayDraw :: proc(app: ^App, title, subtitle, resumeLabel, leaveLabel: cstring, showSave: bool) {
-	MenuDrawSideScrim()
-	MenuDrawOverlayHeader(title, subtitle, UI_COLOR_GOLD)
-	labels: [3]cstring
-	labels[0] = resumeLabel
-	count := 2
-	if showSave {
-		labels[1] = "SAVE GAME"
-		labels[2] = leaveLabel
-		count = 3
-	} else {
-		labels[1] = leaveLabel
-	}
+MenuOverlayUpdateRoot :: proc(app: ^App, showSave: bool) -> (action: MenuOverlayAction, consumedBack: bool) {
+	if MenuBackPressed() do return .Resume, true
+	count := showSave ? 4 : 3
+	panel := MenuOverlayPanelRect(count)
+	if app.menu.focus < 0 || app.menu.focus >= count do app.menu.focus = 0
+	MenuNavVertical(&app.menu.focus, count)
 	for index in 0..<count {
-		MenuButton(MenuMainItemRect(index), labels[index], app.menu.focus == index)
+		MenuHoverFocus(MenuOverlayItemRect(panel, index), index, &app.menu.focus)
+	}
+	choice := -1
+	for index in 0..<count {
+		if AppMenuClicked(MenuOverlayItemRect(panel, index), true) do choice = index
+	}
+	if choice < 0 && MenuConfirmPressed() do choice = app.menu.focus
+	if choice < 0 do return .None, false
+	AudioPlayClick()
+	if choice == 0 do return .Resume, false
+	if showSave && choice == 1 do return .Save, false
+	if choice == (showSave ? 2 : 1) {
+		app.menu.pausePage = .Options
+		app.menu.focus = 0
+		return .None, false
+	}
+	return .Leave, false
+}
+
+MenuOverlayUpdateOptionsPage :: proc(app: ^App) -> (action: MenuOverlayAction, consumedBack: bool) {
+	panel := MenuOverlayPanelRect(3, MENU_OVERLAY_BACK_GAP)
+	if MenuBackPressed() {
+		app.menu.pausePage = .Root
+		app.menu.focus = 0
+		return .None, true
+	}
+	if app.menu.focus < 0 || app.menu.focus >= 3 do app.menu.focus = 0
+	MenuNavVertical(&app.menu.focus, 3)
+	for index in 0..<3 {
+		MenuHoverFocus(MenuOverlayItemRect(panel, index, index == 2), index, &app.menu.focus)
+	}
+	choice := -1
+	for index in 0..<3 {
+		if AppMenuClicked(MenuOverlayItemRect(panel, index, index == 2), true) do choice = index
+	}
+	if choice < 0 && MenuConfirmPressed() do choice = app.menu.focus
+	if choice < 0 do return .None, false
+	AudioPlayClick()
+	switch choice {
+	case 0:
+		app.menu.pausePage = .Graphics
+		app.menu.focus = 0
+	case 1:
+		app.menu.pausePage = .Audio
+		app.menu.focus = 0
+	case 2:
+		app.menu.pausePage = .Root
+		app.menu.focus = 0
+	}
+	return .None, false
+}
+
+MenuOverlayUpdateGraphicsPage :: proc(app: ^App) -> (action: MenuOverlayAction, consumedBack: bool) {
+	panel := MenuOverlayPanelRect(3, MENU_OVERLAY_BACK_GAP)
+	if MenuBackPressed() {
+		AudioPlayClick()
+		app.menu.pausePage = .Options
+		app.menu.focus = 0
+		return .None, true
+	}
+	if app.menu.focus < 0 || app.menu.focus >= 3 do app.menu.focus = 0
+	MenuNavVertical(&app.menu.focus, 3)
+	fullscreenRect := MenuOverlayItemRect(panel, 0)
+	vsyncRect := MenuOverlayItemRect(panel, 1)
+	backRect := MenuOverlayItemRect(panel, 2, true)
+	MenuHoverFocus(fullscreenRect, 0, &app.menu.focus)
+	MenuHoverFocus(vsyncRect, 1, &app.menu.focus)
+	MenuHoverFocus(backRect, 2, &app.menu.focus)
+	if AppMenuClicked(backRect, true) || (MenuConfirmPressed() && app.menu.focus == 2) {
+		AudioPlayClick()
+		app.menu.pausePage = .Options
+		app.menu.focus = 0
+		return .None, false
+	}
+	activate := -1
+	if AppMenuClicked(fullscreenRect, true) do activate = 0
+	if AppMenuClicked(vsyncRect, true) do activate = 1
+	if activate < 0 && MenuConfirmPressed() && app.menu.focus < 2 do activate = app.menu.focus
+	switch activate {
+	case 0:
+		app.options.fullscreen = !app.options.fullscreen
+		AudioPlayClick()
+		OptionsApplyGraphics(app.options)
+		OptionsSave(app.options)
+	case 1:
+		app.options.vsync = !app.options.vsync
+		AudioPlayClick()
+		OptionsApplyGraphics(app.options)
+		OptionsSave(app.options)
+	case -1:
+	}
+	return .None, false
+}
+
+MenuOverlayUpdateAudioPage :: proc(app: ^App) -> (action: MenuOverlayAction, consumedBack: bool) {
+	panel := MenuOverlayPanelRect(3, MENU_OVERLAY_BACK_GAP)
+	if MenuBackPressed() {
+		AudioPlayClick()
+		app.menu.pausePage = .Options
+		app.menu.focus = 0
+		return .None, true
+	}
+	if app.menu.focus < 0 || app.menu.focus >= 3 do app.menu.focus = 0
+	MenuNavVertical(&app.menu.focus, 3)
+	volumeRow := MenuOverlayItemRect(panel, 0)
+	soundsRow := MenuOverlayItemRect(panel, 1)
+	backRect := MenuOverlayItemRect(panel, 2, true)
+	MenuHoverFocus(volumeRow, 0, &app.menu.focus)
+	MenuHoverFocus(soundsRow, 1, &app.menu.focus)
+	MenuHoverFocus(backRect, 2, &app.menu.focus)
+	if AppMenuClicked(backRect, true) || (MenuConfirmPressed() && app.menu.focus == 2) {
+		AudioPlayClick()
+		app.menu.pausePage = .Options
+		app.menu.focus = 0
+		return .None, false
+	}
+	MenuAudioRowsUpdate(app, volumeRow, soundsRow)
+	return .None, false
+}
+
+MenuOverlayUpdate :: proc(app: ^App, showSave: bool) -> (action: MenuOverlayAction, consumedBack: bool) {
+	switch app.menu.pausePage {
+	case .Root:
+		return MenuOverlayUpdateRoot(app, showSave)
+	case .Options:
+		return MenuOverlayUpdateOptionsPage(app)
+	case .Graphics:
+		return MenuOverlayUpdateGraphicsPage(app)
+	case .Audio:
+		return MenuOverlayUpdateAudioPage(app)
+	}
+	return .None, false
+}
+
+MenuDrawOverlayRoot :: proc(app: ^App, title, subtitle, resumeLabel, leaveLabel: cstring, showSave: bool) {
+	labels: [4]cstring
+	count := 0
+	labels[count] = resumeLabel
+	count += 1
+	if showSave {
+		labels[count] = "SAVE GAME"
+		count += 1
+	}
+	labels[count] = "OPTIONS"
+	count += 1
+	labels[count] = leaveLabel
+	count += 1
+	panel := MenuOverlayPanelRect(count)
+	MenuDrawCenteredOverlay(panel, title, subtitle, UI_COLOR_GOLD)
+	for index in 0..<count {
+		MenuButton(MenuOverlayItemRect(panel, index), labels[index], app.menu.focus == index)
+	}
+}
+
+MenuDrawOverlayOptionsPage :: proc(app: ^App) {
+	panel := MenuOverlayPanelRect(3, MENU_OVERLAY_BACK_GAP)
+	MenuDrawCenteredOverlay(panel, "OPTIONS", "Graphics and audio settings.", UI_COLOR_GOLD)
+	labels := [3]cstring{"GRAPHICS", "AUDIO", "BACK"}
+	MenuDrawOverlayBackDivider(panel, 3)
+	for label, index in labels {
+		MenuButton(
+			MenuOverlayItemRect(panel, index, index == 2),
+			label,
+			app.menu.focus == index,
+			true,
+			index == 2,
+		)
+	}
+}
+
+MenuDrawOverlayGraphicsPage :: proc(app: ^App) {
+	s := MenuScale()
+	panel := MenuOverlayPanelRect(3, MENU_OVERLAY_BACK_GAP)
+	MenuDrawCenteredOverlay(panel, "GRAPHICS", "Changes apply immediately.", UI_COLOR_GOLD)
+	fullscreenRow := MenuOverlayItemRect(panel, 0)
+	MenuRowBackground(fullscreenRow, app.menu.focus == 0)
+	MenuRowLabel(
+		fullscreenRow,
+		"FULLSCREEN",
+		app.menu.focus == 0 ? UI_COLOR_GOLD : UI_COLOR_TEXT,
+		22*s,
+	)
+	MenuToggleControl(MenuToggleRect(fullscreenRow), app.options.fullscreen)
+	vsyncRow := MenuOverlayItemRect(panel, 1)
+	MenuRowBackground(vsyncRow, app.menu.focus == 1)
+	MenuRowLabel(vsyncRow, "V-SYNC", app.menu.focus == 1 ? UI_COLOR_GOLD : UI_COLOR_TEXT, 22*s)
+	MenuToggleControl(MenuToggleRect(vsyncRow), app.options.vsync)
+	MenuDrawOverlayBackDivider(panel, 3)
+	MenuButton(MenuOverlayItemRect(panel, 2, true), "BACK", app.menu.focus == 2, true, true)
+}
+
+MenuDrawOverlayAudioPage :: proc(app: ^App) {
+	panel := MenuOverlayPanelRect(3, MENU_OVERLAY_BACK_GAP)
+	MenuDrawCenteredOverlay(panel, "AUDIO", "Changes apply immediately.", UI_COLOR_GOLD)
+	MenuAudioRowsDraw(app, MenuOverlayItemRect(panel, 0), MenuOverlayItemRect(panel, 1))
+	MenuDrawOverlayBackDivider(panel, 3)
+	MenuButton(MenuOverlayItemRect(panel, 2, true), "BACK", app.menu.focus == 2, true, true)
+}
+
+
+MenuOverlayDraw :: proc(app: ^App, title, subtitle, resumeLabel, leaveLabel: cstring, showSave: bool) {
+	switch app.menu.pausePage {
+	case .Root:
+		MenuDrawOverlayRoot(app, title, subtitle, resumeLabel, leaveLabel, showSave)
+	case .Options:
+		MenuDrawOverlayOptionsPage(app)
+	case .Graphics:
+		MenuDrawOverlayGraphicsPage(app)
+	case .Audio:
+		MenuDrawOverlayAudioPage(app)
 	}
 }
 
@@ -647,10 +893,8 @@ MenuVolumeTrackRect :: proc(row: rl.Rectangle) -> rl.Rectangle {
 	}
 }
 
-MenuDrawAudio :: proc(app: ^App) {
+MenuAudioRowsDraw :: proc(app: ^App, volumeRow, soundsRow: rl.Rectangle) {
 	s := MenuScale()
-	MenuDrawSubmenuHeader("AUDIO")
-	volumeRow := MenuSubItemRect(0, 3)
 	MenuRowBackground(volumeRow, app.menu.focus == 0)
 	MenuRowLabel(
 		volumeRow,
@@ -670,29 +914,26 @@ MenuDrawAudio :: proc(app: ^App) {
 		rl.Color{255, 226, 150, 255},
 	)
 	percent := fmt.ctprintf("%d%%", int(math.round(app.options.masterVolume*100)))
-	MenuTextRight(percent, volumeRow.x+volumeRow.width-18*s, volumeRow.y+(volumeRow.height-20*s)*0.5, 20*s, UI_COLOR_TEXT)
+	MenuTextRight(
+		percent,
+		volumeRow.x+volumeRow.width-18*s,
+		volumeRow.y+(volumeRow.height-20*s)*0.5,
+		20*s,
+		UI_COLOR_TEXT,
+	)
 
-	soundsRow := MenuSubItemRect(1, 3)
 	MenuRowBackground(soundsRow, app.menu.focus == 1)
-	MenuRowLabel(soundsRow, "INTERFACE SOUNDS", app.menu.focus == 1 ? UI_COLOR_GOLD : UI_COLOR_TEXT, 20*s)
+	MenuRowLabel(
+		soundsRow,
+		"INTERFACE SOUNDS",
+		app.menu.focus == 1 ? UI_COLOR_GOLD : UI_COLOR_TEXT,
+		20*s,
+	)
 	MenuToggleControl(MenuToggleRect(soundsRow), app.options.uiSounds)
-	MenuDrawBackDivider(3)
-	MenuButton(MenuSubItemRect(2, 3), "BACK", app.menu.focus == 2, true, true)
 }
 
-MenuUpdateAudio :: proc(app: ^App) {
+MenuAudioRowsUpdate :: proc(app: ^App, volumeRow, soundsRow: rl.Rectangle) {
 	s := MenuScale()
-	if MenuBackPressed() || AppMenuClicked(MenuSubItemRect(2, 3), true) ||
-		(MenuConfirmPressed() && app.menu.focus == 2) {
-		AudioPlayClick()
-		MenuBack(app)
-		return
-	}
-	MenuNavVertical(&app.menu.focus, 3)
-	MenuHoverFocus(MenuSubItemRect(0, 3), 0, &app.menu.focus)
-	MenuHoverFocus(MenuSubItemRect(1, 3), 1, &app.menu.focus)
-
-	volumeRow := MenuSubItemRect(0, 3)
 	track := MenuVolumeTrackRect(volumeRow)
 	area := rl.Rectangle{track.x-14*s, volumeRow.y, track.width+28*s, volumeRow.height}
 	if rl.IsMouseButtonPressed(.LEFT) && rl.CheckCollisionPointRec(rl.GetMousePosition(), area) {
@@ -721,14 +962,32 @@ MenuUpdateAudio :: proc(app: ^App) {
 			AudioPlayClick()
 		}
 	}
-
-	soundsRow := MenuSubItemRect(1, 3)
 	if AppMenuClicked(soundsRow, true) || (MenuConfirmPressed() && app.menu.focus == 1) {
 		app.options.uiSounds = !app.options.uiSounds
 		AudioApplyOptions(app.options)
 		AudioPlayClick()
 		OptionsSave(app.options)
 	}
+}
+
+MenuDrawAudio :: proc(app: ^App) {
+	MenuDrawSubmenuHeader("AUDIO")
+	MenuAudioRowsDraw(app, MenuSubItemRect(0, 3), MenuSubItemRect(1, 3))
+	MenuDrawBackDivider(3)
+	MenuButton(MenuSubItemRect(2, 3), "BACK", app.menu.focus == 2, true, true)
+}
+
+MenuUpdateAudio :: proc(app: ^App) {
+	if MenuBackPressed() || AppMenuClicked(MenuSubItemRect(2, 3), true) ||
+		(MenuConfirmPressed() && app.menu.focus == 2) {
+		AudioPlayClick()
+		MenuBack(app)
+		return
+	}
+	MenuNavVertical(&app.menu.focus, 3)
+	MenuHoverFocus(MenuSubItemRect(0, 3), 0, &app.menu.focus)
+	MenuHoverFocus(MenuSubItemRect(1, 3), 1, &app.menu.focus)
+	MenuAudioRowsUpdate(app, MenuSubItemRect(0, 3), MenuSubItemRect(1, 3))
 }
 
 // --- new game setup ----------------------------------------------------------
@@ -1243,6 +1502,7 @@ MenuUpdateSaveOverlay :: proc(app: ^App) {
 		app.overlay = app.world.networkActive ? .MatchMenu : .Pause
 		app.menu.confirm = .None
 		app.menu.focus = 0
+		app.menu.pausePage = .Root
 		AppSetStatus(app, "")
 		return
 	}
@@ -1301,6 +1561,7 @@ MenuUpdateSaveOverlay :: proc(app: ^App) {
 		app.overlay = app.world.networkActive ? .MatchMenu : .Pause
 		app.menu.confirm = .None
 		app.menu.focus = 0
+		app.menu.pausePage = .Root
 		AppSetStatus(app, "")
 	}
 }
