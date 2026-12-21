@@ -87,20 +87,6 @@ WorldAlertAdd :: proc(w: ^World, kind: AlertKind, kingdom, town, other: int, x, 
 	)
 }
 
-WorldAlertAddInsight :: proc(w: ^World, kingdom, amount: int) {
-	if w.observerKingdom < 0 || kingdom != w.observerKingdom do return
-	WorldAlertPush(
-		w,
-		Alert{
-			kind = .InsightGained,
-			kingdom = kingdom,
-			town = -1,
-			other = -1,
-			tick = WorldCurrentTick(w),
-			amount = amount,
-		},
-	)
-}
 
 // Population arrivals are frequent; one refreshing row per town keeps the
 // feed readable without hiding the event.

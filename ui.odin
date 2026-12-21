@@ -1234,8 +1234,8 @@ UIBuildPaletteLayout :: proc(right, hudBottom, buttonTop: f32, count: int) -> (r
 	gap: f32 = 6
 	// Reserve the maximum alert and banner height so transient notifications
 	// cannot move a build option underneath the pointer.
-	top := hudBottom+8+UI_ENVIRONMENT_BANNER_H+8+
-		UI_SIDE_HEADER_H+UI_ALERT_MAX_ROWS*UI_ALERT_ROW_H+8+gap
+	alertHeight := f32(UI_ALERT_MAX_ROWS)*UI_ALERT_ROW_H-UI_ALERT_GAP+UI_ALERT_PAD*2
+	top := hudBottom+8+UI_ENVIRONMENT_BANNER_H+8+alertHeight+8+gap
 	available := buttonTop-gap-top
 	rows := clamp(int((available+gap)/(height+gap)), 1, count)
 	columns := (count+rows-1)/rows
@@ -5177,8 +5177,11 @@ UI_SIDE_ROW_H :: 30
 UI_SIDE_HEADER_H :: 36
 UI_SIDE_MAX_TOWN_ROWS :: 10
 UI_DIPLO_ROW_H :: 48
-UI_ALERT_W :: 380
-UI_ALERT_ROW_H :: 30
+UI_ALERT_PAD :: f32(8)
+UI_ALERT_ICON :: f32(36)
+UI_ALERT_GAP :: f32(6)
+UI_ALERT_ROW_H :: UI_ALERT_ICON+UI_ALERT_GAP
+UI_ALERT_W :: UI_ALERT_ICON+UI_ALERT_PAD*2
 UI_ALERT_MAX_ROWS :: 6
 
 UIHudTextWidth :: proc(text: cstring) -> f32 {
@@ -5687,7 +5690,7 @@ UISidePanelRect :: proc(w: ^World, ui: ^UIState) -> rl.Rectangle {
 UIAlertPanelRect :: proc(w: ^World) -> rl.Rectangle {
 	rows := min(w.alerts.count, UI_ALERT_MAX_ROWS)
 	if rows <= 0 do return {}
-	height := UI_SIDE_HEADER_H+f32(rows)*UI_ALERT_ROW_H+8
+	height := f32(rows)*UI_ALERT_ROW_H-UI_ALERT_GAP+UI_ALERT_PAD*2
 	hud := UIHudRect(w)
 	panel := rl.Rectangle{
 		UIRightContentEdge(w)-UI_ALERT_W,
@@ -5700,6 +5703,15 @@ UIAlertPanelRect :: proc(w: ^World) -> rl.Rectangle {
 		panel.y = banner.y+banner.height+8
 	}
 	return panel
+}
+
+UIAlertIconRect :: proc(panel: rl.Rectangle, row: int) -> rl.Rectangle {
+	return rl.Rectangle{
+		panel.x+UI_ALERT_PAD,
+		panel.y+UI_ALERT_PAD+f32(row)*UI_ALERT_ROW_H,
+		UI_ALERT_ICON,
+		UI_ALERT_ICON,
+	}
 }
 
 UITownPageButtonRects :: proc(panel: rl.Rectangle) -> (prev, next: rl.Rectangle) {
@@ -5803,6 +5815,38 @@ UIAlertText :: proc(w: ^World, alert: ^Alert) -> cstring {
 			"%s - %s",
 			EnvironmentEventName(EnvironmentEventKind(alert.other)),
 			UIAlertTownName(&alert.townName),
+		)
+	}
+	return ""
+}
+
+UIAlertDetail :: proc(w: ^World, alert: ^Alert) -> cstring {
+	switch alert.kind {
+	case .TownFounded:
+		return "A new settlement has been founded. It will grow into a new source of workers, buildings and levies."
+	case .TownLost:
+		return "One of your towns has fallen. Its districts and remaining population are lost."
+	case .UnderAttack:
+		return "Enemy forces are striking this town. Send soldiers to defend it or retaliate against their homeland."
+	case .EnemySpotted:
+		return "Forces of a rival realm have been sighted. Track their movement and prepare your defences."
+	case .Milestone:
+		return "This town has earned a milestone. Open the town to choose one of two rewards."
+	case .WarDeclared:
+		return "A realm has declared war. Its armies can now march on your towns and yours on theirs."
+	case .PeaceMade:
+		return "A peace treaty has ended hostilities with this realm."
+	case .InsightGained:
+		return "A Crown Insight was gained. Spend it in the Crown panel to unlock a new technology."
+	case .TownGrowth:
+		return "New villagers have arrived. They add to this town's workforce and tax base."
+	case .TownFused:
+		return "Two town halls have been fused into one district, combining their land and population."
+	case .Environment:
+		return fmt.ctprintf(
+			"%s - %s. Weather damage is a share of each body's maximum health, so damaged buildings and residents recover with time.",
+			EnvironmentEventName(EnvironmentEventKind(alert.other)),
+			EnvironmentSeverityName(EventSeverity(clamp(alert.amount, 0, 3))),
 		)
 	}
 	return ""
@@ -5917,14 +5961,20 @@ UIHudUpdate :: proc(w: ^World, view: ^WorldView, mouse: rl.Vector2) -> bool {
 	if w.alerts.count > 0 {
 		panel := UIAlertPanelRect(w)
 		if rl.CheckCollisionPointRec(mouse, panel) {
-			row := int((mouse.y-(panel.y+UI_SIDE_HEADER_H))/UI_ALERT_ROW_H)
-			validRow := mouse.y >= panel.y+UI_SIDE_HEADER_H && row >= 0 && row < min(w.alerts.count, UI_ALERT_MAX_ROWS)
+			rows := min(w.alerts.count, UI_ALERT_MAX_ROWS)
+			hoveredRow := -1
+			for row in 0..<rows {
+				if rl.CheckCollisionPointRec(mouse, UIAlertIconRect(panel, row)) {
+					hoveredRow = row
+					break
+				}
+			}
 			if rl.IsMouseButtonPressed(.RIGHT) {
-				if validRow do WorldAlertDismiss(w, row)
+				if hoveredRow >= 0 do WorldAlertDismiss(w, hoveredRow)
 				return true
 			}
-			if rl.IsMouseButtonPressed(.LEFT) && validRow {
-				if alert, found := WorldAlertNewest(w, row); found {
+			if rl.IsMouseButtonPressed(.LEFT) && hoveredRow >= 0 {
+				if alert, found := WorldAlertNewest(w, hoveredRow); found {
 					UIFocusAlert(w, view, alert)
 				}
 			}
@@ -6079,6 +6129,148 @@ UIDrawSidePanel :: proc(w: ^World, ui: ^UIState) {
 	}
 }
 
+UIDrawAlertIcon :: proc(kind: AlertKind, rect: rl.Rectangle, color: rl.Color, hovered: bool) {
+	x := rect.x
+	y := rect.y
+	s := rect.width/36
+	cx := x+rect.width*0.5
+	cy := y+rect.height*0.5
+	fill := rl.Color{color.r, color.g, color.b, 255}
+	ink := rl.Color{18, 16, 20, 255}
+	rl.DrawRectangleRec(rect, fill)
+	rl.DrawRectangleLinesEx(rect, hovered ? 2 : 1, hovered ? UI_COLOR_GOLD : UI_COLOR_BORDER)
+	switch kind {
+	case .TownFounded:
+		rl.DrawRectangleRec(rl.Rectangle{x+11*s, y+16*s, 14*s, 11*s}, ink)
+		rl.DrawTriangle(
+			rl.Vector2{x+18*s, y+7*s},
+			rl.Vector2{x+8*s, y+16*s},
+			rl.Vector2{x+28*s, y+16*s},
+			ink,
+		)
+		rl.DrawRectangleRec(rl.Rectangle{x+16*s, y+20*s, 4*s, 7*s}, fill)
+	case .TownLost:
+		rl.DrawRectangleRec(rl.Rectangle{x+11*s, y+12*s, 14*s, 14*s}, ink)
+		rl.DrawLineEx(rl.Vector2{x+9*s, y+9*s}, rl.Vector2{x+27*s, y+27*s}, 3*s, fill)
+		rl.DrawLineEx(rl.Vector2{x+27*s, y+9*s}, rl.Vector2{x+9*s, y+27*s}, 3*s, fill)
+	case .UnderAttack:
+		rl.DrawRectangleRec(rl.Rectangle{x+15*s, y+8*s, 6*s, 13*s}, ink)
+		rl.DrawCircleV(rl.Vector2{x+18*s, y+26*s}, 3.4*s, ink)
+	case .EnemySpotted:
+		rl.DrawEllipse(i32(cx), i32(cy), 11*s, 7*s, ink)
+		rl.DrawCircleV(rl.Vector2{cx, cy}, 4*s, fill)
+		rl.DrawCircleV(rl.Vector2{cx, cy}, 2*s, ink)
+	case .Milestone:
+		rl.DrawTriangle(
+			rl.Vector2{cx, y+7*s},
+			rl.Vector2{cx-10*s, cy},
+			rl.Vector2{cx+10*s, cy},
+			ink,
+		)
+		rl.DrawTriangle(
+			rl.Vector2{cx, y+29*s},
+			rl.Vector2{cx-10*s, cy},
+			rl.Vector2{cx+10*s, cy},
+			ink,
+		)
+		rl.DrawTriangle(
+			rl.Vector2{cx, y+11*s},
+			rl.Vector2{cx-5*s, cy},
+			rl.Vector2{cx+5*s, cy},
+			fill,
+		)
+		rl.DrawTriangle(
+			rl.Vector2{cx, y+25*s},
+			rl.Vector2{cx-5*s, cy},
+			rl.Vector2{cx+5*s, cy},
+			fill,
+		)
+	case .WarDeclared:
+		rl.DrawLineEx(rl.Vector2{x+9*s, y+9*s}, rl.Vector2{x+27*s, y+27*s}, 3*s, ink)
+		rl.DrawLineEx(rl.Vector2{x+27*s, y+9*s}, rl.Vector2{x+9*s, y+27*s}, 3*s, ink)
+		rl.DrawLineEx(rl.Vector2{x+8*s, y+22*s}, rl.Vector2{x+14*s, y+28*s}, 2*s, ink)
+		rl.DrawLineEx(rl.Vector2{x+28*s, y+22*s}, rl.Vector2{x+22*s, y+28*s}, 2*s, ink)
+	case .PeaceMade:
+		rl.DrawRectangleRec(rl.Rectangle{x+11*s, y+8*s, 3*s, 20*s}, ink)
+		rl.DrawTriangle(
+			rl.Vector2{x+14*s, y+9*s},
+			rl.Vector2{x+27*s, y+14*s},
+			rl.Vector2{x+14*s, y+20*s},
+			ink,
+		)
+	case .TownGrowth:
+		rl.DrawCircleV(rl.Vector2{x+18*s, y+11*s}, 4*s, ink)
+		rl.DrawRectangleRec(rl.Rectangle{x+11*s, y+17*s, 14*s, 5*s}, ink)
+		rl.DrawRectangleRec(rl.Rectangle{x+13*s, y+22*s, 10*s, 8*s}, ink)
+	case .TownFused:
+		rl.DrawRectangleRec(rl.Rectangle{x+8*s, y+11*s, 10*s, 15*s}, ink)
+		rl.DrawRectangleRec(rl.Rectangle{x+18*s, y+11*s, 10*s, 15*s}, ink)
+		rl.DrawRectangleRec(rl.Rectangle{x+16*s, y+16*s, 4*s, 5*s}, fill)
+	case .InsightGained:
+		rl.DrawRectangleRec(rl.Rectangle{x+9*s, y+22*s, 18*s, 5*s}, ink)
+		rl.DrawTriangle(
+			rl.Vector2{x+9*s, y+22*s},
+			rl.Vector2{x+9*s, y+11*s},
+			rl.Vector2{x+15*s, y+17*s},
+			ink,
+		)
+		rl.DrawTriangle(
+			rl.Vector2{x+15*s, y+22*s},
+			rl.Vector2{x+18*s, y+9*s},
+			rl.Vector2{x+21*s, y+22*s},
+			ink,
+		)
+		rl.DrawTriangle(
+			rl.Vector2{x+21*s, y+17*s},
+			rl.Vector2{x+27*s, y+11*s},
+			rl.Vector2{x+27*s, y+22*s},
+			ink,
+		)
+	case .Environment:
+		rl.DrawCircleV(rl.Vector2{x+13*s, y+13*s}, 5*s, ink)
+		rl.DrawCircleV(rl.Vector2{x+19*s, y+10*s}, 6*s, ink)
+		rl.DrawCircleV(rl.Vector2{x+25*s, y+14*s}, 4.5*s, ink)
+		rl.DrawRectangleRec(rl.Rectangle{x+11*s, y+14*s, 16*s, 5*s}, ink)
+		rl.DrawLineEx(rl.Vector2{x+13*s, y+23*s}, rl.Vector2{x+11*s, y+28*s}, 2*s, ink)
+		rl.DrawLineEx(rl.Vector2{x+19*s, y+23*s}, rl.Vector2{x+17*s, y+28*s}, 2*s, ink)
+		rl.DrawLineEx(rl.Vector2{x+25*s, y+23*s}, rl.Vector2{x+23*s, y+28*s}, 2*s, ink)
+	}
+}
+
+UIDrawAlertTooltip :: proc(w: ^World, alert: ^Alert, panel, icon: rl.Rectangle) {
+	title := UIAlertText(w, alert)
+	body := UIAlertDetail(w, alert)
+	padding: f32 = 10
+	width: f32 = 330
+	lineHeight := UIHudLineHeight()
+	bodyLayout := UIFitWrappedText(body, width-2*padding, 4, 16, 12)
+	hint := cstring("Left click to focus, right click to dismiss.")
+	hintHeight: f32 = 14
+	height := padding+lineHeight+UI_DESC_GAP+bodyLayout.height+UI_DESC_GAP+hintHeight+padding
+	x := panel.x-width-12
+	if x < UI_MARGIN do x = UI_MARGIN
+	y := clamp(icon.y, UI_MARGIN, max(UI_MARGIN, f32(rl.GetScreenHeight())-height-UI_MARGIN))
+	box := rl.Rectangle{x, y, width, height}
+	rl.DrawRectangleRec(box, UI_COLOR_BG)
+	rl.DrawRectangleLinesEx(box, 2, UI_COLOR_BORDER)
+	rl.DrawRectangleLinesEx(
+		rl.Rectangle{box.x+3, box.y+3, box.width-6, box.height-6},
+		1,
+		UI_COLOR_BORDER_INNER,
+	)
+	UIOrderTooltipLine(title, box.x+padding, box.y+padding, width-2*padding, UI_COLOR_GOLD)
+	bodyY := box.y+padding+lineHeight+UI_DESC_GAP
+	UIDrawWrappedText(body, bodyLayout, box.x+padding, bodyY, UI_COLOR_TEXT)
+	rl.DrawTextEx(
+		UISmallFont(),
+		hint,
+		rl.Vector2{box.x+padding, bodyY+bodyLayout.height+UI_DESC_GAP},
+		12,
+		1,
+		UI_COLOR_DIM,
+	)
+}
+
 UIDrawAlerts :: proc(w: ^World) {
 	if w.alerts.count == 0 do return
 	panel := UIAlertPanelRect(w)
@@ -6089,32 +6281,20 @@ UIDrawAlerts :: proc(w: ^World) {
 		1,
 		UI_COLOR_BORDER_INNER,
 	)
-	UIText("ALERTS", panel.x+UI_PAD, panel.y+9, UI_COLOR_GOLD)
-
 	rows := min(w.alerts.count, UI_ALERT_MAX_ROWS)
+	mouse := rl.GetMousePosition()
+	hovered := -1
 	for row in 0..<rows {
 		alert, found := WorldAlertNewest(w, row)
 		if !found do continue
-		rowRect := rl.Rectangle{
-			panel.x+8,
-			panel.y+UI_SIDE_HEADER_H+f32(row)*UI_ALERT_ROW_H,
-			panel.width-16,
-			UI_ALERT_ROW_H-2,
+		rect := UIAlertIconRect(panel, row)
+		isHovered := rl.CheckCollisionPointRec(mouse, rect)
+		if isHovered do hovered = row
+		UIDrawAlertIcon(alert.kind, rect, UIAlertColor(alert.kind, alert.amount), isHovered)
+	}
+	if hovered >= 0 {
+		if alert, found := WorldAlertNewest(w, hovered); found {
+			UIDrawAlertTooltip(w, &alert, panel, UIAlertIconRect(panel, hovered))
 		}
-		if rl.CheckCollisionPointRec(rl.GetMousePosition(), rowRect) {
-			rl.DrawRectangleRec(rowRect, UI_COLOR_BUTTON_HOVER)
-		}
-		rl.DrawRectangleRec(
-			rl.Rectangle{rowRect.x+2, rowRect.y+4, 3, rowRect.height-8},
-			UIAlertColor(alert.kind, alert.amount),
-		)
-		text := UIAlertText(w, &alert)
-		size := UI_TEXT_SIZE
-		for size > UI_DESC_TEXT_MIN_SIZE && rl.MeasureTextEx(UIFont(), text, size, 1).x > rowRect.width-20 {
-			size -= 1
-		}
-		rl.BeginScissorMode(i32(rowRect.x+12), i32(rowRect.y), i32(rowRect.width-20), i32(rowRect.height))
-		rl.DrawTextEx(UIFont(), text, rl.Vector2{rowRect.x+12, rowRect.y+4}, size, 1, UI_COLOR_TEXT)
-		rl.EndScissorMode()
 	}
 }

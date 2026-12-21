@@ -158,9 +158,6 @@ KingdomInsight :: proc(w: ^World, kingdom: int) -> int {
 KingdomAddInsight :: proc(w: ^World, kingdom: int, amount: int) {
 	if kingdom < 0 || kingdom >= KINGDOMS_CAPACITY || amount <= 0 do return
 	w.kingdoms[kingdom].insight += amount
-	if kingdom == w.observerKingdom {
-		WorldAlertAddInsight(w, kingdom, amount)
-	}
 }
 
 TECH_BUILDINGS := [2]BuildingKind{.Harbor, .Granary}
