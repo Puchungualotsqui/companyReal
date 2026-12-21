@@ -114,12 +114,12 @@ WorldCameraFocus :: proc(w: ^World) -> (f32, f32) {
 	return f32(w.maxX)*0.5, f32(w.maxY)*0.5
 }
 
-WorldViewUpdate :: proc(w: ^World, view: ^WorldView, deltaTime: f32) {
+WorldViewUpdate :: proc(w: ^World, view: ^WorldView, deltaTime: f32, updateUI := true) {
 	stamp := ProfilerBegin("View:Renderer")
 	WorldRendererUpdate(w, &view.renderer)
 	ProfilerEnd(stamp)
 	stamp = ProfilerBegin("View:Camera")
-	WorldCameraUpdate(w, &view.camera, deltaTime)
+	WorldCameraUpdate(w, &view.camera, deltaTime, updateUI)
 	ProfilerEnd(stamp)
 	stamp = ProfilerBegin("View:Animation")
 	// Animation is visual, so it only advances for buckets under the view.
@@ -140,9 +140,11 @@ WorldViewUpdate :: proc(w: ^World, view: ^WorldView, deltaTime: f32) {
 	stamp = ProfilerBegin("View:Milestone")
 	WorldMilestoneCameraUpdate(w, view, deltaTime)
 	ProfilerEnd(stamp)
-	stamp = ProfilerBegin("View:UI")
-	WorldUIUpdate(w, view, view.camera)
-	ProfilerEnd(stamp)
+	if updateUI {
+		stamp = ProfilerBegin("View:UI")
+		WorldUIUpdate(w, view, view.camera)
+		ProfilerEnd(stamp)
+	}
 }
 
 
@@ -170,10 +172,11 @@ WorldRendererDeinit :: proc(renderer: ^WorldRenderer) {
 }
 
 
-WorldCameraUpdate :: proc(w: ^World, camera: ^rl.Camera2D, deltaTime: f32) {
+WorldCameraUpdate :: proc(w: ^World, camera: ^rl.Camera2D, deltaTime: f32, allowInput := true) {
 	screenWidth := f32(rl.GetScreenWidth())
 	screenHeight := f32(rl.GetScreenHeight())
 	camera.offset = rl.Vector2{screenWidth*0.5, screenHeight*0.5}
+	if !allowInput do return
 
 	panX: f32 = 0
 	panY: f32 = 0

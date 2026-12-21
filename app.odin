@@ -31,6 +31,7 @@ AppOverlay :: enum {
 	SpectatorPause,
 	ConnectionLost,
 	SaveSlots,
+	MatchMenu,
 }
 
 GameResult :: enum {
@@ -263,6 +264,25 @@ AppEndGame :: proc(app: ^App) {
 	app.view = {}
 	app.hasGame = false
 	app.overlay = .None
+}
+
+AppLeaveMatch :: proc(app: ^App) {
+	if app.world == nil do return
+	if app.net.role == .Host && app.matchId > 0 && !app.matchReported &&
+		app.hostKeyLen == wsserver.RELAY_TOKEN_BYTES {
+		app.matchReported = true
+		_ = RestWorkerEnqueueReport(
+			app.restWorker,
+			app.masterUrl,
+			app.matchId,
+			app.hostKey[:app.hostKeyLen],
+			-1,
+			0,
+		)
+	}
+	AppEndGame(app)
+	app.state = .MainMenu
+	app.menu.focus = 0
 }
 
 AppStartGame :: proc(app: ^App) -> bool {
@@ -1055,11 +1075,7 @@ AppUpdate :: proc(app: ^App, deltaTime: f32) {
 			AppResultOverlayUpdate(app)
 			return
 		}
-		if app.overlay == .Pause {
-			AppPauseOverlayUpdate(app)
-			return
-		}
-		if app.overlay == .SpectatorPause {
+		if app.overlay == .Pause || app.overlay == .SpectatorPause {
 			AppPauseOverlayUpdate(app)
 			return
 		}
@@ -1067,10 +1083,34 @@ AppUpdate :: proc(app: ^App, deltaTime: f32) {
 			AppConnectionLostOverlayUpdate(app)
 			return
 		}
-		if app.overlay == .SaveSlots {
+		// A singleplayer save overlay pauses the world; an online one must not.
+		if app.overlay == .SaveSlots && !app.world.networkActive {
 			MenuUpdateSaveOverlay(app)
 			return
 		}
+		wasSaveSlots := app.overlay == .SaveSlots
+		wasMatchMenu := app.overlay == .MatchMenu
+		if wasSaveSlots {
+			MenuUpdateSaveOverlay(app)
+		} else if wasMatchMenu {
+			switch MenuOverlayUpdate(app, app.world.networkHost) {
+			case .None:
+			case .Resume:
+				app.overlay = .None
+				app.menu.focus = 0
+			case .Save:
+				AppRefreshSaveSlots(app)
+				app.menu.focus = 0
+				app.menu.confirm = .None
+				AppSetStatus(app, "")
+				app.overlay = .SaveSlots
+			case .Leave:
+				AppLeaveMatch(app)
+				return
+			}
+		}
+		// Closing the menu must not also click the world or cancel a selection.
+		suppressUI := wasMatchMenu && app.overlay == .None
 		if app.world.networkActive {
 			connectionLost := false
 			if app.net.role == .Host && (app.net.relayErrorSet || !NetworkHostRunning(&app.net)) {
@@ -1102,15 +1142,29 @@ AppUpdate :: proc(app: ^App, deltaTime: f32) {
 			}
 		}
 
-		if !app.world.networkActive && rl.IsKeyPressed(.ESCAPE) {
-			if WorldIsSpectating(app.world) {
-				app.overlay = .SpectatorPause
-				return
-			}
-			if app.view.ui.command == .Inspect && app.view.ui.selection.kind == .None &&
-				app.view.ui.panel == .None {
-				app.overlay = .Pause
-				return
+		if rl.IsKeyPressed(.ESCAPE) && !wasSaveSlots {
+			if app.overlay == .MatchMenu {
+				app.overlay = .None
+				app.menu.focus = 0
+				suppressUI = true
+			} else if app.overlay == .None {
+				if app.world.networkActive {
+					// Online ESC first cancels open orders/panels through WorldUIUpdate.
+					if app.view.ui.command == .Inspect && app.view.ui.selection.kind == .None &&
+						app.view.ui.panel == .None {
+						app.overlay = .MatchMenu
+						app.menu.focus = 0
+					}
+				} else if WorldIsSpectating(app.world) {
+					app.overlay = .SpectatorPause
+					app.menu.focus = 0
+					return
+				} else if app.view.ui.command == .Inspect && app.view.ui.selection.kind == .None &&
+					app.view.ui.panel == .None {
+					app.overlay = .Pause
+					app.menu.focus = 0
+					return
+				}
 			}
 		}
 
@@ -1179,11 +1233,17 @@ AppUpdate :: proc(app: ^App, deltaTime: f32) {
 			app.resultHandled = true
 			app.result = AppResultFromWorld(app.world)
 			app.overlay = .Result
+			app.menu.focus = 0
 			AppReportMatchResult(app)
 			return
 		}
 		viewStamp := ProfilerBegin("View")
-		WorldViewUpdate(app.world, &app.view, deltaTime)
+		WorldViewUpdate(
+			app.world,
+			&app.view,
+			deltaTime,
+			(!app.world.networkActive || app.overlay == .None) && !suppressUI,
+		)
 		ProfilerEnd(viewStamp)
 		if app.world.networkActive {
 			NetworkFlush(&app.net, app.world)
@@ -1231,13 +1291,36 @@ AppDraw :: proc(app: ^App) {
 		case .Result:
 			AppDrawResultOverlay(app)
 		case .Pause:
-			AppDrawPausePanel("PAUSED", "The realm waits.", "RESUME", app.world != nil && !app.world.networkActive)
+			MenuOverlayDraw(
+				app,
+				"PAUSED",
+				"The realm waits.",
+				"RESUME",
+				"MAIN MENU",
+				app.world != nil && !app.world.networkActive,
+			)
 		case .SpectatorPause:
-			AppDrawPausePanel("SPECTATING", "The simulation continues without you.", "RESUME WATCHING", app.world != nil && !app.world.networkActive)
+			MenuOverlayDraw(
+				app,
+				"SPECTATING",
+				"The simulation continues without you.",
+				"RESUME WATCHING",
+				"MAIN MENU",
+				app.world != nil && !app.world.networkActive,
+			)
 		case .ConnectionLost:
 			AppDrawConnectionLostOverlay(app)
 		case .SaveSlots:
 			MenuDrawSaveOverlay(app)
+		case .MatchMenu:
+			MenuOverlayDraw(
+				app,
+				"MATCH MENU",
+				"The war continues while this menu is open.",
+				"RESUME",
+				"LEAVE MATCH",
+				app.world != nil && app.world.networkHost,
+			)
 		case .None:
 		}
 	}
@@ -1302,19 +1385,24 @@ AppRestoreControllers :: proc(w: ^World, header: SaveHeader) {
 }
 
 AppAdoptWorld :: proc(app: ^App, world: ^World, header: SaveHeader) {
-	savedHuman := world.humanKingdoms
 	savedLocal := world.playerKingdom
 	savedObserver := world.observerKingdom
 	savedGameOver := world.gameOver
 	savedWinner := world.winnerKingdom
 	spectator := savedLocal < 0
-	WorldConfigureGame(world, savedHuman, savedLocal, spectator)
+	// Other seats from a hosted save become AI in singleplayer.
+	localMask: bit_set[0..<KINGDOMS_CAPACITY]
+	if !spectator && savedLocal >= 0 && savedLocal < KINGDOMS_CAPACITY do localMask += {savedLocal}
+	WorldConfigureGame(world, localMask, savedLocal, spectator)
 	world.gameOver = savedGameOver
 	world.winnerKingdom = savedWinner
 	world.playerKingdom = savedLocal
 	world.observerKingdom = savedObserver
 	WorldInstallLearnedBrains(world)
 	AppRestoreControllers(world, header)
+	world.replayTick = 0
+	world.replayHumans = {}
+	world.replayAI = false
 	resize(&world.outgoingCommands, 0)
 	world.networkActive = false
 	world.networkHost = false
@@ -1436,31 +1524,6 @@ AppHostLoadedSave :: proc(app: ^App, slot: int) {
 	AttractRelease(&app.attract)
 }
 
-AppResultButtonRects :: proc(panel: rl.Rectangle) -> [3]rl.Rectangle {
-	width: f32 = (panel.width-2*24-2*12)/3
-	y := panel.y+panel.height-78
-	return [3]rl.Rectangle{
-		{panel.x+24, y, width, 50},
-		{panel.x+24+width+12, y, width, 50},
-		{panel.x+24+2*(width+12), y, width, 50},
-	}
-}
-
-AppResultPanelRect :: proc() -> rl.Rectangle {
-	screenWidth := f32(rl.GetScreenWidth())
-	screenHeight := f32(rl.GetScreenHeight())
-	width: f32 = 760
-	height: f32 = 430
-	return rl.Rectangle{(screenWidth-width)*0.5, (screenHeight-height)*0.5, width, height}
-}
-
-AppSpectatorPanelRect :: proc() -> rl.Rectangle {
-	screenWidth := f32(rl.GetScreenWidth())
-	screenHeight := f32(rl.GetScreenHeight())
-	width: f32 = 540
-	height: f32 = 300
-	return rl.Rectangle{(screenWidth-width)*0.5, (screenHeight-height)*0.5, width, height}
-}
 
 // --- menu input -------------------------------------------------------------
 
@@ -1628,76 +1691,55 @@ AppMenuClicked :: proc(rect: rl.Rectangle, enabled: bool) -> bool {
 // --- result / spectator overlays -------------------------------------------
 
 AppResultOverlayUpdate :: proc(app: ^App) {
-	panel := AppResultPanelRect()
-	buttons := AppResultButtonRects(panel)
-	if AppMenuClicked(buttons[0], true) {
-		AppContinueSpectating(app)
-		return
+	count := 3
+	if app.menu.focus < 0 || app.menu.focus >= count do app.menu.focus = 0
+	MenuNavVertical(&app.menu.focus, count)
+	for index in 0..<count {
+		MenuHoverFocus(MenuMainItemRect(index), index, &app.menu.focus)
 	}
-	if AppMenuClicked(buttons[1], true) {
+	choice := -1
+	for index in 0..<count {
+		if AppMenuClicked(MenuMainItemRect(index), true) do choice = index
+	}
+	if choice < 0 && MenuConfirmPressed() do choice = app.menu.focus
+	if choice < 0 do return
+	AudioPlayClick()
+	app.menu.focus = 0
+	switch choice {
+	case 0:
+		AppContinueSpectating(app)
+	case 1:
 		AppEndGame(app)
 		app.state = .NewGame
-		return
-	}
-	if AppMenuClicked(buttons[2], true) {
+	case 2:
 		AppEndGame(app)
 		app.state = .MainMenu
 	}
 }
 
-AppPauseButtonRects :: proc(panel: rl.Rectangle, showSave: bool) -> (resume, save, menu: rl.Rectangle) {
-	gap: f32 = 10
-	y := panel.y+panel.height-74
-	if showSave {
-		width := (panel.width-48-gap*2)/3
-		resume = rl.Rectangle{panel.x+24, y, width, 48}
-		save = rl.Rectangle{panel.x+24+width+gap, y, width, 48}
-		menu = rl.Rectangle{panel.x+24+2*(width+gap), y, width, 48}
-	} else {
-		width := (panel.width-48-gap)/2
-		resume = rl.Rectangle{panel.x+24, y, width, 48}
-		menu = rl.Rectangle{panel.x+24+width+gap, y, width, 48}
-	}
-	return
-}
-
 AppPauseOverlayUpdate :: proc(app: ^App) {
-	panel := AppSpectatorPanelRect()
 	showSave := app.world != nil && !app.world.networkActive
-	resume, save, menu := AppPauseButtonRects(panel, showSave)
-	if AppMenuClicked(resume, true) {
+	switch MenuOverlayUpdate(app, showSave) {
+	case .None:
+		if rl.IsKeyPressed(.ESCAPE) {
+			app.overlay = .None
+			app.menu.focus = 0
+		}
+	case .Resume:
 		app.overlay = .None
-		return
-	}
-	if showSave && AppMenuClicked(save, true) {
+		app.menu.focus = 0
+	case .Save:
 		AppRefreshSaveSlots(app)
 		app.menu.focus = 0
 		app.menu.confirm = .None
 		AppSetStatus(app, "")
 		app.overlay = .SaveSlots
-		return
+	case .Leave:
+		AppLeaveMatch(app)
 	}
-	if AppMenuClicked(menu, true) {
-		AppEndGame(app)
-		app.state = .MainMenu
-		return
-	}
-	if rl.IsKeyPressed(.ESCAPE) {
-		app.overlay = .None
-	}
-}
-
-AppConnectionLostButtonRects :: proc(panel: rl.Rectangle) -> (reconnect, menu: rl.Rectangle) {
-	width := (panel.width-60)*0.5
-	y := panel.y+panel.height-78
-	reconnect = rl.Rectangle{panel.x+24, y, width, 50}
-	menu = rl.Rectangle{panel.x+36+width, y, width, 50}
-	return
 }
 
 AppConnectionLostOverlayUpdate :: proc(app: ^App) {
-	panel := AppSpectatorPanelRect()
-	reconnectRect, menuRect := AppConnectionLostButtonRects(panel)
 	attempting := app.net.resuming || app.net.migrationHold || app.net.hostResyncActive ||
 		app.net.hostResyncComplete || app.resyncJob.active
 	wasAttempting := attempting
@@ -1772,54 +1814,49 @@ AppConnectionLostOverlayUpdate :: proc(app: ^App) {
 	}
 	canReconnect := app.world != nil && app.net.role == .Client && app.net.matchId > 0 &&
 		app.net.reconnectTokenSet && !attempting
-	if AppMenuClicked(reconnectRect, canReconnect) ||
-		(canReconnect && rl.IsKeyPressed(.R)) {
+	count := 2
+	if app.menu.focus < 0 || app.menu.focus >= count do app.menu.focus = 0
+	MenuNavVertical(&app.menu.focus, count)
+	if !canReconnect && app.menu.focus == 0 do app.menu.focus = 1
+	if canReconnect do MenuHoverFocus(MenuMainItemRect(0), 0, &app.menu.focus)
+	MenuHoverFocus(MenuMainItemRect(1), 1, &app.menu.focus)
+	choice := -1
+	for index in 0..<count {
+		if AppMenuClicked(MenuMainItemRect(index), index == 1 || canReconnect) do choice = index
+	}
+	if choice < 0 && MenuConfirmPressed() {
+		choice = app.menu.focus
+		if choice == 0 && !canReconnect do choice = -1
+	}
+	if choice < 0 && canReconnect && rl.IsKeyPressed(.R) do choice = 0
+	if choice < 0 && rl.IsKeyPressed(.ESCAPE) do choice = 1
+	if choice < 0 do return
+	AudioPlayClick()
+	switch choice {
+	case 0:
 		if NetworkClientResume(&app.net, app.relayUrl) {
 			AppSetStatus(app, "Reconnecting...")
 		} else {
 			AppSetStatus(app, "Could not reconnect.")
 		}
-		return
-	}
-	if AppMenuClicked(menuRect, true) || rl.IsKeyPressed(.ESCAPE) {
+	case 1:
 		AppEndGame(app)
 		app.state = .MainMenu
+		app.menu.focus = 0
 	}
 }
 
 AppDrawConnectionLostOverlay :: proc(app: ^App) {
-	rl.DrawRectangle(0, 0, rl.GetScreenWidth(), rl.GetScreenHeight(), rl.Color{0, 0, 0, 180})
-	panel := AppSpectatorPanelRect()
-	rl.DrawRectangleRec(panel, UI_COLOR_BG)
-	rl.DrawRectangleLinesEx(panel, 2, UI_COLOR_BORDER)
-	rl.DrawRectangleLinesEx(
-		rl.Rectangle{panel.x+3, panel.y+3, panel.width-6, panel.height-6},
-		1,
-		UI_COLOR_BORDER_INNER,
-	)
-	AppDrawTextCentered(
-		UIMenuFont(),
-		42,
-		2,
+	MenuDrawSideScrim()
+	MenuDrawOverlayHeader(
 		"CONNECTION LOST",
-		panel.x+panel.width*0.5,
-		panel.y+42,
+		fmt.ctprintf("%s", AppStatusString(app)),
 		UI_COLOR_ATTACK,
 	)
-	AppDrawTextCentered(
-		UIFont(),
-		UI_TEXT_SIZE,
-		1,
-		fmt.ctprintf("%s", AppStatusString(app)),
-		panel.x+panel.width*0.5,
-		panel.y+104,
-		UI_COLOR_DIM,
-	)
-	reconnectRect, menuRect := AppConnectionLostButtonRects(panel)
 	canReconnect := app.world != nil && app.net.role == .Client && app.net.matchId > 0 &&
 		app.net.reconnectTokenSet
-	AppDrawMenuButton(reconnectRect, "RECONNECT", canReconnect, false, true)
-	AppDrawMenuButton(menuRect, "MAIN MENU", true, false, false)
+	MenuButton(MenuMainItemRect(0), "RECONNECT", app.menu.focus == 0, canReconnect)
+	MenuButton(MenuMainItemRect(1), "MAIN MENU", app.menu.focus == 1)
 }
 
 // --- dialog drawing ----------------------------------------------------------
@@ -1962,18 +1999,10 @@ AppDrawTextCentered :: proc(
 // --- result overlay ---------------------------------------------------------
 
 AppDrawResultOverlay :: proc(app: ^App) {
-	rl.DrawRectangle(0, 0, rl.GetScreenWidth(), rl.GetScreenHeight(), rl.Color{0, 0, 0, 190})
-	panel := AppResultPanelRect()
-	rl.DrawRectangleRec(panel, UI_COLOR_BG)
-	rl.DrawRectangleLinesEx(panel, 2, UI_COLOR_BORDER)
-	rl.DrawRectangleLinesEx(
-		rl.Rectangle{panel.x+3, panel.y+3, panel.width-6, panel.height-6},
-		1,
-		UI_COLOR_BORDER_INNER,
-	)
-
 	title: cstring
 	subtitle: cstring
+	detail: cstring
+	hasDetail := false
 	accent := UI_COLOR_GOLD
 	winner := app.world.winnerKingdom
 	winnerName: cstring = "No kingdom remains"
@@ -1988,101 +2017,31 @@ AppDrawResultOverlay :: proc(app: ^App) {
 	case .Defeat:
 		title = "DEFEAT"
 		subtitle = "Your kingdom has fallen."
+		detail = "The war continues without you."
+		hasDetail = true
 		accent = UI_COLOR_ATTACK
 	case .OtherWinner:
 		title = "A KINGDOM PREVAILS"
 		subtitle = fmt.ctprintf("%s rules what remains.", winnerName)
+		detail = fmt.ctprintf("Last crown standing: %s", winnerName)
+		hasDetail = true
 	case .None:
 		title = "THE WAR ENDS"
 		subtitle = winnerName
 	}
 
-	AppDrawTextCentered(
-		UIMenuFont(),
-		56,
-		2,
-		title,
-		panel.x+panel.width*0.5,
-		panel.y+48,
-		accent,
-	)
-	AppDrawTextCentered(
-		UIFont(),
-		UI_TEXT_SIZE,
-		1,
-		subtitle,
-		panel.x+panel.width*0.5,
-		panel.y+132,
-		UI_COLOR_TEXT,
-	)
-
-	if app.result == .Defeat {
-		AppDrawTextCentered(
-			UIFont(),
-			UI_TEXT_SIZE,
-			1,
-			"The war continues without you.",
-			panel.x+panel.width*0.5,
-			panel.y+174,
-			UI_COLOR_DIM,
-		)
-	} else if app.result == .OtherWinner {
-		AppDrawTextCentered(
-			UIFont(),
-			UI_TEXT_SIZE,
-			1,
-			fmt.ctprintf("Last crown standing: %s", winnerName),
-			panel.x+panel.width*0.5,
-			panel.y+174,
-			UI_COLOR_DIM,
-		)
+	MenuDrawSideScrim()
+	s := MenuScale()
+	x := MenuLeft()
+	MenuDrawOverlayHeader(title, subtitle, accent)
+	if hasDetail {
+		MenuText(detail, x+2*s, 244*s, UI_TEXT_SIZE*s, UI_COLOR_DIM)
 	}
-
-	buttons := AppResultButtonRects(panel)
-	AppDrawMenuButton(buttons[0], "CONTINUE WATCHING", true, false, true)
-	AppDrawMenuButton(buttons[1], "NEW GAME", true, false, false)
-	AppDrawMenuButton(buttons[2], "MAIN MENU", true, false, false)
-
-	UIText(
-		"Continue watching hands every kingdom to the AI and reveals the map.",
-		panel.x+24,
-		panel.y+panel.height-112,
-		UI_COLOR_DIM,
-	)
+	labels := [3]cstring{"CONTINUE WATCHING", "NEW GAME", "MAIN MENU"}
+	for label, index in labels {
+		MenuButton(MenuMainItemRect(index), label, app.menu.focus == index)
+	}
+	MenuText("Continue watching hands every kingdom", x+2*s, 486*s, 16*s, UI_COLOR_DIM)
+	MenuText("to the AI and reveals the map.", x+2*s, 508*s, 16*s, UI_COLOR_DIM)
 }
 
-AppDrawPausePanel :: proc(title: cstring, subtitle: cstring, resumeLabel: cstring, showSave: bool) {
-	rl.DrawRectangle(0, 0, rl.GetScreenWidth(), rl.GetScreenHeight(), rl.Color{0, 0, 0, 180})
-	panel := AppSpectatorPanelRect()
-	rl.DrawRectangleRec(panel, UI_COLOR_BG)
-	rl.DrawRectangleLinesEx(panel, 2, UI_COLOR_BORDER)
-	rl.DrawRectangleLinesEx(
-		rl.Rectangle{panel.x+3, panel.y+3, panel.width-6, panel.height-6},
-		1,
-		UI_COLOR_BORDER_INNER,
-	)
-
-	AppDrawTextCentered(
-		UIMenuFont(),
-		42,
-		2,
-		title,
-		panel.x+panel.width*0.5,
-		panel.y+42,
-		UI_COLOR_GOLD,
-	)
-	AppDrawTextCentered(
-		UIFont(),
-		UI_TEXT_SIZE,
-		1,
-		subtitle,
-		panel.x+panel.width*0.5,
-		panel.y+104,
-		UI_COLOR_DIM,
-	)
-
-	resume, save, menu := AppPauseButtonRects(panel, showSave)
-	AppDrawMenuButton(resume, resumeLabel, true, false, true)
-	if showSave do AppDrawMenuButton(save, "SAVE GAME", true, false, false)
-	AppDrawMenuButton(menu, "MAIN MENU", true, false, false)
-}

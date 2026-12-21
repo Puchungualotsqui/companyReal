@@ -383,6 +383,66 @@ MenuUpdateMain :: proc(app: ^App) {
 	}
 }
 
+// --- overlay menus -----------------------------------------------------------
+
+MenuOverlayAction :: enum {
+	None,
+	Resume,
+	Save,
+	Leave,
+}
+
+MenuOverlayUpdate :: proc(app: ^App, showSave: bool) -> MenuOverlayAction {
+	count := showSave ? 3 : 2
+	if app.menu.focus < 0 || app.menu.focus >= count do app.menu.focus = 0
+	MenuNavVertical(&app.menu.focus, count)
+	for index in 0..<count {
+		MenuHoverFocus(MenuMainItemRect(index), index, &app.menu.focus)
+	}
+	choice := -1
+	for index in 0..<count {
+		if AppMenuClicked(MenuMainItemRect(index), true) do choice = index
+	}
+	if choice < 0 && MenuConfirmPressed() do choice = app.menu.focus
+	if choice < 0 do return .None
+	AudioPlayClick()
+	if choice == 0 do return .Resume
+	if showSave && choice == 1 do return .Save
+	return .Leave
+}
+
+MenuDrawOverlayHeader :: proc(title, subtitle: cstring, accent: rl.Color) {
+	s := MenuScale()
+	x := MenuLeft()
+	titleSize := 56*s
+	titleWidth := rl.MeasureTextEx(UIMenuFont(), title, titleSize, 2).x
+	if titleWidth > 384*s do titleSize *= 384*s/titleWidth
+	MenuDrawTitle(title, x, 92*s, titleSize, accent)
+	MenuText(subtitle, x+2*s, 172*s, UI_TEXT_SIZE*s, UI_COLOR_DIM)
+	rl.DrawRectangleRec(
+		rl.Rectangle{x, 218*s, 384*s, 2*s},
+		rl.Color{accent.r, accent.g, accent.b, 120},
+	)
+}
+
+MenuOverlayDraw :: proc(app: ^App, title, subtitle, resumeLabel, leaveLabel: cstring, showSave: bool) {
+	MenuDrawSideScrim()
+	MenuDrawOverlayHeader(title, subtitle, UI_COLOR_GOLD)
+	labels: [3]cstring
+	labels[0] = resumeLabel
+	count := 2
+	if showSave {
+		labels[1] = "SAVE GAME"
+		labels[2] = leaveLabel
+		count = 3
+	} else {
+		labels[1] = leaveLabel
+	}
+	for index in 0..<count {
+		MenuButton(MenuMainItemRect(index), labels[index], app.menu.focus == index)
+	}
+}
+
 // --- submenus ----------------------------------------------------------------
 
 MenuSubItemRect :: proc(index, count: int) -> rl.Rectangle {
@@ -1180,8 +1240,9 @@ MenuDrawSaveOverlay :: proc(app: ^App) {
 MenuUpdateSaveOverlay :: proc(app: ^App) {
 	if app.world == nil do return
 	if MenuBackPressed() {
-		app.overlay = .Pause
+		app.overlay = app.world.networkActive ? .MatchMenu : .Pause
 		app.menu.confirm = .None
+		app.menu.focus = 0
 		AppSetStatus(app, "")
 		return
 	}
@@ -1237,8 +1298,9 @@ MenuUpdateSaveOverlay :: proc(app: ^App) {
 	}
 	if AppMenuClicked(MenuSaveBackRect(panel), true) {
 		AudioPlayClick()
-		app.overlay = .Pause
+		app.overlay = app.world.networkActive ? .MatchMenu : .Pause
 		app.menu.confirm = .None
+		app.menu.focus = 0
 		AppSetStatus(app, "")
 	}
 }
