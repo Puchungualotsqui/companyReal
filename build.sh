@@ -6,25 +6,25 @@ cd "$SCRIPT_DIR"
 
 usage() {
 	cat <<'EOF'
-Usage: ./build.sh <release|demo> <-windows|-linux> [options]
+Usage: ./build.sh <release|demo> [options]
+Platform defaults to linux (build.ps1 defaults to windows).
 
   release            Full game build
   demo               Steam demo build (singleplayer only, era 2 content cap)
 
-  -windows           Build companiaReal.exe / companiaReal_demo.exe (host must be Windows)
-  -linux             Build companiaReal / companiaReal_demo (host must be Linux)
-
-Options (--):
-  --multiplayer          Include multiplayer (default: on for release, off for demo)
-  --no-multiplayer       Exclude multiplayer
-  --steam                Include Steam integration (default: on)
-  --no-steam             Exclude Steam integration
-  --profiler             Enable compile-time profiling (default: off; release only)
-  --fast_comp            Use -o:minimal instead of -o:aggressive for faster compilation
-  --ip_address <addr>    Default server host or http(s):// URL for multiplayer builds
-  --models <dir>         Release policy folder (default: models/release)
-  --demo_policies <dir>  Demo embedded policy folder (default: models/demo)
-  --help                 Show this guide
+Options (single dash):
+  -windows           Build Windows x64 (must match host)
+  -linux             Build Linux x64 (must match host)
+  -multiplayer       Include multiplayer (default: on for release, off for demo)
+  -no-multiplayer    Exclude multiplayer
+  -steam             Include Steam integration (default: on)
+  -no-steam          Exclude Steam integration
+  -profiler          Enable compile-time profiling (default: off; release only)
+  -fast_comp         Use -o:minimal instead of -o:aggressive for faster compilation
+  -ip_address <addr> Default server host or http(s):// URL for multiplayer builds
+  -models <dir>      Release policy folder (default: models/release)
+  -demo_policies <dir> Demo embedded policy folder (default: models/demo)
+  -help              Show this guide
 EOF
 }
 
@@ -57,7 +57,7 @@ i=0
 while [ $i -lt ${#args[@]} ]; do
 	arg="${args[$i]}"
 	case "$arg" in
-		--help)
+		-help)
 			usage
 			exit 0
 			;;
@@ -72,37 +72,37 @@ while [ $i -lt ${#args[@]} ]; do
 			fi
 			PLATFORM="$plat"
 			;;
-		--multiplayer) MULTIPLAYER_FLAG=1 ;;
-		--no-multiplayer) MULTIPLAYER_FLAG=0 ;;
-		--steam) STEAM_FLAG=1 ;;
-		--no-steam) STEAM_FLAG=0 ;;
-		--profiler) PROFILER=1 ;;
-		--fast_comp) FAST_COMP=1 ;;
-		--ip_address)
-			[ $((i+1)) -lt ${#args[@]} ] || fail "--ip_address needs a value"
+		-multiplayer) MULTIPLAYER_FLAG=1 ;;
+		-no-multiplayer) MULTIPLAYER_FLAG=0 ;;
+		-steam) STEAM_FLAG=1 ;;
+		-no-steam) STEAM_FLAG=0 ;;
+		-profiler) PROFILER=1 ;;
+		-fast_comp) FAST_COMP=1 ;;
+		-ip_address)
+			[ $((i+1)) -lt ${#args[@]} ] || fail "-ip_address needs a value"
 			i=$((i+1))
 			IP_ADDRESS="${args[$i]}"
 			;;
-		--ip_address=*) IP_ADDRESS="${arg#*=}" ;;
-		--models)
-			[ $((i+1)) -lt ${#args[@]} ] || fail "--models needs a value"
+		-ip_address=*) IP_ADDRESS="${arg#*=}" ;;
+		-models)
+			[ $((i+1)) -lt ${#args[@]} ] || fail "-models needs a value"
 			i=$((i+1))
 			MODELS_DIR="${args[$i]}"
 			;;
-		--models=*) MODELS_DIR="${arg#*=}" ;;
-		--demo_policies)
-			[ $((i+1)) -lt ${#args[@]} ] || fail "--demo_policies needs a value"
+		-models=*) MODELS_DIR="${arg#*=}" ;;
+		-demo_policies)
+			[ $((i+1)) -lt ${#args[@]} ] || fail "-demo_policies needs a value"
 			i=$((i+1))
 			DEMO_POLICIES_DIR="${args[$i]}"
 			;;
-		--demo_policies=*) DEMO_POLICIES_DIR="${arg#*=}" ;;
-		*) fail "unknown argument '$arg' (run ./build.sh --help)" ;;
+		-demo_policies=*) DEMO_POLICIES_DIR="${arg#*=}" ;;
+		*) fail "unknown argument '$arg' (run ./build.sh -help)" ;;
 	esac
 	i=$((i+1))
 done
 
 [ -n "$MODE" ] || { usage >&2; fail "missing mode: pass release or demo"; }
-[ -n "$PLATFORM" ] || { usage >&2; fail "missing platform: pass -windows or -linux"; }
+[ -n "$PLATFORM" ] || PLATFORM="linux"
 
 HOST_PLATFORM="unknown"
 case "$(uname -s)" in
@@ -121,25 +121,25 @@ if [ "$PLATFORM" != "$HOST_PLATFORM" ]; then
 fi
 
 if [ "$MODE" = "demo" ]; then
-	[ "$MULTIPLAYER_FLAG" != "1" ] || fail "demo builds are always singleplayer; remove --multiplayer"
-	[ "$PROFILER" != "1" ] || fail "profiling is disabled in demo builds; remove --profiler"
+	[ "$MULTIPLAYER_FLAG" != "1" ] || fail "demo builds are always singleplayer; remove -multiplayer"
+	[ "$PROFILER" != "1" ] || fail "profiling is disabled in demo builds; remove -profiler"
 	if [ -n "$IP_ADDRESS" ]; then
-		warn "ignoring --ip_address: demo builds are singleplayer"
+		warn "ignoring -ip_address: demo builds are singleplayer"
 		IP_ADDRESS=""
 	fi
 	if [ -n "$MODELS_DIR" ]; then
-		warn "ignoring --models in demo builds; use --demo_policies"
+		warn "ignoring -models in demo builds; use -demo_policies"
 		MODELS_DIR=""
 	fi
 	MULTIPLAYER=0
 else
 	if [ "$MULTIPLAYER_FLAG" = "0" ]; then MULTIPLAYER=0; else MULTIPLAYER=1; fi
 	if [ -n "$DEMO_POLICIES_DIR" ]; then
-		warn "ignoring --demo_policies in release builds; use --models"
+		warn "ignoring -demo_policies in release builds; use -models"
 		DEMO_POLICIES_DIR=""
 	fi
 	if [ "$MULTIPLAYER" = "0" ] && [ -n "$IP_ADDRESS" ]; then
-		warn "ignoring --ip_address: multiplayer is disabled"
+		warn "ignoring -ip_address: multiplayer is disabled"
 		IP_ADDRESS=""
 	fi
 fi
@@ -155,7 +155,7 @@ if [ -n "$IP_ADDRESS" ]; then
 			scheme="${master%%://*}"
 			rest="${master#*://}"
 			authority="${rest%%/*}"
-			[ -n "$authority" ] || fail "invalid --ip_address '$IP_ADDRESS'"
+			[ -n "$authority" ] || fail "invalid -ip_address '$IP_ADDRESS'"
 			if [ "$scheme" = "https" ]; then
 				relay="wss://${rest}"
 			else
@@ -164,10 +164,10 @@ if [ -n "$IP_ADDRESS" ]; then
 			advertise="${authority%%:*}"
 			;;
 		*://*)
-			fail "--ip_address expects a bare host or an http(s):// URL"
+			fail "-ip_address expects a bare host or an http(s):// URL"
 			;;
 		*)
-			[[ "$IP_ADDRESS" =~ ^[A-Za-z0-9._-]+$ ]] || fail "invalid --ip_address '$IP_ADDRESS'"
+			[[ "$IP_ADDRESS" =~ ^[A-Za-z0-9._-]+$ ]] || fail "invalid -ip_address '$IP_ADDRESS'"
 			master="http://${IP_ADDRESS}:8080"
 			relay="ws://${IP_ADDRESS}:7777"
 			advertise="$IP_ADDRESS"

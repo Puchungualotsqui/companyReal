@@ -575,6 +575,53 @@ AchievementCardRect :: proc(layout: AchievementMenuLayout, row, col: int) -> rl.
 	}
 }
 
+AchievementScrollbar :: struct {
+	track:     rl.Rectangle,
+	thumb:     rl.Rectangle,
+	hitTrack:  rl.Rectangle,
+	gridH:     f32,
+	maxScroll: int,
+	ok:        bool,
+}
+
+AchievementsScrollbar :: proc(
+	layout: AchievementMenuLayout,
+	rowsTotal, scrollRow: int,
+) -> AchievementScrollbar {
+	result: AchievementScrollbar
+	if rowsTotal <= ACHIEVEMENT_MENU_VISIBLE_ROWS do return result
+	s := MenuScale()
+	gridH := f32(ACHIEVEMENT_MENU_VISIBLE_ROWS)*layout.cardH+
+		f32(ACHIEVEMENT_MENU_VISIBLE_ROWS-1)*layout.gapY
+	trackW := 6*s
+	trackX := layout.panel.x+layout.panel.width-20*s
+	result.track = rl.Rectangle{trackX, layout.gridY, trackW, gridH}
+	result.hitTrack = rl.Rectangle{trackX-6*s, layout.gridY, trackW+12*s, gridH}
+	result.gridH = gridH
+	result.maxScroll = rowsTotal-ACHIEVEMENT_MENU_VISIBLE_ROWS
+	progress: f32 = 0
+	if result.maxScroll > 0 {
+		progress = clamp(f32(scrollRow)/f32(result.maxScroll), 0, 1)
+	}
+	thumbH := max(24*s, gridH*f32(ACHIEVEMENT_MENU_VISIBLE_ROWS)/f32(rowsTotal))
+	thumbY := layout.gridY+(gridH-thumbH)*progress
+	result.thumb = rl.Rectangle{trackX, thumbY, trackW, thumbH}
+	result.ok = true
+	return result
+}
+
+AchievementScrollFromThumb :: proc(
+	scrollbar: AchievementScrollbar,
+	layout: AchievementMenuLayout,
+	thumbTop: f32,
+) -> int {
+	if !scrollbar.ok || scrollbar.maxScroll <= 0 do return 0
+	span := scrollbar.gridH-scrollbar.thumb.height
+	if span <= 0 do return 0
+	progress := clamp((thumbTop-layout.gridY)/span, 0, 1)
+	return clamp(int(progress*f32(scrollbar.maxScroll)+0.5), 0, scrollbar.maxScroll)
+}
+
 AchievementCString :: proc(buffer: []u8, text: string) -> cstring {
 	length := min(len(text), len(buffer)-1)
 	copy(buffer[:length], text[:length])
@@ -725,6 +772,38 @@ MenuUpdateAchievements :: proc(app: ^App) {
 	rowsTotal := (count+ACHIEVEMENT_MENU_COLUMNS-1)/ACHIEVEMENT_MENU_COLUMNS
 	maxScroll := max(rowsTotal-ACHIEVEMENT_MENU_VISIBLE_ROWS, 0)
 	app.menu.achievementScrollRow = clamp(app.menu.achievementScrollRow, 0, maxScroll)
+	mouse := InputMousePosition()
+	scrollbar := AchievementsScrollbar(layout, rowsTotal, app.menu.achievementScrollRow)
+	if scrollbar.ok {
+		if !InputMouseDown(.LEFT) do app.menu.achievementScrollDrag = false
+		if InputMousePressed(.LEFT) && rl.CheckCollisionPointRec(mouse, scrollbar.hitTrack) {
+			app.menu.achievementScrollDrag = true
+			if rl.CheckCollisionPointRec(mouse, scrollbar.thumb) {
+				app.menu.achievementScrollGrab = mouse.y-scrollbar.thumb.y
+			} else {
+				app.menu.achievementScrollGrab = scrollbar.thumb.height*0.5
+			}
+		}
+		if app.menu.achievementScrollDrag && InputMouseDown(.LEFT) {
+			thumbTop := mouse.y-app.menu.achievementScrollGrab
+			app.menu.achievementScrollRow = AchievementScrollFromThumb(scrollbar, layout, thumbTop)
+		}
+	} else {
+		app.menu.achievementScrollDrag = false
+	}
+
+	if rl.CheckCollisionPointRec(mouse, layout.panel) {
+		app.menu.achievementScrollWheel += InputMouseWheel()
+		steps := int(app.menu.achievementScrollWheel)
+		if steps != 0 {
+			app.menu.achievementScrollWheel -= f32(steps)
+			app.menu.achievementScrollRow = clamp(
+				app.menu.achievementScrollRow-steps,
+				0,
+				maxScroll,
+			)
+		}
+	}
 
 	oldFocus := app.menu.focus
 	if InputKeyPressed(.LEFT) {
@@ -746,25 +825,29 @@ MenuUpdateAchievements :: proc(app: ^App) {
 	}
 	if app.menu.focus != oldFocus do AudioPlayHover()
 
-	for row in 0..<ACHIEVEMENT_MENU_VISIBLE_ROWS {
-		gridRow := app.menu.achievementScrollRow+row
-		for col in 0..<ACHIEVEMENT_MENU_COLUMNS {
-			index := gridRow*ACHIEVEMENT_MENU_COLUMNS+col
-			if index >= count do continue
-			rect := AchievementCardRect(layout, row, col)
-			MenuHoverFocus(rect, index, &app.menu.focus)
-			if AppMenuClicked(rect, true) {
-				app.menu.focus = index
-				AudioPlayClick()
-				return
+	if !app.menu.achievementScrollDrag {
+		for row in 0..<ACHIEVEMENT_MENU_VISIBLE_ROWS {
+			gridRow := app.menu.achievementScrollRow+row
+			for col in 0..<ACHIEVEMENT_MENU_COLUMNS {
+				index := gridRow*ACHIEVEMENT_MENU_COLUMNS+col
+				if index >= count do continue
+				rect := AchievementCardRect(layout, row, col)
+				MenuHoverFocus(rect, index, &app.menu.focus)
+				if AppMenuClicked(rect, true) {
+					app.menu.focus = index
+					AudioPlayClick()
+					return
+				}
 			}
 		}
 	}
 
 	focusRow := app.menu.focus/ACHIEVEMENT_MENU_COLUMNS
-	if focusRow < app.menu.achievementScrollRow do app.menu.achievementScrollRow = focusRow
-	if focusRow >= app.menu.achievementScrollRow+ACHIEVEMENT_MENU_VISIBLE_ROWS {
-		app.menu.achievementScrollRow = focusRow-(ACHIEVEMENT_MENU_VISIBLE_ROWS-1)
+	if app.menu.focus != oldFocus {
+		if focusRow < app.menu.achievementScrollRow do app.menu.achievementScrollRow = focusRow
+		if focusRow >= app.menu.achievementScrollRow+ACHIEVEMENT_MENU_VISIBLE_ROWS {
+			app.menu.achievementScrollRow = focusRow-(ACHIEVEMENT_MENU_VISIBLE_ROWS-1)
+		}
 	}
 	app.menu.achievementScrollRow = clamp(app.menu.achievementScrollRow, 0, maxScroll)
 }
@@ -791,18 +874,14 @@ MenuDrawAchievements :: proc(app: ^App) {
 	)
 
 	rowsTotal := (total+ACHIEVEMENT_MENU_COLUMNS-1)/ACHIEVEMENT_MENU_COLUMNS
-	gridH := f32(ACHIEVEMENT_MENU_VISIBLE_ROWS)*layout.cardH+
-		f32(ACHIEVEMENT_MENU_VISIBLE_ROWS-1)*layout.gapY
-	if rowsTotal > ACHIEVEMENT_MENU_VISIBLE_ROWS {
-		trackW := 4*s
-		trackX := layout.panel.x+layout.panel.width-18*s
-		track := rl.Rectangle{trackX, layout.gridY, trackW, gridH}
-		rl.DrawRectangleRec(track, UI_COLOR_BUTTON_OFF)
-		maxScroll := rowsTotal-ACHIEVEMENT_MENU_VISIBLE_ROWS
-		progress := f32(app.menu.achievementScrollRow)/f32(maxScroll)
-		thumbH := max(24*s, gridH*f32(ACHIEVEMENT_MENU_VISIBLE_ROWS)/f32(rowsTotal))
-		thumbY := layout.gridY+(gridH-thumbH)*progress
-		rl.DrawRectangleRec(rl.Rectangle{trackX, thumbY, trackW, thumbH}, UI_COLOR_GOLD)
+	scrollbar := AchievementsScrollbar(layout, rowsTotal, app.menu.achievementScrollRow)
+	if scrollbar.ok {
+		trackColor := UI_COLOR_BUTTON_OFF
+		if rl.CheckCollisionPointRec(InputMousePosition(), scrollbar.hitTrack) {
+			trackColor = UI_COLOR_BUTTON
+		}
+		rl.DrawRectangleRec(scrollbar.track, trackColor)
+		rl.DrawRectangleRec(scrollbar.thumb, UI_COLOR_GOLD)
 	}
 
 	for row in 0..<ACHIEVEMENT_MENU_VISIBLE_ROWS {

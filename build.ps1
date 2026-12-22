@@ -5,25 +5,25 @@ Set-Location -LiteralPath $scriptDir
 
 function Show-Usage {
     Write-Host @'
-Usage: ./build.ps1 <release|demo> <-windows|-linux> [options]
+Usage: ./build.ps1 <release|demo> [options]
+Platform defaults to windows (build.sh defaults to linux).
 
   release            Full game build
   demo               Steam demo build (singleplayer only, era 2 content cap)
 
-  -windows           Build companiaReal.exe / companiaReal_demo.exe (host must be Windows)
-  -linux             Build companiaReal / companiaReal_demo (host must be Linux)
-
-Options (--):
-  --multiplayer          Include multiplayer (default: on for release, off for demo)
-  --no-multiplayer       Exclude multiplayer
-  --steam                Include Steam integration (default: on)
-  --no-steam             Exclude Steam integration
-  --profiler             Enable compile-time profiling (default: off; release only)
-  --fast_comp            Use -o:minimal instead of -o:aggressive for faster compilation
-  --ip_address <addr>    Default server host or http(s):// URL for multiplayer builds
-  --models <dir>         Release policy folder (default: models/release)
-  --demo_policies <dir>  Demo embedded policy folder (default: models/demo)
-  --help                 Show this guide
+Options (single dash):
+  -windows           Build Windows x64 (must match host)
+  -linux             Build Linux x64 (must match host)
+  -multiplayer       Include multiplayer (default: on for release, off for demo)
+  -no-multiplayer    Exclude multiplayer
+  -steam             Include Steam integration (default: on)
+  -no-steam          Exclude Steam integration
+  -profiler          Enable compile-time profiling (default: off; release only)
+  -fast_comp         Use -o:minimal instead of -o:aggressive for faster compilation
+  -ip_address <addr> Default server host or http(s):// URL for multiplayer builds
+  -models <dir>      Release policy folder (default: models/release)
+  -demo_policies <dir> Demo embedded policy folder (default: models/demo)
+  -help              Show this guide
 '@
 }
 
@@ -37,7 +37,7 @@ function Warn([string]$message) {
 }
 
 function Resolve-ServerUrls([string]$raw) {
-    if ([string]::IsNullOrWhiteSpace($raw)) { Fail '--ip_address needs a value.' }
+    if ([string]::IsNullOrWhiteSpace($raw)) { Fail '-ip_address needs a value.' }
     $master = ''
     $relay = ''
     $advertise = ''
@@ -51,7 +51,7 @@ function Resolve-ServerUrls([string]$raw) {
         } else {
             $authority = $rest
         }
-        if ([string]::IsNullOrEmpty($authority)) { Fail "invalid --ip_address '$raw'." }
+        if ([string]::IsNullOrEmpty($authority)) { Fail "invalid -ip_address '$raw'." }
         if ($scheme -eq 'https') {
             $relay = 'wss://' + $rest
         } else {
@@ -64,13 +64,13 @@ function Resolve-ServerUrls([string]$raw) {
             $advertise = $authority
         }
     } elseif ($raw -match '://') {
-        Fail '--ip_address expects a bare host or an http(s):// URL.'
+        Fail '-ip_address expects a bare host or an http(s):// URL.'
     } elseif ($raw -match '^[A-Za-z0-9._-]+$') {
         $master = "http://${raw}:8080"
         $relay = "ws://${raw}:7777"
         $advertise = $raw
     } else {
-        Fail "invalid --ip_address '$raw'; use a hostname/IP or an http(s):// URL."
+        Fail "invalid -ip_address '$raw'; use a hostname/IP or an http(s):// URL."
     }
     return @{ Master = $master; Relay = $relay; Advertise = $advertise }
 }
@@ -94,7 +94,7 @@ $demoPoliciesDir = ''
 for ($i = 0; $i -lt $argList.Count; $i++) {
     $arg = [string]$argList[$i]
     $lower = $arg.ToLowerInvariant()
-    if ($lower -eq '--help') {
+    if ($lower -eq '-help') {
         Show-Usage
         exit 0
     } elseif ($lower -eq 'release' -or $lower -eq 'demo') {
@@ -104,38 +104,38 @@ for ($i = 0; $i -lt $argList.Count; $i++) {
         $plat = $lower.Substring(1)
         if ($platform -ne '' -and $platform -ne $plat) { Fail 'conflicting platform flags.' }
         $platform = $plat
-    } elseif ($lower -eq '--multiplayer') {
+    } elseif ($lower -eq '-multiplayer') {
         $multiplayerFlag = $true
-    } elseif ($lower -eq '--no-multiplayer') {
+    } elseif ($lower -eq '-no-multiplayer') {
         $multiplayerFlag = $false
-    } elseif ($lower -eq '--steam') {
+    } elseif ($lower -eq '-steam') {
         $steamFlag = $true
-    } elseif ($lower -eq '--no-steam') {
+    } elseif ($lower -eq '-no-steam') {
         $steamFlag = $false
-    } elseif ($lower -eq '--profiler') {
+    } elseif ($lower -eq '-profiler') {
         $profiler = $true
-    } elseif ($lower -eq '--fast_comp') {
+    } elseif ($lower -eq '-fast_comp') {
         $fastComp = $true
-    } elseif ($lower -eq '--ip_address') {
-        if ($i + 1 -ge $argList.Count) { Fail '--ip_address needs a value.' }
+    } elseif ($lower -eq '-ip_address') {
+        if ($i + 1 -ge $argList.Count) { Fail '-ip_address needs a value.' }
         $i += 1
         $ipAddress = [string]$argList[$i]
-    } elseif ($lower.StartsWith('--ip_address=')) {
-        $ipAddress = $arg.Substring(('--ip_address=').Length)
-    } elseif ($lower -eq '--models') {
-        if ($i + 1 -ge $argList.Count) { Fail '--models needs a value.' }
+    } elseif ($lower.StartsWith('-ip_address=')) {
+        $ipAddress = $arg.Substring(('-ip_address=').Length)
+    } elseif ($lower -eq '-models') {
+        if ($i + 1 -ge $argList.Count) { Fail '-models needs a value.' }
         $i += 1
         $modelsDir = [string]$argList[$i]
-    } elseif ($lower.StartsWith('--models=')) {
-        $modelsDir = $arg.Substring(('--models=').Length)
-    } elseif ($lower -eq '--demo_policies') {
-        if ($i + 1 -ge $argList.Count) { Fail '--demo_policies needs a value.' }
+    } elseif ($lower.StartsWith('-models=')) {
+        $modelsDir = $arg.Substring(('-models=').Length)
+    } elseif ($lower -eq '-demo_policies') {
+        if ($i + 1 -ge $argList.Count) { Fail '-demo_policies needs a value.' }
         $i += 1
         $demoPoliciesDir = [string]$argList[$i]
-    } elseif ($lower.StartsWith('--demo_policies=')) {
-        $demoPoliciesDir = $arg.Substring(('--demo_policies=').Length)
+    } elseif ($lower.StartsWith('-demo_policies=')) {
+        $demoPoliciesDir = $arg.Substring(('-demo_policies=').Length)
     } else {
-        Fail "unknown argument '$arg' (run ./build.ps1 --help)."
+        Fail "unknown argument '$arg' (run ./build.ps1 -help)."
     }
 }
 
@@ -144,8 +144,7 @@ if ($mode -eq '') {
     Fail 'missing mode: pass release or demo.'
 }
 if ($platform -eq '') {
-    Show-Usage
-    Fail 'missing platform: pass -windows or -linux.'
+    $platform = 'windows'
 }
 
 $hostPlatform = ''
@@ -175,14 +174,14 @@ $steam = $true
 if ($steamFlag -eq $false) { $steam = $false }
 
 if ($mode -eq 'demo') {
-    if ($multiplayerFlag -eq $true) { Fail 'demo builds are always singleplayer; remove --multiplayer.' }
-    if ($profiling) { Fail 'profiling is disabled in demo builds; remove --profiler.' }
+    if ($multiplayerFlag -eq $true) { Fail 'demo builds are always singleplayer; remove -multiplayer.' }
+    if ($profiling) { Fail 'profiling is disabled in demo builds; remove -profiler.' }
     if ($ipAddress -ne '') {
-        Warn 'ignoring --ip_address: demo builds are singleplayer.'
+        Warn 'ignoring -ip_address: demo builds are singleplayer.'
         $ipAddress = ''
     }
     if ($modelsDir -ne '') {
-        Warn 'ignoring --models in demo builds; use --demo_policies.'
+        Warn 'ignoring -models in demo builds; use -demo_policies.'
         $modelsDir = ''
     }
     $multiplayer = $false
@@ -190,11 +189,11 @@ if ($mode -eq 'demo') {
 } else {
     if ($multiplayerFlag -eq $false) { $multiplayer = $false } else { $multiplayer = $true }
     if ($demoPoliciesDir -ne '') {
-        Warn 'ignoring --demo_policies in release builds; use --models.'
+        Warn 'ignoring -demo_policies in release builds; use -models.'
         $demoPoliciesDir = ''
     }
     if (-not $multiplayer -and $ipAddress -ne '') {
-        Warn 'ignoring --ip_address: multiplayer is disabled.'
+        Warn 'ignoring -ip_address: multiplayer is disabled.'
         $ipAddress = ''
     }
 }

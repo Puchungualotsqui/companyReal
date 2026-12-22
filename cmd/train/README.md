@@ -106,7 +106,7 @@ odin run cmd/train -- --eval --profile aggressive --policy models/release/aggres
 
 ### Demo policies
 
-Both release and demo builds embed their policy folder at compile time with `#load_directory`: release embeds `models/release/`, demo embeds `models/demo/` (override with `-define:RL_POLICY_DIR=...` / `-define:DEMO_POLICY_DIR=...`, or the build scripts' `--models` / `--demo_policies`). Only `.policy` files should sit in those folders — keep checkpoints in `models/` so they are not embedded. Train demo candidates into `models/demo/` and benchmark them with `--benchmark-dir models/demo` before rebuilding the demo.
+Both release and demo builds embed their policy folder at compile time with `#load_directory`: release embeds `models/release/`, demo embeds `models/demo/` (override with `-define:RL_POLICY_DIR=...` / `-define:DEMO_POLICY_DIR=...`, or the build scripts' `-models` / `-demo_policies`). Only `.policy` files should sit in those folders — keep checkpoints in `models/` so they are not embedded. Train demo candidates into `models/demo/` and benchmark them with `--benchmark-dir models/demo` before rebuilding the demo.
 
 Build the trainer with `-define:DEMO=true` and `--kingdoms 2` so its worlds and legal actions match the demo slice (era 2, technology tier 3, demo units/buildings/orders). Do not combine that build with `--developed-start`: the curriculum deliberately unlocks full-game units and buildings, which the demo masks out.
 

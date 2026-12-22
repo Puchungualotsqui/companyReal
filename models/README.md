@@ -5,7 +5,7 @@ embed their policy folder at compile time with `#load_directory`: release builds
 embed `release/` and demo builds embed `demo/`, sorting each folder's `*.policy`
 files by name. The folders can be changed at compile time with
 `-define:RL_POLICY_DIR=...` (release) or `-define:DEMO_POLICY_DIR=...` (demo); the
-build scripts expose these as `--models <dir>` and `--demo_policies <dir>`.
+build scripts expose these as `-models <dir>` and `-demo_policies <dir>`.
 
 Only `.policy` files should live in `release/` and `demo/`: every file in the
 chosen folder is embedded in the executable. Keep checkpoints and other workspace

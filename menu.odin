@@ -24,7 +24,10 @@ MenuState :: struct {
 	pausePage:       MenuOverlayPage,
 	volumeDragging:  bool,
 	controlDragging: int, // 0 none, otherwise focused control row
-	achievementScrollRow: int,
+	achievementScrollRow:   int,
+	achievementScrollDrag:  bool,
+	achievementScrollGrab:  f32,
+	achievementScrollWheel: f32,
 	lobbyFilter:     int, // 0 all, otherwise APP_MAP_SIZES index+1
 	lobbyHideFull:   bool,
 	selectedLobby:   int,
@@ -359,6 +362,9 @@ MenuGo :: proc(app: ^App, state: AppState) {
 	app.menu.volumeDragging = false
 	app.menu.controlDragging = 0
 	app.menu.achievementScrollRow = 0
+	app.menu.achievementScrollDrag = false
+	app.menu.achievementScrollGrab = 0
+	app.menu.achievementScrollWheel = 0
 	AppSetStatus(app, "")
 }
 
