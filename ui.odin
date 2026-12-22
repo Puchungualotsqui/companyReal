@@ -3104,7 +3104,9 @@ UIDrawErasTab :: proc(w: ^World, renderer: ^WorldRenderer, panel: rl.Rectangle, 
 
 			title := fmt.ctprintf("MILESTONE %s", numeral)
 			description: cstring
-			if pending {
+			if tier >= TOWN_MILESTONE_LIMIT {
+				description = "Available in the full game."
+			} else if pending {
 				title = "CHOOSE A PATH"
 				description = "A reward is waiting."
 			} else if tier == t.milestonesEarned {
@@ -4697,7 +4699,11 @@ UIDrawCrownPanel :: proc(w: ^World, renderer: ^WorldRenderer, ui: ^UIState) {
 		for tech in CROWN_BRANCH_TECHS[branch] {
 			if KingdomHasTech(w, local, tech) do researchedCount += 1
 		}
-		branchComplete := researchedCount == len(CROWN_BRANCH_TECHS[branch])
+		branchTotal := len(CROWN_BRANCH_TECHS[branch])
+		when DEMO {
+			branchTotal = min(branchTotal, DEMO_MAX_CROWN_TECH_TIER)
+		}
+		branchComplete := researchedCount == branchTotal
 
 		rl.DrawRectangleRec(branchRect, UI_COLOR_BUTTON)
 		rl.DrawRectangleLinesEx(branchRect, 1, UI_COLOR_DIVIDER)
@@ -4715,7 +4721,7 @@ UIDrawCrownPanel :: proc(w: ^World, renderer: ^WorldRenderer, ui: ^UIState) {
 			1,
 			UI_COLOR_GOLD,
 		)
-		progressText := fmt.ctprintf("%d/%d", researchedCount, len(CROWN_BRANCH_TECHS[branch]))
+		progressText := fmt.ctprintf("%d/%d", researchedCount, branchTotal)
 		progressWidth := rl.MeasureTextEx(UIFont(), progressText, 13, 1).x
 		UIDrawTextLocalized(
 			UIFont(),
@@ -4744,13 +4750,14 @@ UIDrawCrownPanel :: proc(w: ^World, renderer: ^WorldRenderer, ui: ^UIState) {
 		for tech, tierIndex in CROWN_BRANCH_TECHS[branch] {
 			rect := UICrownCardRect(panel, branchIndex, tierIndex)
 			researched := KingdomHasTech(w, local, tech)
+			demoLocked := !CrownTechAllowed(tech)
 			prerequisiteMet := true
 			if previous, hasPrevious := CrownTechPrevious(tech); hasPrevious {
 				prerequisiteMet = KingdomHasTech(w, local, previous)
 			}
 			cost := CrownTechCost(tech)
 			affordable := insight >= cost
-			available := !researched && prerequisiteMet && affordable
+			available := !researched && prerequisiteMet && affordable && !demoLocked
 			hovered := rl.CheckCollisionPointRec(mouse, rect)
 
 			background := UI_COLOR_BUTTON
@@ -4762,6 +4769,11 @@ UIDrawCrownPanel :: proc(w: ^World, renderer: ^WorldRenderer, ui: ^UIState) {
 				background = rl.Color{62, 52, 28, 255}
 				border = UI_COLOR_GOLD
 				nameColor = UI_COLOR_GOLD
+			} else if demoLocked {
+				background = UI_COLOR_BUTTON_OFF
+				nameColor = UI_COLOR_DISABLED_TEXT
+				iconTint = rl.Color{70, 70, 78, 255}
+				costColor = UI_COLOR_DISABLED_TEXT
 			} else if !prerequisiteMet {
 				background = UI_COLOR_BUTTON_OFF
 				nameColor = UI_COLOR_DISABLED_TEXT
@@ -4821,6 +4833,15 @@ UIDrawCrownPanel :: proc(w: ^World, renderer: ^WorldRenderer, ui: ^UIState) {
 					2,
 					UI_COLOR_GOLD,
 				)
+			} else if demoLocked {
+				UIDrawTextLocalized(
+					UIFont(),
+					"FULL GAME",
+					rl.Vector2{rect.x+46, rect.y+28},
+					11,
+					1,
+					UI_COLOR_DISABLED_TEXT,
+				)
 			} else {
 				UIDrawTexture(
 					renderer.sprites.crownIcon,
@@ -4856,7 +4877,11 @@ UIDrawCrownTooltip :: proc(renderer: ^WorldRenderer, tech: CrownTech, mouse: rl.
 	nameSize := UI_CROWN_NAME_SIZE
 	if nameWidth > nameSpace do nameSize = max(11, nameSize*nameSpace/nameWidth)
 	desc := UIFitWrappedText(description, tooltipWidth-24, UI_DESC_MAX_LINES, 15, 10)
-	tooltipHeight := 48+desc.height+10
+	note: cstring = nil
+	if !CrownTechAllowed(tech) do note = "Available in the full game."
+	noteHeight: f32 = 0
+	if note != nil do noteHeight = 20
+	tooltipHeight := 48+desc.height+10+noteHeight
 	tooltipX := clamp(mouse.x+18, UI_MARGIN, f32(rl.GetScreenWidth())-tooltipWidth-UI_MARGIN)
 	tooltipY := clamp(mouse.y+18, UI_MARGIN, f32(rl.GetScreenHeight())-tooltipHeight-UI_MARGIN)
 	tooltip := rl.Rectangle{tooltipX, tooltipY, tooltipWidth, tooltipHeight}
@@ -4894,6 +4919,16 @@ UIDrawCrownTooltip :: proc(renderer: ^WorldRenderer, tech: CrownTech, mouse: rl.
 	)
 
 	UIDrawWrappedText(description, desc, tooltip.x+12, tooltip.y+48, UI_COLOR_TEXT)
+	if note != nil {
+		UIDrawTextLocalized(
+			UISmallFont(),
+			note,
+			rl.Vector2{tooltip.x+12, tooltip.y+48+desc.height+4},
+			13,
+			1,
+			UI_COLOR_DIM,
+		)
+	}
 }
 
 UIDrawSurveyOverlay :: proc(w: ^World, camera: rl.Camera2D, ui: ^UIState) {
@@ -5070,7 +5105,7 @@ UIDrawMilestone :: proc(w: ^World, renderer: ^WorldRenderer, kingdom, town: int)
 			NameTownCString(w, kingdom, town),
 			t.citizens,
 			t.milestonesChosen+1,
-			TOWN_MILESTONE_TIER_COUNT,
+			TOWN_MILESTONE_LIMIT,
 		),
 		modal.x+UI_PAD,
 		modal.y+46,

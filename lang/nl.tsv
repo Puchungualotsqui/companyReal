@@ -263,8 +263,8 @@ Growth	Groei
 Health	Gezondheid
 Citizens	Inwoners
 Guards	Wachters
-Order	Orde
-Orders	Orden
+Order	Opdracht
+Orders	Opdrachten
 Task	Taak
 Ability	Vaardigheid
 Effects	Effecten
@@ -350,7 +350,7 @@ Coastal Boats	Kustboten
 Fishing Flotillas	Vissersvloot
 Sea Power	Zeemacht
 Harbors can close a rival coast and starve it into silence.	Havens kunnen een rivaliserende kust afsluiten en uithongeren tot stilte.
-A harbor opens the coast: wood, far sight and cheaper charters.	Een haven opent de kust: hout, vergezicht en goedkopere vrachten.
+A harbor opens the coast: wood, far sight and cheaper charters.	Een haven opent de kust: hout, vergezicht en goedkopere stadsrechten.
 A raft of masts and ledgers. It watches the coast, trades, and strangles rivals.	Een vlot van masten en grootboeken. Het bewaakt de kust, handelt en wurgt rivalen.
 Patient nets return full: coastal food +20%, water +15%.	Geduldige netten komen vol terug: kustvoedsel +20%, water +15%.
 War learns to swim; military units may cross water.	Oorlog leert zwemmen; militaire eenheden kunnen water oversteken.
@@ -369,7 +369,7 @@ Grain kept dry against the lean months. A full silo pulls people home.	Graan dro
 Old rights, new towns: founding costs 20% less and one fewer settler.	Oude rechten, nieuwe steden: stichten kost 20% minder en één kolonist minder.
 The town's reach grows by one, and its people multiply 10% faster.	Het bereik van de stad groeit met één en de bevolking vermenigvuldigt 10% sneller.
 The land is measured and made legible; unlock the Survey overlay.	Het land wordt gemeten en leesbaar gemaakt; ontgrendel de laag Landmeting.
-The realm's far sight. They walk into the untold dark and return carrying the map.	De vergezichten van het rijk. Ze lopen de onbekende duisternis in en keren terug met de kaart.
+The realm's far sight. They walk into the untold dark and return carrying the map.	Het vergezicht van het rijk. Ze lopen de onbekende duisternis in en keren terug met de kaart.
 The mathematics of ruin: siege units deal +25% damage to buildings.	De wiskunde van de verwoesting: belegeringseenheden richten 25% meer schade aan gebouwen toe.
 Oil, iron and care: warriors gain +15% health and +10% damage.	Olie, ijzer en zorg: krijgers krijgen +15% gezondheid en +10% schade.
 Old as the hills and slow as winter. Each step is a sentence the ground obeys.	Zo oud als de heuvels en zo langzaam als de winter. Elke stap is een bevel dat de grond gehoorzaamt.
@@ -377,7 +377,7 @@ The same step, ten thousand times: warrior conversions 20% faster.	Dezelfde stap
 Straight grain, true joints: builders gather +20% wood.	Recht hout, zuivere verbindingen: bouwers verzamelen +20% hout.
 Sawdust, iron and patience. Here catapults are born; here Siege Tremors begin.	Zaagsel, ijzer en geduld. Hier worden katapulten geboren; hier beginnen Belegeringstrillingen.
 A patient beast of timber and rope. It argues with walls from a safe distance.	Een geduldig beest van hout en touw. Het twist met muren van een veilige afstand.
-Miasma Barrage	Miassasalvo
+Miasma Barrage	Miasmasalvo
 Napalm Barrage	Napalmsalvo
 Meteor Shower	Meteorenregen
 Glacier Shell	Gletsjergranaat
@@ -452,7 +452,7 @@ CHOOSE A PATH	KIES EEN PAD
 CROWN %d	KROON %d
 Cancel	Annuleren
 Catapults, cannons and patient ruin.	Katapulten, kanonnen en geduldige verwoesting.
-Charters	Vrachten
+Charters	Stadsrechten
 Chilled	Koud
 Clearing ground  %d%%	Terrein vrijmaken  %d%%
 Click an adjacent era 5 town  -  %d wood  -  Esc to cancel	Klik op een aangrenzende stad uit tijdperk 5  -  %d hout  -  Esc om te annuleren
@@ -495,7 +495,7 @@ Next era	Volgend tijdperk
 Next ready in %ds  -  %d built	Volgende gereed over %ds  -  %d gebouwd
 No sign above the door. Inside, knives learn manners and rogues learn silence.	Geen bord boven de deur. Binnen leren messen manieren en schurken stilte.
 None	Geen
-ORDER	ORDE
+ORDER	OPDRACHT
 ORDERS	OPDRACHTEN
 Oath-bound riders in old iron. Their charge breaks lines and old certainties alike.	Eedgebonden ruiters in oud ijzer. Hun charge breekt linies en oude zekerheden tegelijk.
 PLAYER	SPELER
@@ -529,7 +529,7 @@ WORKS	WERKEN
 Walls learn patience: walls, towers and cannons gain +25% health.	Muren leren geduld: muren, torens en kanonnen krijgen +25% gezondheid.
 Water Bomber	Waterbommenwerper
 Wet	Nat
-Where greenwood children learn to breathe, draw, and let the world go quiet.	Waar de kinderen van het woud leren ademen, schieten en de wereld stil laten worden.
+Where greenwood children learn to breathe, draw, and let the world go quiet.	Waar de kinderen van het woud leren ademen, de boog spannen en de wereld stil laten worden.
 CONTROLS	BEDIENING
 GAMEPAD	GAMEPAD
 CURSOR SPEED	CURSORSNELHEID
@@ -584,7 +584,7 @@ Declare war on another realm.	Verklaar de oorlog aan een ander rijk.
 A Quiet Crown	Een stille kroon
 Make peace with a rival realm.	Sluit vrede met een rivaliserend rijk.
 By Royal Decree	Bij koninklijk besluit
-Fire an Order ability.	Activeer een Orde-vaardigheid.
+Fire an Order ability.	Activeer een opdrachtvaardigheid.
 Breaking Stone	Steenbreker
 Destroy an enemy building with a siege unit.	Vernietig een vijandig gebouw met een belegeringseenheid.
 Heads Will Roll	Hoofden zullen rollen

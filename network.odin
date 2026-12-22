@@ -10,7 +10,8 @@ import "core:time"
 import wsserver "wsServer"
 
 // Compile-time switch. Multiplayer is enabled by default; opt out with -define:MULTIPLAYER=false.
-MULTIPLAYER :: #config(MULTIPLAYER, true)
+// Demo builds are always singleplayer.
+MULTIPLAYER :: #config(MULTIPLAYER, true) && !DEMO
 
 when MULTIPLAYER {
 	NET_COMMAND_DECODE_MAX :: 64

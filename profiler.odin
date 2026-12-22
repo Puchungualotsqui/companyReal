@@ -8,7 +8,7 @@ import rl "vendor:raylib"
 
 // Compile-time switch. Profiling is opt-in with -define:PROFILING=true.
 // The default build omits instrumentation, timing calls, log writes and hashing.
-PROFILING_ENABLED :: #config(PROFILING, false)
+PROFILING_ENABLED :: #config(PROFILING, false) && !DEMO
 
 // Lightweight frame profiler. Instrument sections with ProfilerBegin/ProfilerEnd.
 // Results are printed to the console and written to profiler.log.

@@ -27,7 +27,7 @@ SELECT LANGUAGE	SPRACHE WÄHLEN
 Choose the language you want to play in.	Wähle die Sprache, in der du spielen möchtest.
 SELECTED	AUSGEWÄHLT
 WORLD	WELT
-GENERATION	ERZEUGUNG
+GENERATION	GENERIERUNG
 SEED	SAAT
 NEW SEED	NEUE SAAT
 COLOUR	FARBE
@@ -96,7 +96,7 @@ CONTINUE WATCHING	WEITERSCHAUEN
 Continue watching hands every kingdom	Weiterschauen übergibt jedes Königreich
 to the AI and reveals the map.	an die KI und deckt die Karte auf.
 CONNECTION LOST	VERBINDUNG VERLOREN
-RECONNECT	VERBINDEN
+RECONNECT	WIEDERVERBINDEN
 Loaded match. Assign seats, then start.	Spiel geladen. Weise Plätze zu und starte dann.
 Waiting for remote players...	Warte auf entfernte Spieler...
 SEATS	PLÄTZE
@@ -178,7 +178,7 @@ Crown Insight +%d	Kroneneinsicht +%d
 %s +%d villager	%s +%d Dorfbewohner
 %s +%d villagers	%s +%d Dorfbewohner
 %s fused into %s	%s fusionierte zu %s
-A new settlement has been founded. It will grow into a new source of workers, buildings and levies.	Eine neue Siedlung wurde gegründet. Sie wächst zu einer neuen Quelle für Arbeiter, Gebäude und Abgaben heran.
+A new settlement has been founded. It will grow into a new source of workers, buildings and levies.	Eine neue Siedlung wurde gegründet. Sie wächst zu einer neuen Quelle für Arbeiter, Gebäude und Aushebungen heran.
 One of your towns has fallen. Its districts and remaining population are lost.	Eine deiner Städte ist gefallen. Ihre Bezirke und die verbleibende Bevölkerung sind verloren.
 Enemy forces are striking this town. Send soldiers to defend it or retaliate against their homeland.	Feindliche Kräfte greifen diese Stadt an. Sende Soldaten zur Verteidigung oder schlage in deren Heimat zurück.
 Forces of a rival realm have been sighted. Track their movement and prepare your defences.	Kräfte eines rivalisierenden Reichs wurden gesichtet. Verfolge ihre Bewegungen und bereite deine Verteidigung vor.
@@ -231,7 +231,7 @@ Harbor	Hafen
 Granary	Kornspeicher
 Alchemist's Workshop	Alchemistenwerkstatt
 Fireworks Guild	Feuerwerksgilde
-Starfall Spire	Sternfallturm
+Starfall Spire	Sternenfallturm
 Villager	Dorfbewohner
 Builder	Baumeister
 Combat Builder	Kampfbaumeister
@@ -350,7 +350,7 @@ Coastal Boats	Küstenboote
 Fishing Flotillas	Fischerflottillen
 Sea Power	Seemacht
 Harbors can close a rival coast and starve it into silence.	Häfen können eine rivalisierende Küste abschneiden und sie in die Stille hungern.
-A harbor opens the coast: wood, far sight and cheaper charters.	Ein Hafen öffnet die Küste: Holz, Fernsicht und günstigere Frachten.
+A harbor opens the coast: wood, far sight and cheaper charters.	Ein Hafen öffnet die Küste: Holz, Fernsicht und günstigere Gründungsrechte.
 A raft of masts and ledgers. It watches the coast, trades, and strangles rivals.	Ein Floß aus Masten und Büchern. Es bewacht die Küste, handelt und stranguliert Rivalen.
 Patient nets return full: coastal food +20%, water +15%.	Geduldige Netze kehren voll zurück: Küstennahrung +20 %, Wasser +15 %.
 War learns to swim; military units may cross water.	Der Krieg lernt schwimmen; Militäreinheiten können Gewässer überqueren.
@@ -368,12 +368,12 @@ A granary rises: +10% town growth and +10% food.	Ein Kornspeicher entsteht: +10 
 Grain kept dry against the lean months. A full silo pulls people home.	Getreide trocken gehalten für die mageren Monate. Ein voller Silo zieht Menschen heim.
 Old rights, new towns: founding costs 20% less and one fewer settler.	Alte Rechte, neue Städte: Gründung kostet 20 % weniger und einen Siedler weniger.
 The town's reach grows by one, and its people multiply 10% faster.	Die Reichweite der Stadt wächst um eins und ihre Bevölkerung vermehrt sich 10 % schneller.
-The land is measured and made legible; unlock the Survey overlay.	Das Land wird vermessen und lesbar gemacht; schaltet die Vermessungsansicht frei.
+The land is measured and made legible; unlock the Survey overlay.	Das Land wird vermessen und lesbar gemacht; schalte die Vermessungsansicht frei.
 The realm's far sight. They walk into the untold dark and return carrying the map.	Die Fernsicht des Reichs. Sie wandern in die unerzählte Dunkelheit und kehren mit der Karte zurück.
 The mathematics of ruin: siege units deal +25% damage to buildings.	Die Mathematik der Zerstörung: Belagerungseinheiten verursachen +25 % Schaden an Gebäuden.
 Oil, iron and care: warriors gain +15% health and +10% damage.	Öl, Eisen und Pflege: Krieger erhalten +15 % Gesundheit und +10 % Schaden.
 Old as the hills and slow as winter. Each step is a sentence the ground obeys.	Alt wie die Hügel und langsam wie der Winter. Jeder Schritt ist ein Satz, dem der Boden gehorcht.
-The same step, ten thousand times: warrior conversions 20% faster.	Derselbe Schritt, zehntausendmal: Kriegerausbildungen 20 % schneller.
+The same step, ten thousand times: warrior conversions 20% faster.	Derselbe Schritt, zehntausendmal: Umwandlungen zu Kriegern 20 % schneller.
 Straight grain, true joints: builders gather +20% wood.	Gerades Holz, feste Fugen: Baumeister sammeln +20 % Holz.
 Sawdust, iron and patience. Here catapults are born; here Siege Tremors begin.	Sägespäne, Eisen und Geduld. Hier werden Katapulte geboren; hier beginnen Belagerungsbeben.
 A patient beast of timber and rope. It argues with walls from a safe distance.	Eine geduldige Bestie aus Holz und Seil. Sie streitet mit Mauern aus sicherer Entfernung.
@@ -428,7 +428,7 @@ A bargain with the river. It grants passage, but never forgets the current.	Ein 
 A buried giant of iron. At its keepers' word the sky falls on a chosen field.	Ein begrabener Eisenriese. Auf das Wort seiner Hüter fällt der Himmel auf ein gewähltes Feld.
 A crouched iron throat. It speaks rarely, and the walls listen.	Eine geduckte eiserne Kehle. Sie spricht selten, und die Mauern hören zu.
 A green breath settles and stays. It does not care whose lungs it finds.	Ein grüner Atem senkt sich und bleibt. Es ist ihm egal, wessen Lungen er findet.
-A hall of borrowed fire. Its scholars train mages and call down a Glacier Shell.	Eine Halle geliehenen Feuers. Ihre Gelehrten bilden Magier aus und rufen eine Gletschergranate herab.
+A hall of borrowed fire. Its scholars train mages and call down a Glacier Shell.	Eine Halle geliehenen Feuers. Ihre Gelehrten bilden Magier aus und rufen ein Gletschergeschoss herab.
 A high-walled pen for the hills' oldest children. The ropes are a courtesy.	Ein hoher Pferch für die ältesten Kinder der Hügel. Die Seile sind eine Höflichkeit.
 A living rampart. It crosses waters that would drown an army and shelters those behind.	Ein lebender Wall. Er überquert Gewässer, die ein Heer ertränken würden, und schützt die dahinter.
 A lonely eye above the treeline. It sees far, warns early and dies first.	Ein einsames Auge über der Baumgrenze. Es sieht weit, warnt früh und stirbt zuerst.
@@ -452,7 +452,7 @@ CHOOSE A PATH	WÄHLE EINEN PFAD
 CROWN %d	KRONE %d
 Cancel	Abbrechen
 Catapults, cannons and patient ruin.	Katapulte, Kanonen und geduldige Zerstörung.
-Charters	Frachten
+Charters	Gründungsrechte
 Chilled	Unterkühlt
 Clearing ground  %d%%	Gelände wird gerodet  %d%%
 Click an adjacent era 5 town  -  %d wood  -  Esc to cancel	Klicke auf eine angrenzende Stadt der Epoche 5  -  %d Holz  -  Esc zum Abbrechen
@@ -468,7 +468,7 @@ Defend  %s	Verteidigen  %s
 Era	Epoche
 Every hand called at once: CombatBuilder conversions 50% faster.	Jede Hand zugleich gerufen: Umwandlung zu Kampfbaumeistern 50 % schneller.
 Every name written twice: conversions complete 20% faster.	Jeder Name zweimal geschrieben: Umwandlungen schließen 20 % schneller ab.
-Every path remembers the footfall: +10% speed, 30% faster paths.	Jeder Pfad erinnert sich an den Tritt: +10 % Geschwindigkeit, Wege 30 % schneller.
+Every path remembers the footfall: +10% speed, 30% faster paths.	Jeder Weg erinnert sich an den Tritt: +10 % Geschwindigkeit, Wege 30 % schneller.
 Explorers, roads and bridges that bind realms.	Entdecker, Straßen und Brücken, die Reiche verbinden.
 Eyes of the greenwood. Their arrows find seams in armour; their bodies are frail.	Augen des Grünwalds. Ihre Pfeile finden Lücken in der Rüstung; ihre Körper sind zerbrechlich.
 Fire in jars, sown from above. The earth keeps the heat long after.	Feuer in Krügen, von oben gesät. Die Erde bewahrt die Hitze noch lange.
@@ -516,11 +516,11 @@ Shadows	Schatten
 Siege	Belagerung
 Siegecraft	Belagerungskunst
 Stone-singers of the guild. They raise walls and mend what fire and war undo.	Steinsänger der Gilde. Sie errichten Mauern und reparieren, was Feuer und Krieg zerstören.
-Strike  %.1fs	Schlag  %.1fs
-Strike in %ds	Schlag in %ds
+Strike  %.1fs	Einschlag  %.1fs
+Strike in %ds	Einschlag in %ds
 The first hall of a swallowed town. Its district feeds the greater town that took it.	Die erste Halle einer verschluckten Stadt. Ihr Bezirk nährt die größere Stadt, die sie übernommen hat.
 The realm's hands. They raise homes, carry water and keep the old hearths burning.	Die Hände des Reichs. Sie errichten Häuser, tragen Wasser und halten die alten Herde am Brennen.
-Town Aegis absorbs up to %d%% of the strike.	Die Ägide der Stadt absorbiert bis zu %d%% des Schlags.
+Town Aegis absorbs up to %d%% of the strike.	Die Ägide der Stadt absorbiert bis zu %d%% des Einschlags.
 Town Milestone	Stadtmeilenstein
 Turtle-riders, salt pens and sea bridges.	Schildkrötenreiter, Salzgehege und Seebrücken.
 Uses the nearest ready source.	Nutzt die nächstgelegene bereite Quelle.

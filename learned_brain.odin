@@ -6,7 +6,7 @@ import "core:slice"
 import "core:strings"
 import nn "poseidon/nn"
 
-RL_POLICY_DIR :: "models"
+RL_POLICY_DIR :: #config(RL_POLICY_DIR, "models")
 RL_POLICY_SUFFIX :: ".policy"
 RL_POLICY_FILE_LIMIT :: 64 * 1024 * 1024
 
@@ -41,11 +41,8 @@ LearnedPolicyTag :: proc(bytes: []u8) -> u64 {
 	return hash
 }
 
-LearnedBrainInit :: proc(learned: ^LearnedBrain, path: string, seed: u64, kingdom: int) -> bool {
-	if learned == nil do return false
-	bytes, readOk := LearnedReadFile(path)
-	if !readOk do return false
-	defer delete(bytes)
+LearnedBrainInitBytes :: proc(learned: ^LearnedBrain, bytes: []u8, seed: u64, kingdom: int) -> bool {
+	if learned == nil || len(bytes) == 0 || len(bytes) > RL_POLICY_FILE_LIMIT do return false
 	options := nn.PolicyRuntimeOptionsDefault(RL_OBSERVATION_WIDTH)
 	options.randomSeed = seed ~ (u64(kingdom+1)*0x9E3779B97F4A7C15)
 	if options.randomSeed == 0 do options.randomSeed = 1
@@ -62,6 +59,14 @@ LearnedBrainInit :: proc(learned: ^LearnedBrain, path: string, seed: u64, kingdo
 	learned.modelTag = LearnedPolicyTag(bytes)
 	learned.ready = true
 	return true
+}
+
+LearnedBrainInit :: proc(learned: ^LearnedBrain, path: string, seed: u64, kingdom: int) -> bool {
+	if learned == nil do return false
+	bytes, readOk := LearnedReadFile(path)
+	if !readOk do return false
+	defer delete(bytes)
+	return LearnedBrainInitBytes(learned, bytes, seed, kingdom)
 }
 
 LearnedBrainDestroy :: proc(learned: ^LearnedBrain) {
@@ -92,14 +97,24 @@ LearnedModelPathsDestroy :: proc(paths: ^[dynamic]string) {
 	paths^ = nil
 }
 
-// Installs a learned brain or keeps the scripted AI. The pool contains the
-// scripted AI plus every valid model; selection is deterministic from the match
-// seed so all peers choose the same controller. Incompatible files are skipped.
-WorldInstallLearnedBrains :: proc(w: ^World) {
-	if w == nil do return
-	paths, _ := LearnedModelPaths(RL_POLICY_DIR)
-	defer LearnedModelPathsDestroy(&paths)
-	poolCount := len(paths)+1
+LearnedPolicySource :: struct {
+	name:  string,
+	bytes: []u8, // Embedded bytes when set; otherwise name is read from disk
+}
+
+// Demo builds embed this compile-time policy list instead of scanning a folder.
+// Edit the entries or override the prefix with -define:DEMO_POLICY_DIR=...
+// (the full game keeps scanning RL_POLICY_DIR at runtime).
+when DEMO {
+	RL_DEMO_POLICY_DIR :: #config(DEMO_POLICY_DIR, "models/demo")
+	RL_DEMO_POLICIES := [?]LearnedPolicySource{
+		{"balanced.policy", #load(RL_DEMO_POLICY_DIR + "/balanced.policy")},
+		{"defensive.policy", #load(RL_DEMO_POLICY_DIR + "/defensive.policy")},
+	}
+}
+
+LearnedInstallPool :: proc(w: ^World, sources: []LearnedPolicySource) {
+	poolCount := len(sources)+1
 	for kingdom in 0..<KINGDOMS_CAPACITY {
 		if !w.kingdomUsed[kingdom] do continue
 		switch &controller in w.controllers[kingdom] {
@@ -112,16 +127,20 @@ WorldInstallLearnedBrains :: proc(w: ^World) {
 					fmt.printf("AI kingdom %d uses scripted AI\n", kingdom)
 					break
 				}
-				path := paths[index-1]
+				source := sources[index-1]
 				w.controllers[kingdom] = LearnedBrain{brain = brain}
 				installed := false
 				switch &learned in w.controllers[kingdom] {
 				case LearnedBrain:
-					installed = LearnedBrainInit(&learned, path, w.seed, kingdom)
+					if len(source.bytes) > 0 {
+						installed = LearnedBrainInitBytes(&learned, source.bytes, w.seed, kingdom)
+					} else {
+						installed = LearnedBrainInit(&learned, source.name, w.seed, kingdom)
+					}
 				case Human, AIBrain, NetworkAI:
 				}
 				if installed {
-					fmt.printf("AI kingdom %d uses %s\n", kingdom, path)
+					fmt.printf("AI kingdom %d uses %s\n", kingdom, source.name)
 					break
 				}
 				switch &learned in w.controllers[kingdom] {
@@ -133,6 +152,35 @@ WorldInstallLearnedBrains :: proc(w: ^World) {
 			}
 		case Human, LearnedBrain, NetworkAI:
 		}
+	}
+}
+
+// Installs a learned brain or keeps the scripted AI. The pool contains the
+// scripted AI plus every valid model; selection is deterministic from the match
+// seed so all peers choose the same controller. Incompatible files are skipped.
+WorldInstallLearnedBrains :: proc(w: ^World) {
+	if w == nil do return
+	when DEMO {
+		sources: [len(RL_DEMO_POLICIES)]LearnedPolicySource
+		count := 0
+		for policy in RL_DEMO_POLICIES {
+			if len(policy.bytes) == 0 || len(policy.bytes) > RL_POLICY_FILE_LIMIT do continue
+			sources[count] = policy
+			count += 1
+		}
+		slice.sort_by(sources[:count], proc(a, b: LearnedPolicySource) -> bool {
+			return a.name < b.name
+		})
+		LearnedInstallPool(w, sources[:count])
+	} else {
+		paths, _ := LearnedModelPaths(RL_POLICY_DIR)
+		defer LearnedModelPathsDestroy(&paths)
+		sources := make([dynamic]LearnedPolicySource, 0, len(paths))
+		defer delete(sources)
+		for path in paths {
+			append(&sources, LearnedPolicySource{name = path})
+		}
+		LearnedInstallPool(w, sources[:])
 	}
 }
 

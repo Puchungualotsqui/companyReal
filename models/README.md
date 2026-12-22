@@ -1,8 +1,14 @@
 # Models
 
-Runtime policies and their resumable training checkpoints. The game scans this
-directory, non-recursively, for regular `*.policy` files and sorts them by name,
-so the file names here are the model pool the game loads.
+Runtime policies and their resumable training checkpoints. The full game scans
+this directory, non-recursively, for regular `*.policy` files and sorts them by
+name, so the file names here are the model pool it loads. The scan directory can
+be changed at compile time with `-define:RL_POLICY_DIR=...`.
+
+Demo builds embed the compile-time list `RL_DEMO_POLICIES` (by default
+`demo/balanced.policy` and `demo/defensive.policy`; override the folder prefix
+with `-define:DEMO_POLICY_DIR=...`) and need no models folder beside the
+executable. The full-game scan is non-recursive and ignores `demo/`.
 
 The pool is not a distribution unit: only the game package ships. This folder is
 workspace state that the trainer and the benchmark mode read and write.
@@ -13,6 +19,7 @@ workspace state that the trainer and the benchmark mode read and write.
 models/
   <name>.policy    inference-only export, loadable by the game and by --eval/--duel
   <name>.ckpt      PPO checkpoint for --resume, never loaded by the game
+  demo/            policies embedded into demo builds at compile time
   next/            candidate policies awaiting a benchmark before promotion
 ```
 
@@ -33,11 +40,25 @@ truncate. `economic` did not pass and has no incumbent. The pool is therefore a
 floor for the next gate's duels, not a release: stage 11 retrains at 12 000 ticks
 so a policy is asked to run a whole match before it is asked to win one.
 
+## Demo pool
+
+`demo/` starts with copies of the current pool. Demo builds embed the explicit
+list in `learned_brain.odin` (default `demo/balanced.policy` and
+`demo/defensive.policy`), so only the files in that list reach the binary and
+checkpoints stay outside `demo/`. Train demo-specific policies into `demo/`,
+keep their checkpoints in this directory (ignored by `models/*.ckpt`), and
+benchmark candidates with `--benchmark-dir models/demo` before rebuilding the
+demo. Building the trainer with `-define:DEMO=true` caps its worlds and legal
+actions to the demo content; use `--kingdoms 2` and do not combine that build
+with `--developed-start`, which deliberately unlocks full-game units and
+buildings.
+
 ## How the pool is used in game
 
-`LearnedModelPaths` sorts the scanned policies and prepends the scripted AI, so
-pool index 0 is always the scripted `AIBrain`, and index `1..N` are files here in
-sorted order. Each kingdom picks its entry from `WorldNoiseHashInt(kingdom, 73,
+The pool always prepends the scripted AI, so pool index 0 is the scripted
+`AIBrain`, and index `1..N` are the selected policy files in sorted name order
+(`LearnedModelPaths` for the full game, the embedded `demo/` entries for a demo
+build). Each kingdom picks its entry from `WorldNoiseHashInt(kingdom, 73,
 w.seed)`, so a match mixes scripted and learned kingdoms deterministically.
 
 A learned kingdom runs `LearnedBrain`, a hybrid whose scripted half is only

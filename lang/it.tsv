@@ -350,7 +350,7 @@ Coastal Boats	Barche costiere
 Fishing Flotillas	Flottiglie da pesca
 Sea Power	Potere navale
 Harbors can close a rival coast and starve it into silence.	I porti possono chiudere una costa rivale e affamarla fino al silenzio.
-A harbor opens the coast: wood, far sight and cheaper charters.	Un porto apre la costa: legno, vista lontana e noli più economici.
+A harbor opens the coast: wood, far sight and cheaper charters.	Un porto apre la costa: legno, vista lontana e carte di fondazione più economiche.
 A raft of masts and ledgers. It watches the coast, trades, and strangles rivals.	Una zattera di alberi e registri. Sorveglia la costa, commercia e strangola i rivali.
 Patient nets return full: coastal food +20%, water +15%.	Le reti pazienti tornano piene: cibo costiero +20%, acqua +15%.
 War learns to swim; military units may cross water.	La guerra impara a nuotare; le unità militari possono attraversare l'acqua.
@@ -423,7 +423,7 @@ A reward is waiting.	Ti attende una ricompensa.
 %s  -  impact in %.1fs	%s  -  impatto tra %.1fs
 %s  Day %d  %02dh	%s  Giorno %d  %02dh
 %s reloading  -  wait for a ready source	%s in ricarica  -  attendi una fonte pronta
-5 - complete	5 - completo
+5 - complete	5 - completa
 A bargain with the river. It grants passage, but never forgets the current.	Un patto con il fiume. Concede il passaggio, ma non dimentica mai la corrente.
 A buried giant of iron. At its keepers' word the sky falls on a chosen field.	Un gigante di ferro sepolto. Alla parola dei suoi custodi il cielo cade su un campo scelto.
 A crouched iron throat. It speaks rarely, and the walls listen.	Una gola di ferro accovacciata. Parla di rado, e i muri ascoltano.
@@ -452,7 +452,7 @@ CHOOSE A PATH	SCEGLI UN PERCORSO
 CROWN %d	CORONA %d
 Cancel	Annulla
 Catapults, cannons and patient ruin.	Catapulte, cannoni e rovina paziente.
-Charters	Noli
+Charters	Carte di fondazione
 Chilled	Intirizzito
 Clearing ground  %d%%	Sgombero del terreno  %d%%
 Click an adjacent era 5 town  -  %d wood  -  Esc to cancel	Clicca una città adiacente dell'era 5  -  %d legno  -  Esc per annullare
@@ -518,7 +518,7 @@ Siegecraft	Arte d'assedio
 Stone-singers of the guild. They raise walls and mend what fire and war undo.	Cantori di pietra della gilda. Alzano muri e riparano ciò che fuoco e guerra disfano.
 Strike  %.1fs	Impatto  %.1fs
 Strike in %ds	Impatto tra %ds
-The first hall of a swallowed town. Its district feeds the greater town that took it.	Il primo palazzo di una città assorbita. Il suo distretto nutre la città maggiore che l'ha presa.
+The first hall of a swallowed town. Its district feeds the greater town that took it.	Il primo municipio di una città assorbita. Il suo distretto nutre la città maggiore che l'ha presa.
 The realm's hands. They raise homes, carry water and keep the old hearths burning.	Le mani del regno. Alzano case, portano acqua e tengono accesi i vecchi focolari.
 Town Aegis absorbs up to %d%% of the strike.	L'Egida della città assorbe fino al %d%% del colpo.
 Town Milestone	Traguardo della città
@@ -541,7 +541,7 @@ GAMEPAD CONTROLS	CONTROLLI GAMEPAD
 KEYBOARD & MOUSE	TASTIERA E MOUSE
 LEFT STICK  Camera	STICK SINISTRO  Telecamera
 RIGHT STICK  Cursor	STICK DESTRO  Cursore
-TRIGGERS  Zoom	GRILETTI  Zoom
+TRIGGERS  Zoom	GRILLETTI  Zoom
 A  Select / confirm	A  Seleziona / conferma
 B  Back / cancel	B  Indietro / annulla
 Y  Inspect tile	Y  Ispeziona casella

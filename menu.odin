@@ -71,7 +71,7 @@ when MULTIPLAYER {
 	}
 }
 
-MENU_SETUP_DEFAULT_PLAYERS :: 3
+MENU_SETUP_DEFAULT_PLAYERS :: APP_DEFAULT_PLAYERS
 
 MenuFillPlayers :: proc(config: ^NewGameConfig, count: int) {
 	for config.playerCount < count && config.playerCount < APP_MAX_PLAYERS {
@@ -87,6 +87,10 @@ MenuPrepareLocalSetup :: proc(config: ^NewGameConfig) {
 				config.slots[index] = AIPlayer{}
 			}
 		}
+	}
+	when DEMO {
+		config.spectator = false
+		if config.playerCount > APP_MAX_PLAYERS do config.playerCount = APP_MAX_PLAYERS
 	}
 	if !config.spectator do config.slots[0] = LocalPlayer{}
 	MenuFillPlayers(config, MENU_SETUP_DEFAULT_PLAYERS)
@@ -1590,11 +1594,13 @@ MenuDrawSetup :: proc(app: ^App) {
 			}
 		}
 	}
-	MenuSmallButton(
-		MenuSetupSpectateRect(layout),
-		app.config.spectator ? "SPECTATING" : "SPECTATE",
-		app.config.spectator,
-	)
+	when !DEMO {
+		MenuSmallButton(
+			MenuSetupSpectateRect(layout),
+			app.config.spectator ? "SPECTATING" : "SPECTATE",
+			app.config.spectator,
+		)
+	}
 
 	right := layout.rightX
 	MenuText(
@@ -1719,10 +1725,12 @@ MenuUpdateSetup :: proc(app: ^App) {
 			}
 		}
 	}
-	if AppMenuClicked(MenuSetupSpectateRect(layout), true) {
-		AppSetupToggleSpectator(&app.config)
-		AudioPlayClick()
-		return
+	when !DEMO {
+		if AppMenuClicked(MenuSetupSpectateRect(layout), true) {
+			AppSetupToggleSpectator(&app.config)
+			AudioPlayClick()
+			return
+		}
 	}
 	if AppMenuClicked(MenuSetupAddRect(layout), app.config.playerCount < APP_MAX_PLAYERS) {
 		if app.config.playerCount < APP_MAX_PLAYERS {

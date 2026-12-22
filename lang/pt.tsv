@@ -172,7 +172,7 @@ HIDE FULL	OCULTAR CHEIAS
 %s under attack	%s sob ataque
 Enemy spotted: %s	Inimigo avistado: %s
 %s milestone ready	%s marco pronto
-War declared on %s	%s declarou guerra
+War declared on %s	Guerra declarada a %s
 Peace with %s	Paz com %s
 Crown Insight +%d	Percepção da Coroa +%d
 %s +%d villager	%s +%d aldeão
@@ -350,7 +350,7 @@ Coastal Boats	Barcos Costeiros
 Fishing Flotillas	Frotas de Pesca
 Sea Power	Poder Naval
 Harbors can close a rival coast and starve it into silence.	Os portos podem fechar uma costa rival e fazê-la passar fome até o silêncio.
-A harbor opens the coast: wood, far sight and cheaper charters.	Um porto abre a costa: madeira, visão distante e fretes mais baratos.
+A harbor opens the coast: wood, far sight and cheaper charters.	Um porto abre a costa: madeira, visão distante e forais mais baratos.
 A raft of masts and ledgers. It watches the coast, trades, and strangles rivals.	Uma balsa de mastros e livros contábeis. Ela vigia a costa, comercializa e estrangula os rivais.
 Patient nets return full: coastal food +20%, water +15%.	Redes pacientes voltam cheias: comida costeira +20%, água +15%.
 War learns to swim; military units may cross water.	A guerra aprende a nadar; unidades militares podem atravessar a água.
@@ -368,7 +368,7 @@ A granary rises: +10% town growth and +10% food.	Um celeiro se ergue: +10% de cr
 Grain kept dry against the lean months. A full silo pulls people home.	Grãos mantidos secos contra os meses escassos. Um silo cheio atrai as pessoas para casa.
 Old rights, new towns: founding costs 20% less and one fewer settler.	Direitos antigos, cidades novas: fundar custa 20% menos e um colono a menos.
 The town's reach grows by one, and its people multiply 10% faster.	O alcance da cidade cresce em um, e sua população se multiplica 10% mais rápido.
-The land is measured and made legible; unlock the Survey overlay.	A terra é medida e se torna legível; desbloqueia a sobreposição de Topografia.
+The land is measured and made legible; unlock the Survey overlay.	A terra é medida e se torna legível; desbloqueie a sobreposição de Topografia.
 The realm's far sight. They walk into the untold dark and return carrying the map.	A visão distante do reino. Eles caminham para a escuridão desconhecida e voltam trazendo o mapa.
 The mathematics of ruin: siege units deal +25% damage to buildings.	A matemática da ruína: unidades de cerco causam +25% de dano a construções.
 Oil, iron and care: warriors gain +15% health and +10% damage.	Óleo, ferro e cuidado: guerreiros ganham +15% de saúde e +10% de dano.
@@ -423,7 +423,7 @@ A reward is waiting.	Uma recompensa está esperando.
 %s  -  impact in %.1fs	%s  -  impacto em %.1fs
 %s  Day %d  %02dh	%s  Dia %d  %02dh
 %s reloading  -  wait for a ready source	%s recarregando  -  aguarde uma fonte pronta
-5 - complete	5 - completo
+5 - complete	5 - completa
 A bargain with the river. It grants passage, but never forgets the current.	Um acordo com o rio. Ele concede passagem, mas nunca esquece a correnteza.
 A buried giant of iron. At its keepers' word the sky falls on a chosen field.	Um gigante de ferro enterrado. À palavra de seus guardiões, o céu cai sobre um campo escolhido.
 A crouched iron throat. It speaks rarely, and the walls listen.	Uma garganta de ferro agachada. Ela fala raramente, e as muralhas escutam.
@@ -452,7 +452,7 @@ CHOOSE A PATH	ESCOLHA UM CAMINHO
 CROWN %d	COROA %d
 Cancel	Cancelar
 Catapults, cannons and patient ruin.	Catapultas, canhões e ruína paciente.
-Charters	Fretes
+Charters	Forais
 Chilled	Gelado
 Clearing ground  %d%%	Limpando terreno  %d%%
 Click an adjacent era 5 town  -  %d wood  -  Esc to cancel	Clique em uma cidade adjacente da era 5  -  %d madeira  -  Esc para cancelar

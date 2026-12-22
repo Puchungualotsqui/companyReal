@@ -104,6 +104,12 @@ Benchmark a model headlessly with the inference path the game will use:
 odin run cmd/train -- --eval --profile aggressive --policy models/aggressive.policy --eval-episodes 20 --max-ticks 2000
 ```
 
+### Demo policies
+
+Demo builds embed the compile-time policy list in `learned_brain.odin` (default `models/demo/balanced.policy` and `models/demo/defensive.policy`; the folder prefix can be overridden with `-define:DEMO_POLICY_DIR=...`); the full game keeps scanning `models/` at runtime. Train demo candidates into `models/demo/`, keep their checkpoints in `models/` so only policy files sit in `demo/`, and benchmark them with `--benchmark-dir models/demo` before rebuilding the demo.
+
+Build the trainer with `-define:DEMO=true` and `--kingdoms 2` so its worlds and legal actions match the demo slice (era 2, technology tier 3, demo units/buildings/orders). Do not combine that build with `--developed-start`: the curriculum deliberately unlocks full-game units and buildings, which the demo masks out.
+
 ### Parallel collection
 
 Simulation, not the network, is the cost of a training step: one decision advances 16 ticks, and a fit of 2048 transitions is ~32,000 ticks. One world per process leaves most cores idle, so `--envs N` runs N independent worlds on N threads:

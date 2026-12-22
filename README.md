@@ -1,7 +1,6 @@
 # Things to do
 - Tutorial/hints to learn how to play
 - SFX and Music
-- Demo layer, content cap, feedback link and wishlist page for steam link, discord, YouTube, etc
 - Deploy server and set IP
 - Build script with a mandatory flag release or demo; another mandatory flag for the platform Linux and Windows; and some optional flags multiplayer, steam, profiler, ip_address and might be there some other that I don't remember. If I execute the script with no flags should show a short but concise guide with all the possible flags. The main mandatory (release/demo) should not need a pre "-", the other mandatory ones need "-" and the optional ones need "--"
 
@@ -30,9 +29,47 @@
 - `./tools/balance.sh` runs `cmd/balance` over a fixed seed block (40 seeds, 256 map, 2 kingdoms, 20000 ticks) with the scripted brain in every seat — no policy involved — and writes `tools/logs/balance/<label>.csv` with one row per match: winner, end tick, contact tick, wars started/ended, orders fired, eras, damage deaths by kind, and per-kingdom towns/population/food shortage/walls/bridges/works/techs. The counters behind it are read-outs only: nothing in the simulation reads them and they are not hashed, so adding them cannot change a match. Compare runs with `tools/balance_report.py before.csv after.csv`, always on the same seed block; `removals_other` is units consumed rather than killed (settlers spent on a founding, mostly).
 - Profiling is opt-in at compile time: `odin build . -define:PROFILING=true` enables instrumentation, `profiler.log` and the periodic `WORLD HASH` (which costs a few ms on a large map). It is disabled by default.
 - Multiplayer is enabled by default and can be opted out at compile time: `odin build . -define:MULTIPLAYER=false` builds the stripped singleplayer-only executable, with the multiplayer menu, lobby, hosting/joining, master-server client and relay networking compiled out. Local achievements and Steam integration (when `STEAM` is enabled) stay compiled in.
+- Demo builds are enabled at compile time with `odin build . -define:DEMO=true` (default false). See the Demo content register below for what is included, what is reserved for the full game, and how demo policies and saves behave.
 - Achievements are local-first and saved in `achievements.cfg` by stable plan key, independent of match saves. The main-menu Achievements screen shows all planned achievements with locked/unlocked state, title and description, and unlocks slide up from the bottom-right as a toast. The menu and local achievements are available in every build, including when `MULTIPLAYER` is enabled and during online matches; only the online-specific achievements are gated by `MULTIPLAYER`.
 - Steam integration is enabled by default and can be opted out at compile time: `odin build . -define:STEAM=false` compiles out the Steamworks dependency. When `STEAM` is on and Steam is running, local achievements mirror to Steam (Steam achievement API names match the plan keys) and merge back when stats arrive; the platform Steam library (`steam_api64.dll` on Windows, `libsteam_api.so` on Linux) must sit next to the executable. On Linux the loader only finds it when the build sets an `$ORIGIN` rpath or `LD_LIBRARY_PATH` includes the executable directory; the Steamworks package links the x86-64 `redistributable_bin/linux64/libsteam_api.so` (SONAME `libsteam_api.so`). The host lobby lists online Steam friends and can invite them directly or through the Steam invite overlay; invites use the connect string `compania-real:join:<matchId>:<relayUrl>`, which is also published as the `connect` rich presence, and accepting one from a menu joins that match. Steam avatars are shown in the HUD (the local player in singleplayer, every human kingdom in multiplayer), the host lobby and player rows; seat Steam IDs travel in the session config and roster (session protocol version 9). Steam Deck is Linux x86-64: build the Linux executable on a Linux machine and ship `libsteam_api.so` beside it with an `$ORIGIN` rpath or a launch wrapper, built against a glibc compatible with the Steam Linux Runtime; launches through Steam supply the app id, while `steam_appid.txt` is only needed for local runs outside Steam.
 - Save files are versioned at three levels: the save header (`SAVE_VERSION`, now 3), the snapshot format (`SNAPSHOT_FORMAT_VERSION`, 3), and the world state (`WORLD_STATE_VERSION`, now 9). Save v1 and v2 headers are migrated on load; format-3 snapshots with state versions 7 or 8 (which share the layout before the state-9 combat counters) are accepted and have those counters zeroed. Saves from newer versions or unsupported snapshot versions are rejected and labelled `NEWER VERSION`, `INCOMPATIBLE`, or `DAMAGED` in the load menu.
+
+## Demo content register
+
+A demo build is compiled with `odin build . -define:DEMO=true` (default false). The content definitions, save format and all 13 languages stay in the build; the caps live in `demo.odin` (`DEMO_MAX_ERA`, `DEMO_MAX_MILESTONES`, `DEMO_MAX_CROWN_TECH_TIER`, `DEMO_MAX_PLAYERS`, `DEMO_MAP_SIZE_COUNT`, `DEMO_ALLOWED_UNITS`, `DEMO_ALLOWED_BUILDINGS`, `DEMO_ACHIEVEMENTS`). A demo build is always singleplayer and never profiles; `MULTIPLAYER` and `PROFILING` are forced off, and `-crazy_world` and `-hash_trace` are ignored.
+
+### Included in the demo
+
+- **Eras:** eras 0–2 (two of the five milestone tiers; no population cap, growth continues at the era-2 rate).
+- **Milestone paths (4 of 10):** `Rangers`, `Mystics`, `Beasts`, `Siege`.
+- **Units (11 of 13):** `Villager`, `Builder`, `CombatBuilder`, `WaterCollector`, `Farmer`, `Knight`, `Archer`, `Mage`, `Giant`, `Catapult`, `Explorer`.
+- **Buildings (16 of 21):** `TownHall`, `Home`, `Farmland`, `Wall`, `Bridge`, `Cannon`, `Watchtower`, `ArcheryRange`, `MagicSchool`, `GiantPen`, `SiegeWorkshop`, `Path`, `GiantMortar`, `Granary`, `AlchemistWorkshop`, `FireworksGuild`.
+- **Crown technologies (tiers 1–3, 15 of 25):** `CoastalBoats`, `FishingFlotillas`, `SeaPower`, `CropRotation`, `Irrigation`, `Granary`, `Carpentry`, `Masonry`, `Roadworks`, `Charters`, `Census`, `Bureaucracy`, `Drill`, `Armory`, `Fortification`.
+- **Orders (5 of 8):** `GiantMortar`, `GlacierShell`, `SiegeTremor`, `MiasmaBarrage`, `NapalmBarrage`.
+- **Weather and environment:** all seasons and weather kinds; environment events up to Major severity — `Flood`, `Drought`, `Locusts`, `Wildfire`, `Blizzard`, `Earthquake`.
+- **World setup:** 2 realms, `SMALL` and `STANDARD` maps, all three generation kinds (`Continents`, `Archipelago`, `Pangaea`).
+- **Languages, options and saves:** all 13 languages, all option screens, save slots and autosaves.
+
+### Reserved for the full game
+
+- **Eras 3–5** and the last three milestone tiers.
+- **Milestone paths (6 of 10):** `Tide`, `Shadows`, `Bastion`, `Logistics`, `Conquest`, `Dominion`.
+- **Units (2 of 13):** `Turtle`, `Rogue`.
+- **Buildings (5 of 21):** `TurtlePen`, `ThievesGuild`, `DistrictHall`, `Harbor`, `StarfallSpire`; town fusion (era 5).
+- **Crown technologies (tiers 4–5, 10 of 25):** `Harbor`, `Blockade`, `LandReclamation`, `Metropolis`, `Bridgeworks`, `BridgeProject`, `Surveyors`, `HighCouncil`, `Siegecraft`, `Muster`.
+- **Orders (3 of 8):** `Blockade`, `WaterBomber`, `Starfall`.
+- **Environment:** Cataclysm severity and the events only it can roll (`Eruption`, `Hurricane`, `MeteorShower`).
+- **World setup:** 3–4 realms, `LARGE` maps, spectator mode and post-match continue watching.
+- **Achievements (6 of 19):** `fuse_towns`, `all_tech`, `final_era`, `weather_the_storm`, `online_match`, `online_host`.
+- **Multiplayer:** host/join, lobby, master/relay servers, Steam invites/friends and online play (forced off in demo builds).
+- **Attract backdrop:** late-game units and buildings in the menu backdrop (filtered out in demo builds).
+- **Debug and tooling:** `-crazy_world`, `-hash_trace` and `PROFILING` (disabled in demo builds).
+
+### Demo rules and compatibility
+
+- **Achievements (13 of 19):** local and Steam expose the same keys — `found_town`, `five_towns`, `first_milestone`, `first_tech`, `all_branches`, `first_war`, `first_peace`, `first_order`, `siege_breaker`, `town_hall_fallen`, `win_match`, `untouched_crown`, `hundred_hearths`; the reserved six are hidden from the list and never synced.
+- **Learned AI:** demo builds embed the compile-time `RL_DEMO_POLICIES` list in `learned_brain.odin` (default `models/demo/balanced.policy` and `models/demo/defensive.policy`; folder prefix overridable with `-define:DEMO_POLICY_DIR=...`) and need no `models/` folder beside the executable. The full game keeps scanning `models/` (or `-define:RL_POLICY_DIR=...`) at runtime.
+- **Saves:** demo saves load in the full game. Saves containing content or settings outside the demo cap (spectator or more than two realms, a map larger than `STANDARD`, era beyond 2, tech tier beyond 3, or non-demo units/buildings) are rejected by the demo.
 
 ## Languages
 - Bundled languages: English, Español, Français, Deutsch, Italiano, Português, Polski, Українська, Türkçe, Nederlands, Svenska, Dansk, Norsk.

@@ -112,7 +112,7 @@ START MATCH	STARTA MATCH
 CANCEL	AVBRYT
 At least one ready remote player is required.	Minst en redo fjärrspelare krävs.
 WAITING FOR HOST	VÄNTAR PÅ VÄRD
-CATCHING UP	HÄMTAR IGEN
+CATCHING UP	HÄMTAR IN
 The match begins when the host starts it.	Matchen börjar när värden startar den.
 Replaying the match history...	Spelar upp matchhistoriken...
 Waiting for remote players through the relay.	Väntar på fjärrspelare via reläet.
@@ -169,7 +169,7 @@ HIDE FULL	DÖLJ FULLA
 %s   %d/%d	%s   %d/%d
 %s founded	%s grundad
 %s lost	%s förlorad
-%s under attack	%s under attack
+%s under attack	%s attackeras
 Enemy spotted: %s	Fiende upptäckt: %s
 %s milestone ready	%s milstolpe redo
 War declared on %s	Krig förklarat mot %s
@@ -263,7 +263,7 @@ Growth	Tillväxt
 Health	Hälsa
 Citizens	Medborgare
 Guards	Vakter
-Order	Ordning
+Order	Order
 Orders	Order
 Task	Uppgift
 Ability	Förmåga
@@ -385,7 +385,7 @@ Siege Tremor	Belägringsskakning
 Starfall	Stjärnfall
 Blockade	Blockad
 For ten breaths the sky falls, and the chosen ground is no longer ground.	I tio andetag faller himlen, och den valda marken är inte längre mark.
-No sail, no grain, no water. A coastal town is slowly squeezed into silence.	Ingen segel, inget korn, inget vatten. En kuststad kläms långsamt till tystnad.
+No sail, no grain, no water. A coastal town is slowly squeezed into silence.	Inget segel, inget korn, inget vatten. En kuststad kläms långsamt till tystnad.
 The air turns to glass. For a while, everything beneath it belongs to winter.	Luften förvandlas till glas. En tid tillhör allt därunder vintern.
 The land remembers old fractures. Walls and towers forget why they stood.	Marken minns gamla sprickor. Murar och torn glömmer varför de stod.
 A star is asked to come down. It does not stop to choose what it strikes.	En stjärna ombeds komma ner. Den stannar inte för att välja vad den träffar.
@@ -425,7 +425,7 @@ A reward is waiting.	En belöning väntar.
 %s reloading  -  wait for a ready source	%s laddar om  -  vänta på en redo källa
 5 - complete	5 - klar
 A bargain with the river. It grants passage, but never forgets the current.	En överenskommelse med floden. Den ger passage men glömmer aldrig strömmen.
-A buried giant of iron. At its keepers' word the sky falls on a chosen field.	En begravd jätte av järn. På sina väktares ord faller himlen över en vald åker.
+A buried giant of iron. At its keepers' word the sky falls on a chosen field.	En begravd jätte av järn. På dess väktares ord faller himlen över en vald åker.
 A crouched iron throat. It speaks rarely, and the walls listen.	En hopkrupen järnstrupe. Den talar sällan, och murarna lyssnar.
 A green breath settles and stays. It does not care whose lungs it finds.	En grön andhämtning lägger sig och stannar. Den bryr sig inte om vilka lungor den finner.
 A hall of borrowed fire. Its scholars train mages and call down a Glacier Shell.	En sal av lånad eld. Dess lärda utbildar magiker och kallar ner en glaciärgranat.
@@ -493,7 +493,7 @@ Needs %s	Behöver %s
 Next %d in %ds	Nästa %d om %ds
 Next era	Nästa era
 Next ready in %ds  -  %d built	Nästa redo om %ds  -  %d byggda
-No sign above the door. Inside, knives learn manners and rogues learn silence.	Inget skylt över dörren. Där inne lär sig knivarna skick och skurkarna lär sig tystnad.
+No sign above the door. Inside, knives learn manners and rogues learn silence.	Ingen skylt över dörren. Där inne lär sig knivarna skick och skurkarna lär sig tystnad.
 None	Ingen
 ORDER	ORDER
 ORDERS	ORDER
@@ -518,7 +518,7 @@ Siegecraft	Belägringskonst
 Stone-singers of the guild. They raise walls and mend what fire and war undo.	Gillets stensångare. De reser murar och lagar det som eld och krig förstör.
 Strike  %.1fs	Nedslag  %.1fs
 Strike in %ds	Nedslag om %ds
-The first hall of a swallowed town. Its district feeds the greater town that took it.	Den första hallen i en uppslukad stad. Dess distrikt när den större stad som tog den.
+The first hall of a swallowed town. Its district feeds the greater town that took it.	Den första hallen i en uppslukad stad. Dess distrikt när den större staden som tog den.
 The realm's hands. They raise homes, carry water and keep the old hearths burning.	Rikets händer. De reser hem, bär vatten och håller de gamla härdarna brinnande.
 Town Aegis absorbs up to %d%% of the strike.	Stadens egid absorberar upp till %d%% av nedslaget.
 Town Milestone	Stadsmilstolpe
@@ -534,13 +534,13 @@ CONTROLS	STYRNING
 GAMEPAD	HANDKONTROLL
 CURSOR SPEED	MARKÖRHASTIGHET
 CAMERA SPEED	KAMERHASTIGHET
-STICK DEADZONE	SPADSDÖDZON
+STICK DEADZONE	SPAKDÖDZON
 Gamepad and control settings.	Handkontrolls- och styrningsinställningar.
 Graphics, audio and control settings.	Grafik-, ljud- och styrningsinställningar.
 GAMEPAD CONTROLS	HANDKONTROLLSTYRNING
 KEYBOARD & MOUSE	TANGENTBORD & MUS
-LEFT STICK  Camera	VÄNSTER SPAD  Kamera
-RIGHT STICK  Cursor	HÖGER SPAD  Markör
+LEFT STICK  Camera	VÄNSTER SPAK  Kamera
+RIGHT STICK  Cursor	HÖGER SPAK  Markör
 TRIGGERS  Zoom	AVTRYCKARE  Zoom
 A  Select / confirm	A  Välj / bekräfta
 B  Back / cancel	B  Tillbaka / avbryt
@@ -553,7 +553,7 @@ RIGHT CLICK  Inspect	HÖGERKLICK  Granska
 MIDDLE DRAG  Pan	MITTENDRAG  Panorera
 ENTER/ESC  Confirm/Back	ENTER/ESC  Bekräfta/Tillbaka
 SHIFT  x10 conversion	SHIFT  x10 omvandling
-Right stick  Cursor   A  Select   B  Back	Höger spad  Markör   A  Välj   B  Tillbaka
+Right stick  Cursor   A  Select   B  Back	Höger spak  Markör   A  Välj   B  Tillbaka
 ACHIEVEMENTS	PRESTATIONER
 ACHIEVEMENT UNLOCKED	PRESTATION UPPLÅST
 UNLOCKED	UPPLÅST

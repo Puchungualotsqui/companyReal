@@ -350,7 +350,7 @@ Coastal Boats	Bateaux côtiers
 Fishing Flotillas	Flottilles de pêche
 Sea Power	Puissance navale
 Harbors can close a rival coast and starve it into silence.	Les ports peuvent fermer une côte rivale et l'affamer jusqu'au silence.
-A harbor opens the coast: wood, far sight and cheaper charters.	Un port ouvre la côte : bois, vue lointaine et affrètements moins chers.
+A harbor opens the coast: wood, far sight and cheaper charters.	Un port ouvre la côte : bois, vue lointaine et chartes moins chères.
 A raft of masts and ledgers. It watches the coast, trades, and strangles rivals.	Un radeau de mâts et de registres. Il surveille la côte, commerce et étrangle les rivaux.
 Patient nets return full: coastal food +20%, water +15%.	Des filets patients reviennent pleins : nourriture côtière +20 %, eau +15 %.
 War learns to swim; military units may cross water.	La guerre apprend à nager ; les unités militaires peuvent traverser l'eau.
@@ -423,7 +423,7 @@ A reward is waiting.	Une récompense vous attend.
 %s  -  impact in %.1fs	%s  -  impact dans %.1fs
 %s  Day %d  %02dh	%s  Jour %d  %02dh
 %s reloading  -  wait for a ready source	%s se recharge  -  attendez une source prête
-5 - complete	5 - complet
+5 - complete	5 - complète
 A bargain with the river. It grants passage, but never forgets the current.	Un marché avec le fleuve. Il accorde le passage, mais n'oublie jamais le courant.
 A buried giant of iron. At its keepers' word the sky falls on a chosen field.	Un géant de fer enterré. Au mot de ses gardiens, le ciel tombe sur un champ choisi.
 A crouched iron throat. It speaks rarely, and the walls listen.	Une gorge de fer accroupie. Elle parle rarement, et les murs écoutent.
@@ -452,7 +452,7 @@ CHOOSE A PATH	CHOISIR UNE VOIE
 CROWN %d	COURONNE %d
 Cancel	Annuler
 Catapults, cannons and patient ruin.	Catapultes, canons et ruine patiente.
-Charters	Affrètements
+Charters	Chartes
 Chilled	Gelé
 Clearing ground  %d%%	Défrichement  %d%%
 Click an adjacent era 5 town  -  %d wood  -  Esc to cancel	Cliquez sur une ville adjacente de l'ère 5  -  %d bois  -  Échap pour annuler
@@ -518,7 +518,7 @@ Siegecraft	Art du siège
 Stone-singers of the guild. They raise walls and mend what fire and war undo.	Chantres de la pierre de la guilde. Ils élèvent des murs et réparent ce que le feu et la guerre défont.
 Strike  %.1fs	Frappe  %.1fs
 Strike in %ds	Frappe dans %ds
-The first hall of a swallowed town. Its district feeds the greater town that took it.	Le premier hôtel d'une ville absorbée. Son quartier nourrit la plus grande ville qui l'a prise.
+The first hall of a swallowed town. Its district feeds the greater town that took it.	Le premier hôtel de ville d'une ville absorbée. Son quartier nourrit la plus grande ville qui l'a prise.
 The realm's hands. They raise homes, carry water and keep the old hearths burning.	Les mains du royaume. Ils bâtissent des maisons, portent l'eau et entretiennent les vieux foyers.
 Town Aegis absorbs up to %d%% of the strike.	L'Égide de la ville absorbe jusqu'à %d%% de la frappe.
 Town Milestone	Jalon de ville

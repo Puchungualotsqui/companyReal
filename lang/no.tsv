@@ -41,7 +41,7 @@ REMOTE	FJERN
 AI	KI
 ADD PLAYER	LEGG TIL SPILLER
 START GAME	START SPILL
-A match needs at least two realms.	En kamp trenger minst to riker.
+A match needs at least two realms.	Et parti trenger minst to riker.
 Mark a seat REMOTE to host online.	Merk et sete som FJERN for å være vert på nett.
 Spectating has no colour.	Tilskuermodus har ingen farge.
 CONTINENTS	KONTINENTER
@@ -114,7 +114,7 @@ At least one ready remote player is required.	Minst én klar ekstern spiller kre
 WAITING FOR HOST	VENTER PÅ VERTEN
 CATCHING UP	HENTER INN
 The match begins when the host starts it.	Partiet begynner når verten starter det.
-Replaying the match history...	Spiller av kamphistorikken på nytt...
+Replaying the match history...	Spiller av partihistorikken på nytt...
 Waiting for remote players through the relay.	Venter på eksterne spillere via reléet.
 REMOTE PLAYERS  %d / %d	EKSTERNE SPILLERE  %d / %d
 Other players join from Join Game. AI runs on this host.	Andre spillere blir med via Bli med i spill. KI-en kjører hos denne verten.
@@ -310,8 +310,8 @@ CONSTRUCTION SITES	BYGGEPLASSER
 FOUND	GRUNNLEGG
 FOUND TOWN	GRUNNLEGG BY
 BUILD	BYGG
-ATTACK	ANGREP
-DEFEND	FORVAR
+ATTACK	ANGRIP
+DEFEND	FORSVAR
 FUSE	SLÅ SAMMEN
 ESC  PAUSE	ESC  PAUSE
 SURVEY ON	TOPOGRAFI PÅ
@@ -350,7 +350,7 @@ Coastal Boats	Kystbåter
 Fishing Flotillas	Fiskeflåter
 Sea Power	Sjømakt
 Harbors can close a rival coast and starve it into silence.	Havner kan stenge en rivaliserende kyst og sulte den til taushet.
-A harbor opens the coast: wood, far sight and cheaper charters.	En havn åpner kysten: tømmer, fjernutsyn og billigere fraktavtaler.
+A harbor opens the coast: wood, far sight and cheaper charters.	En havn åpner kysten: tømmer, fjernutsyn og billigere grunnleggingsrettigheter.
 A raft of masts and ledgers. It watches the coast, trades, and strangles rivals.	En flåte av master og regnskapsbøker. Den våker over kysten, handler og kveler rivaler.
 Patient nets return full: coastal food +20%, water +15%.	Tålmodige garn fylles: kystmat +20 %, vann +15 %.
 War learns to swim; military units may cross water.	Krigen lærer å svømme; militære enheter kan krysse vann.
@@ -452,7 +452,7 @@ CHOOSE A PATH	VELG EN VEI
 CROWN %d	KRONE %d
 Cancel	Avbryt
 Catapults, cannons and patient ruin.	Katapulter, kanoner og tålmodig undergang.
-Charters	Fraktavtaler
+Charters	Grunnleggingsrettigheter
 Chilled	Nedkjølt
 Clearing ground  %d%%	Rydder grunn  %d%%
 Click an adjacent era 5 town  -  %d wood  -  Esc to cancel	Klikk på en tilstøtende by i æra 5  -  %d tømmer  -  Esc for å avbryte
@@ -497,7 +497,7 @@ No sign above the door. Inside, knives learn manners and rogues learn silence.	I
 None	Ingen
 ORDER	ORDRE
 ORDERS	ORDRER
-Oath-bound riders in old iron. Their charge breaks lines and old certainties alike.	Edsbundne ryttere i gammelt jern. Sjokket deres bryter linjer og gamle vissheter.
+Oath-bound riders in old iron. Their charge breaks lines and old certainties alike.	Edsbundne ryttere i gammelt jern. Stormløpet deres bryter linjer og gamle vissheter.
 PLAYER	SPILLER
 Place %s  -  right click to stop	Plasser %s  -  høyreklikk for å stoppe
 Poison: losing health and dealing less damage.	Gift: mister helse og gjør mindre skade.
@@ -622,7 +622,7 @@ Ash	Aske
 Lava	Lava
 Scorched	Svidd
 Silted	Tilslammet
-Parched	Utørket
+Parched	Uttørket
 Frozen	Frosset
 Volcanic	Vulkansk
 Fractured	Oppsprukket

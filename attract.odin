@@ -194,17 +194,24 @@ AttractDevelopTown :: proc(w: ^World, kingdom, townSlot: int) {
 		option := (townSlot+town.milestonesChosen)%2
 		_ = TownChooseMilestone(w, kingdom, townSlot, option)
 	}
-	for kind in BuildingKind do town.unlockedBuildings |= {kind}
-	for kind in UnitKind do town.unlockedUnits |= {kind}
+	when DEMO {
+		town.unlockedBuildings = DEMO_ALLOWED_BUILDINGS
+		town.unlockedUnits = DEMO_ALLOWED_UNITS
+	} else {
+		for kind in BuildingKind do town.unlockedBuildings |= {kind}
+		for kind in UnitKind do town.unlockedUnits |= {kind}
+	}
 	town.waterAccessCached = false
 	town.coastalCached = false
 	sequence := kingdom*TOWN_CAPACITY*97+townSlot*37
 	for plan in ATTRACT_BUILDING_PLAN {
+		if !BuildingDemoAllowed(plan.kind) do continue
 		for _ in 0..<plan.count {
 			CrazyWorldPlaceBuilding(w, kingdom, townSlot, plan.kind, &sequence)
 		}
 	}
 	for plan in ATTRACT_UNIT_PLAN {
+		if !UnitDemoAllowed(plan.kind) do continue
 		CrazyWorldSpawnUnitKind(w, kingdom, townSlot, plan.kind, plan.count)
 	}
 }
@@ -287,6 +294,7 @@ AttractSpawnWarband :: proc(
 	centerX, centerY, minRadius, maxRadius: f32,
 ) {
 	for plan in ATTRACT_VANGUARD_PLAN {
+		if !UnitDemoAllowed(plan.kind) do continue
 		AttractSpawnUnitsAround(
 			w,
 			kingdom,

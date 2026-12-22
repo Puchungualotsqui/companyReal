@@ -134,6 +134,14 @@ CrownTechTier :: proc(tech: CrownTech) -> int {
 	return CROWN_TECH_DEFS[tech].tier
 }
 
+// Demo builds cap research at the tech tier that matches their era cap.
+CrownTechAllowed :: proc(tech: CrownTech) -> bool {
+	when DEMO {
+		return CrownTechTier(tech) <= DEMO_MAX_CROWN_TECH_TIER
+	}
+	return true
+}
+
 CrownTechCost :: proc(tech: CrownTech) -> int {
 	return CROWN_TECH_DEFS[tech].cost
 }
@@ -223,6 +231,7 @@ KingdomUnlockTech :: proc(w: ^World, kingdom: int, tech: CrownTech) -> bool {
 
 KingdomCanUnlockTech :: proc(w: ^World, kingdom: int, tech: CrownTech) -> bool {
 	if kingdom < 0 || kingdom >= KINGDOMS_CAPACITY || !w.kingdomUsed[kingdom] do return false
+	if !CrownTechAllowed(tech) do return false
 	if KingdomHasTech(w, kingdom, tech) do return false
 	if previous, hasPrevious := CrownTechPrevious(tech); hasPrevious {
 		if !KingdomHasTech(w, kingdom, previous) do return false

@@ -57,7 +57,7 @@ SAVE	GUARDAR
 OVERWRITE	SOBRESCRIBIR
 DELETE	ELIMINAR
 CONFIRM?	¿SEGURO?
-EMPTY	VACÍO
+EMPTY	VACÍA
 DAMAGED	DAÑADA
 NEWER VERSION	VERSIÓN NUEVA
 INCOMPATIBLE	INCOMPATIBLE
@@ -174,7 +174,7 @@ HIDE FULL	OCULTAR LLENAS
 %s under attack	%s bajo ataque
 Enemy spotted: %s	Enemigo avistado: %s
 %s milestone ready	%s hito listo
-War declared on %s	%s declaró la guerra
+War declared on %s	Se declaró la guerra a %s
 Peace with %s	Paz con %s
 Crown Insight +%d	Perspicacia de la Corona +%d
 %s +%d villager	%s +%d aldeano
@@ -352,7 +352,7 @@ Coastal Boats	Barcos costeros
 Fishing Flotillas	Flotillas pesqueras
 Sea Power	Poder naval
 Harbors can close a rival coast and starve it into silence.	Los puertos pueden cerrar la costa rival y matarla de hambre en silencio.
-A harbor opens the coast: wood, far sight and cheaper charters.	Un puerto abre la costa: madera, vista lejana y fletes más baratos.
+A harbor opens the coast: wood, far sight and cheaper charters.	Un puerto abre la costa: madera, vista lejana y cartas de fundación más baratas.
 A raft of masts and ledgers. It watches the coast, trades, and strangles rivals.	Una balsa de mástiles y libros. Vigila la costa, comercia y estrangula a los rivales.
 Patient nets return full: coastal food +20%, water +15%.	Las redes pacientes vuelven llenas: comida costera +20 %, agua +15 %.
 War learns to swim; military units may cross water.	La guerra aprende a nadar; las unidades militares pueden cruzar el agua.
@@ -425,7 +425,7 @@ A reward is waiting.	Te espera una recompensa.
 %s  -  impact in %.1fs	%s  -  impacto en %.1fs
 %s  Day %d  %02dh	%s  Día %d  %02dh
 %s reloading  -  wait for a ready source	%s recargando  -  espera una fuente lista
-5 - complete	5 - completo
+5 - complete	5 - completa
 A bargain with the river. It grants passage, but never forgets the current.	Un pacto con el río. Concede el paso, pero nunca olvida la corriente.
 A buried giant of iron. At its keepers' word the sky falls on a chosen field.	Un gigante de hierro enterrado. A la orden de sus guardianes, el cielo cae sobre un campo elegido.
 A crouched iron throat. It speaks rarely, and the walls listen.	Una garganta de hierro agazapada. Habla pocas veces, y los muros escuchan.
@@ -454,7 +454,7 @@ CHOOSE A PATH	ELIGE UN CAMINO
 CROWN %d	CORONA %d
 Cancel	Cancelar
 Catapults, cannons and patient ruin.	Catapultas, cañones y ruina paciente.
-Charters	Fletes
+Charters	Cartas de fundación
 Chilled	Helado
 Clearing ground  %d%%	Despejando terreno  %d%%
 Click an adjacent era 5 town  -  %d wood  -  Esc to cancel	Haz clic en una ciudad adyacente de era 5  -  %d madera  -  Esc para cancelar
@@ -520,7 +520,7 @@ Siegecraft	Arte de asedio
 Stone-singers of the guild. They raise walls and mend what fire and war undo.	Cantores de piedra del gremio. Alzan muros y reparan lo que el fuego y la guerra deshacen.
 Strike  %.1fs	Impacto  %.1fs
 Strike in %ds	Impacto en %ds
-The first hall of a swallowed town. Its district feeds the greater town that took it.	El primer salón de una ciudad absorbida. Su distrito alimenta a la ciudad mayor que la tomó.
+The first hall of a swallowed town. Its district feeds the greater town that took it.	El primer ayuntamiento de una ciudad absorbida. Su distrito alimenta a la ciudad mayor que la tomó.
 The realm's hands. They raise homes, carry water and keep the old hearths burning.	Las manos del reino. Levantan casas, acarrean agua y mantienen encendidos los viejos hogares.
 Town Aegis absorbs up to %d%% of the strike.	La Égida de la ciudad absorbe hasta un %d%% del golpe.
 Town Milestone	Hito de ciudad

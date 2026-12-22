@@ -366,6 +366,7 @@ when STEAM {
 	}
 
 	SteamAchievementUnlock :: proc(id: AchievementID) {
+		if !AchievementAvailable(id) do return
 		if !steamState.ready do return
 		buffer: [STEAM_ACHIEVEMENT_NAME_MAX]u8
 		key := SteamAchievementKey(id, buffer[:])
@@ -382,6 +383,7 @@ when STEAM {
 		store := false
 		buffer: [STEAM_ACHIEVEMENT_NAME_MAX]u8
 		for id in AchievementID {
+			if !AchievementAvailable(id) do continue
 			key := SteamAchievementKey(id, buffer[:])
 			achieved: bool
 			if !steam.UserStats_GetAchievement(stats, key, &achieved) do continue

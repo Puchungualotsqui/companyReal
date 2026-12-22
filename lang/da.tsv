@@ -263,7 +263,7 @@ Growth	Vækst
 Health	Helbred
 Citizens	Borgere
 Guards	Vogtere
-Order	Orden
+Order	Ordre
 Orders	Ordrer
 Task	Opgave
 Ability	Evne
@@ -350,7 +350,7 @@ Coastal Boats	Kystbåde
 Fishing Flotillas	Fiskeflotiller
 Sea Power	Sømagt
 Harbors can close a rival coast and starve it into silence.	Havne kan lukke en rivaliserende kyst og sulte den til tavshed.
-A harbor opens the coast: wood, far sight and cheaper charters.	En havn åbner kysten: træ, vidt udsyn og billigere befragtninger.
+A harbor opens the coast: wood, far sight and cheaper charters.	En havn åbner kysten: træ, vidt udsyn og billigere byprivilegier.
 A raft of masts and ledgers. It watches the coast, trades, and strangles rivals.	En tømmerflåde af master og regnskabsbøger. Den vogter kysten, handler og kvæler rivaler.
 Patient nets return full: coastal food +20%, water +15%.	Tålmodige net kommer fulde hjem: kystmad +20%, vand +15%.
 War learns to swim; military units may cross water.	Krigen lærer at svømme; militære enheder må krydse vand.
@@ -415,7 +415,7 @@ Choose a combat building  -  Esc to cancel	Vælg en kampbygning  -  Esc for at a
 Choose another town	Vælg en anden by
 A reward is waiting.	En belønning venter.
 %d orders  -  garrison %d%%	%d ordrer  -  garnison %d%%
-%d sites	%d pladser
+%d sites	%d byggepladser
 %d villagers	%d landsbyboere
 %s  -  %s  -  %d citizens  -  reward %d of %d	%s  -  %s  -  %d borgere  -  belønning %d af %d
 %s  -  active %.0fs	%s  -  aktiv %.0fs
@@ -425,7 +425,7 @@ A reward is waiting.	En belønning venter.
 %s reloading  -  wait for a ready source	%s genlader  -  vent på en klar kilde
 5 - complete	5 - komplet
 A bargain with the river. It grants passage, but never forgets the current.	En pagt med floden. Den giver passage, men glemmer aldrig strømmen.
-A buried giant of iron. At its keepers' word the sky falls on a chosen field.	En begravet kæmpe af jern. På sine vogteres ord falder himlen over en valgt mark.
+A buried giant of iron. At its keepers' word the sky falls on a chosen field.	En begravet kæmpe af jern. På dens vogteres ord falder himlen over en valgt mark.
 A crouched iron throat. It speaks rarely, and the walls listen.	En sammenkrøbet jernstrupe. Den taler sjældent, og murene lytter.
 A green breath settles and stays. It does not care whose lungs it finds.	Et grønt åndedrag sætter sig og bliver. Det er ligeglad med, hvis lunger det finder.
 A hall of borrowed fire. Its scholars train mages and call down a Glacier Shell.	En sal af lånt ild. Dens lærde træner magikere og nedkalder et Gletsjerprojektil.
@@ -452,7 +452,7 @@ CHOOSE A PATH	VÆLG EN VEJ
 CROWN %d	KRONE %d
 Cancel	Annuller
 Catapults, cannons and patient ruin.	Katapulter, kanoner og tålmodig ødelæggelse.
-Charters	Befragtninger
+Charters	Byprivilegier
 Chilled	Nedkølet
 Clearing ground  %d%%	Rydder grund  %d%%
 Click an adjacent era 5 town  -  %d wood  -  Esc to cancel	Klik på en tilstødende æra 5-by  -  %d træ  -  Esc for at annullere
@@ -466,7 +466,7 @@ Crop Rotation	Sædskifte
 Crown Insight: %d	Kroneindsigt: %d
 Defend  %s	Forsvar  %s
 Era	Æra
-Every hand called at once: CombatBuilder conversions 50% faster.	Alle hænder kaldt på én gang: CombatBuilder-konverteringer 50% hurtigere.
+Every hand called at once: CombatBuilder conversions 50% faster.	Alle hænder kaldt på én gang: Kampbygger-konverteringer 50% hurtigere.
 Every name written twice: conversions complete 20% faster.	Hvert navn skrevet to gange: konverteringer fuldføres 20% hurtigere.
 Every path remembers the footfall: +10% speed, 30% faster paths.	Hver sti husker fodtrinnet: +10% hastighed, 30% hurtigere stier.
 Explorers, roads and bridges that bind realms.	Udforskere, veje og broer, der binder riger sammen.
@@ -495,7 +495,7 @@ Next era	Næste æra
 Next ready in %ds  -  %d built	Næste klar om %ds  -  %d bygget
 No sign above the door. Inside, knives learn manners and rogues learn silence.	Intet skilt over døren. Indenfor lærer knive manerer, og slyngler lærer tavshed.
 None	Ingen
-ORDER	ORDEN
+ORDER	ORDRE
 ORDERS	ORDRER
 Oath-bound riders in old iron. Their charge breaks lines and old certainties alike.	Edbundne ryttere i gammelt jern. Deres rytterangreb bryder både linjer og gamle sandheder.
 PLAYER	SPILLER
@@ -518,11 +518,11 @@ Siegecraft	Belejringskunst
 Stone-singers of the guild. They raise walls and mend what fire and war undo.	Lavets stensangere. De rejser mure og reparerer, hvad ild og krig ødelægger.
 Strike  %.1fs	Nedslag  %.1fs
 Strike in %ds	Nedslag om %ds
-The first hall of a swallowed town. Its district feeds the greater town that took it.	Den første sal i en opslugen by. Dens distrikt brødføder den større by, som tog den.
+The first hall of a swallowed town. Its district feeds the greater town that took it.	Den første sal i en opslugt by. Dens distrikt brødføder den større by, som tog den.
 The realm's hands. They raise homes, carry water and keep the old hearths burning.	Rigets hænder. De rejser hjem, bærer vand og holder de gamle ildsteder tændt.
 Town Aegis absorbs up to %d%% of the strike.	Byens Ægide absorberer op til %d%% af nedslaget.
 Town Milestone	Bymilepæl
-Turtle-riders, salt pens and sea bridges.	Skildpadderyttere, saltefolde og havsbroer.
+Turtle-riders, salt pens and sea bridges.	Skildpadderyttere, saltfolde og havsbroer.
 Uses the nearest ready source.	Bruger den nærmeste klare kilde.
 Veteran masons who answer siege with stone.	Veteranmurere, der besvarer belejring med sten.
 WORKS	VÆRKER
@@ -576,15 +576,15 @@ Unlock a Crown technology.	Lås en Kroneteknologi op.
 Five Pillars	Fem søjler
 Unlock a technology in every Crown branch.	Lås en teknologi op i hver Krone-gren.
 Crown Complete	Kronen fuldendt
-Research every Crown technology.	Forsk alle Kroneteknologier.
+Research every Crown technology.	Forsk i alle Kroneteknologier.
 Crown of Ages	Ærernes krone
 Lead a town to the final era.	Før en by til den sidste æra.
-Cry Havoc	Råb hævn
+Cry Havoc	Råb kaos
 Declare war on another realm.	Erklær krig mod et andet rige.
 A Quiet Crown	En stille krone
 Make peace with a rival realm.	Slut fred med et rivaliserende rige.
 By Royal Decree	Ved kongeligt dekret
-Fire an Order ability.	Affyr en Ordens-evne.
+Fire an Order ability.	Affyr en ordre-evne.
 Breaking Stone	Stenbryder
 Destroy an enemy building with a siege unit.	Ødelæg en fjendtlig bygning med en belejringsenhed.
 Heads Will Roll	Hoveder vil rulle

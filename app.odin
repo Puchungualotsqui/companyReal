@@ -89,13 +89,24 @@ AppMapSize :: struct {
 	tiles: int,
 }
 
-APP_MAP_SIZES := [3]AppMapSize {
-	{"SMALL", 512},
-	{"STANDARD", 768},
-	{"LARGE", 1024},
+when DEMO {
+	APP_MAP_SIZES := [DEMO_MAP_SIZE_COUNT]AppMapSize {
+		{"SMALL", 512},
+		{"STANDARD", 768},
+	}
+	APP_MAX_PLAYERS :: DEMO_MAX_PLAYERS
+	APP_DEFAULT_PLAYERS :: DEMO_MAX_PLAYERS
+	APP_DEFAULT_MAP_SIZE_INDEX :: 1
+} else {
+	APP_MAP_SIZES := [3]AppMapSize {
+		{"SMALL", 512},
+		{"STANDARD", 768},
+		{"LARGE", 1024},
+	}
+	APP_MAX_PLAYERS :: 4
+	APP_DEFAULT_PLAYERS :: 3
+	APP_DEFAULT_MAP_SIZE_INDEX :: 2
 }
-
-APP_MAX_PLAYERS :: 4
 
 when MULTIPLAYER {
 	RESYNC_JOB_BUDGET_NS :: u64(6_000_000)
@@ -226,9 +237,9 @@ AppInit :: proc() -> App {
 		state = state,
 		options = options,
 		config = NewGameConfig{
-			playerCount = 3,
+			playerCount = APP_DEFAULT_PLAYERS,
 			colorIndex = 0,
-			mapSizeIndex = 2,
+			mapSizeIndex = APP_DEFAULT_MAP_SIZE_INDEX,
 			generationKind = .Continents,
 			seed = AppNewSeed(),
 		},
@@ -468,7 +479,11 @@ AppStartGame :: proc(app: ^App) -> bool {
 		WorldCrazyWorldPopulate(world)
 	}
 
-	localKingdom := app.config.spectator ? -1 : 0
+	spectator := app.config.spectator
+	when DEMO {
+		spectator = false
+	}
+	localKingdom := spectator ? -1 : 0
 	// Remote seats are only filled once players join the host lobby.
 	localMask: bit_set[0..<KINGDOMS_CAPACITY]
 	if localKingdom >= 0 do localMask += {localKingdom}
@@ -477,7 +492,7 @@ AppStartGame :: proc(app: ^App) -> bool {
 	]
 	AssignKingdomColors(localKingdom, localColor, &world.kingdomColors)
 	// Non-human kingdoms get a random AI brain from the match seed.
-	WorldConfigureGame(world, localMask, localKingdom, app.config.spectator)
+	WorldConfigureGame(world, localMask, localKingdom, spectator)
 	// The host owns every AI brain, including learned policies.
 	WorldInstallLearnedBrains(world)
 	FogUpdate(world)
@@ -1731,6 +1746,14 @@ AppLoadSave :: proc(app: ^App, slot: int) {
 		AppSetStatus(app, SaveStatusMessage(status))
 		return
 	}
+	when DEMO {
+		if !DemoWorldAllowed(world) {
+			WorldDeinit(world)
+			free(world)
+			AppSetStatus(app, "This save was made with the full game.")
+			return
+		}
+	}
 	AppAdoptWorld(app, world, header)
 	AppSetNotice(app, "Game loaded.", 3.0)
 }
@@ -1740,6 +1763,14 @@ AppLoadAutosave :: proc(app: ^App, seed: u64) {
 	if status != .Ok {
 		AppSetStatus(app, SaveStatusMessage(status))
 		return
+	}
+	when DEMO {
+		if !DemoWorldAllowed(world) {
+			WorldDeinit(world)
+			free(world)
+			AppSetStatus(app, "This save was made with the full game.")
+			return
+		}
 	}
 	AppAdoptWorld(app, world, header)
 	AppSetNotice(app, "Game loaded.", 3.0)
@@ -1847,6 +1878,9 @@ AppSetupCanStart :: proc(config: NewGameConfig) -> bool {
 }
 
 AppSetupToggleSpectator :: proc(config: ^NewGameConfig) {
+	when DEMO {
+		return
+	}
 	config.spectator = !config.spectator
 	if config.playerCount < 1 do config.playerCount = 1
 	if config.spectator {
@@ -2356,8 +2390,13 @@ AppMenuClicked :: proc(rect: rl.Rectangle, enabled: bool) -> bool {
 
 // --- result / spectator overlays -------------------------------------------
 
-APP_RESULT_PANEL_EXTRA :: f32(54)
-APP_RESULT_LABELS := [3]cstring{"CONTINUE WATCHING", "NEW GAME", "MAIN MENU"}
+when DEMO {
+	APP_RESULT_PANEL_EXTRA :: f32(0)
+	APP_RESULT_LABELS := [2]cstring{"NEW GAME", "MAIN MENU"}
+} else {
+	APP_RESULT_PANEL_EXTRA :: f32(54)
+	APP_RESULT_LABELS := [3]cstring{"CONTINUE WATCHING", "NEW GAME", "MAIN MENU"}
+}
 
 AppResultOverlayUpdate :: proc(app: ^App) {
 	count := len(APP_RESULT_LABELS)
@@ -2375,15 +2414,24 @@ AppResultOverlayUpdate :: proc(app: ^App) {
 	if choice < 0 do return
 	AudioPlayClick()
 	app.menu.focus = 0
-	switch choice {
-	case 0:
-		AppContinueSpectating(app)
-	case 1:
+	when DEMO {
 		AppEndGame(app)
-		app.state = .NewGame
-	case 2:
-		AppEndGame(app)
-		app.state = .MainMenu
+		if choice == 0 {
+			app.state = .NewGame
+		} else {
+			app.state = .MainMenu
+		}
+	} else {
+		switch choice {
+		case 0:
+			AppContinueSpectating(app)
+		case 1:
+			AppEndGame(app)
+			app.state = .NewGame
+		case 2:
+			AppEndGame(app)
+			app.state = .MainMenu
+		}
 	}
 }
 
@@ -2948,19 +2996,21 @@ AppDrawResultOverlay :: proc(app: ^App) {
 	for label, index in APP_RESULT_LABELS {
 		MenuButton(MenuOverlayItemRect(panel, index), label, app.menu.focus == index)
 	}
-	MenuTextCentered(
-		"Continue watching hands every kingdom",
-		panel.x+panel.width*0.5,
-		panel.y+316*s,
-		16*s,
-		UI_COLOR_DIM,
-	)
-	MenuTextCentered(
-		"to the AI and reveals the map.",
-		panel.x+panel.width*0.5,
-		panel.y+336*s,
-		16*s,
-		UI_COLOR_DIM,
-	)
+	when !DEMO {
+		MenuTextCentered(
+			"Continue watching hands every kingdom",
+			panel.x+panel.width*0.5,
+			panel.y+316*s,
+			16*s,
+			UI_COLOR_DIM,
+		)
+		MenuTextCentered(
+			"to the AI and reveals the map.",
+			panel.x+panel.width*0.5,
+			panel.y+336*s,
+			16*s,
+			UI_COLOR_DIM,
+		)
+	}
 }
 

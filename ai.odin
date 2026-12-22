@@ -773,7 +773,7 @@ AIChooseMilestoneOption :: proc(
 	brain: ^AIBrain,
 ) -> int {
 	town := &w.kingdoms[kingdom].towns[townSlot]
-	if town.milestonesChosen >= TOWN_MILESTONE_TIER_COUNT do return 0
+	if town.milestonesChosen >= TOWN_MILESTONE_LIMIT do return 0
 
 	optionA := TOWN_ERA_REWARDS[town.milestonesChosen][0]
 	optionB := TOWN_ERA_REWARDS[town.milestonesChosen][1]

@@ -12,7 +12,9 @@ CommandLineFlagPresent :: proc(flag: string) -> bool {
 }
 
 main :: proc() {
-	if HashTraceRun() do return
+	when !DEMO {
+		if HashTraceRun() do return
+	}
 
 	rl.SetConfigFlags({.WINDOW_RESIZABLE})
 	rl.InitWindow(1280, 800, "Compania Real")
@@ -29,15 +31,17 @@ main :: proc() {
 	app := AppInit()
 	InputInit()
 	defer InputDeinit()
-	crazyWorld := CommandLineFlagPresent(CRAZY_WORLD_FLAG)
-	if crazyWorld {
-		app.crazyWorld = true
-		app.config.seed = CRAZY_WORLD_SEED
-		app.config.playerCount = APP_MAX_PLAYERS
-		app.config.mapSizeIndex = len(APP_MAP_SIZES)-1
-		app.config.spectator = false
-		_ = AppStartGame(&app)
-		app.crazyWorld = false
+	when !DEMO {
+		crazyWorld := CommandLineFlagPresent(CRAZY_WORLD_FLAG)
+		if crazyWorld {
+			app.crazyWorld = true
+			app.config.seed = CRAZY_WORLD_SEED
+			app.config.playerCount = APP_MAX_PLAYERS
+			app.config.mapSizeIndex = len(APP_MAP_SIZES)-1
+			app.config.spectator = false
+			_ = AppStartGame(&app)
+			app.crazyWorld = false
+		}
 	}
 
 	for !rl.WindowShouldClose() && !app.quitRequested {

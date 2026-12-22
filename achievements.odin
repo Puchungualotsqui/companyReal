@@ -163,6 +163,33 @@ ACHIEVEMENT_PLAN := [AchievementID]AchievementPlan{
 
 ACHIEVEMENTS_PATH :: "achievements.cfg"
 ACHIEVEMENTS_FILE_VERSION :: 1
+
+// The demo exposes only the achievements it can actually unlock, and Steam
+// mirrors exactly the same set.
+AchievementAvailable :: proc(id: AchievementID) -> bool {
+	when DEMO {
+		for allowed in DEMO_ACHIEVEMENTS {
+			if allowed == id do return true
+		}
+		return false
+	}
+	return true
+}
+
+AchievementCount :: proc() -> int {
+	when DEMO {
+		return len(DEMO_ACHIEVEMENTS)
+	}
+	return len(AchievementID)
+}
+
+AchievementAt :: proc(index: int) -> AchievementID {
+	when DEMO {
+		return DEMO_ACHIEVEMENTS[clamp(index, 0, len(DEMO_ACHIEVEMENTS)-1)]
+	}
+	return AchievementID(index)
+}
+
 ACHIEVEMENT_TOAST_DURATION :: f32(4.6)
 ACHIEVEMENT_TOAST_SLIDE :: f32(0.38)
 ACHIEVEMENT_MENU_COLUMNS :: 2
@@ -236,7 +263,7 @@ AchievementsLoad :: proc() -> AchievementState {
 		if key == "version" || value != "1" do continue
 		for id in AchievementID {
 			if ACHIEVEMENT_PLAN[id].key == key {
-				state.unlocked[id] = true
+				if AchievementAvailable(id) do state.unlocked[id] = true
 				break
 			}
 		}
@@ -250,7 +277,7 @@ AchievementsSave :: proc(state: AchievementState) -> bool {
 	written := fmt.bprintf(buffer[pos:], "version=%d\n", ACHIEVEMENTS_FILE_VERSION)
 	pos += len(written)
 	for id in AchievementID {
-		if !state.unlocked[id] do continue
+		if !state.unlocked[id] || !AchievementAvailable(id) do continue
 		written = fmt.bprintf(buffer[pos:], "%s=1\n", ACHIEVEMENT_PLAN[id].key)
 		pos += len(written)
 	}
@@ -294,7 +321,7 @@ AchievementToastUpdate :: proc(toast: ^AchievementToast, deltaTime: f32) {
 }
 
 AchievementUnlock :: proc(app: ^App, id: AchievementID) -> bool {
-	if app == nil || app.achievements.unlocked[id] do return false
+	if app == nil || app.achievements.unlocked[id] || !AchievementAvailable(id) do return false
 	app.achievements.unlocked[id] = true
 	_ = AchievementsSave(app.achievements)
 	SteamAchievementUnlock(id)
@@ -693,7 +720,7 @@ MenuUpdateAchievements :: proc(app: ^App) {
 		MenuBack(app)
 		return
 	}
-	count := len(AchievementID)
+	count := AchievementCount()
 	if app.menu.focus < 0 || app.menu.focus >= count do app.menu.focus = 0
 	rowsTotal := (count+ACHIEVEMENT_MENU_COLUMNS-1)/ACHIEVEMENT_MENU_COLUMNS
 	maxScroll := max(rowsTotal-ACHIEVEMENT_MENU_VISIBLE_ROWS, 0)
@@ -751,10 +778,10 @@ MenuDrawAchievements :: proc(app: ^App) {
 	MenuDrawPanelTitle("ACHIEVEMENTS", layout.panel)
 
 	unlockedCount := 0
-	for id in AchievementID {
-		if app.achievements.unlocked[id] do unlockedCount += 1
+	for index in 0..<AchievementCount() {
+		if app.achievements.unlocked[AchievementAt(index)] do unlockedCount += 1
 	}
-	total := len(AchievementID)
+	total := AchievementCount()
 	MenuTextRight(
 		fmt.ctprintf("%d / %d UNLOCKED", unlockedCount, total),
 		layout.panel.x+layout.panel.width-36*s,
@@ -785,7 +812,7 @@ MenuDrawAchievements :: proc(app: ^App) {
 			if index >= total do continue
 			AchievementCardDraw(
 				app,
-				AchievementID(index),
+				AchievementAt(index),
 				AchievementCardRect(layout, row, col),
 				app.menu.focus == index,
 			)

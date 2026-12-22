@@ -248,7 +248,7 @@ Explorer	Kaşif
 Rangers	Korucular
 Mystics	Gizemciler
 Beasts	Canavarlar
-Tide	Dalga
+Tide	Gelgit
 Surveyors	Ölçümcüler
 Wood	Ahşap
 Water	Su
@@ -263,7 +263,7 @@ Growth	Büyüme
 Health	Sağlık
 Citizens	Vatandaşlar
 Guards	Gardiyanlar
-Order	Düzen
+Order	Emir
 Orders	Emirler
 Task	Görev
 Ability	Yetenek
@@ -350,7 +350,7 @@ Coastal Boats	Kıyı tekneleri
 Fishing Flotillas	Balıkçı filoları
 Sea Power	Deniz gücü
 Harbors can close a rival coast and starve it into silence.	Limanlar rakip bir kıyıyı kapatabilir ve onu açlıktan susturabilir.
-A harbor opens the coast: wood, far sight and cheaper charters.	Bir liman kıyıyı açar: ahşap, uzak görüş ve daha ucuz navlun.
+A harbor opens the coast: wood, far sight and cheaper charters.	Bir liman kıyıyı açar: ahşap, uzak görüş ve daha ucuz imtiyazlar.
 A raft of masts and ledgers. It watches the coast, trades, and strangles rivals.	Direkler ve defterlerden bir sal. Kıyıyı gözetler, ticaret yapar ve rakipleri boğar.
 Patient nets return full: coastal food +20%, water +15%.	Sabırlı ağlar dolu döner: kıyı yiyeceği +%20, su +%15.
 War learns to swim; military units may cross water.	Savaş yüzmeyi öğrenir; askeri birimler sudan geçebilir.
@@ -428,7 +428,7 @@ A bargain with the river. It grants passage, but never forgets the current.	Nehi
 A buried giant of iron. At its keepers' word the sky falls on a chosen field.	Gömülü bir demir dev. Bekçilerinin sözüyle gök seçilen tarlaya düşer.
 A crouched iron throat. It speaks rarely, and the walls listen.	Çömelmiş bir demir boğaz. Nadiren konuşur ve duvarlar dinler.
 A green breath settles and stays. It does not care whose lungs it finds.	Yeşil bir nefes yerleşir ve kalır. Hangi ciğerlere denk geldiği umurunda değildir.
-A hall of borrowed fire. Its scholars train mages and call down a Glacier Shell.	Ödünç alınmış ateşten bir salon. Alimleri büyücüler eğitir ve Buzul Mermisi çağırır.
+A hall of borrowed fire. Its scholars train mages and call down a Glacier Shell.	Ödünç alınmış ateşten bir salon. Alimleri büyücüleri eğitir ve Buzul Mermisi çağırır.
 A high-walled pen for the hills' oldest children. The ropes are a courtesy.	Tepelerin en yaşlı evlatları için yüksek duvarlı bir ağıl. Halatlar bir nezakettir.
 A living rampart. It crosses waters that would drown an army and shelters those behind.	Yaşayan bir sur. Bir orduyu boğacak sulardan geçer ve arkasındakilere barınak olur.
 A lonely eye above the treeline. It sees far, warns early and dies first.	Ağaç sınırının üzerinde yalnız bir göz. Uzağı görür, erken uyarır ve ilk ölür.
@@ -452,7 +452,7 @@ CHOOSE A PATH	BİR YOL SEÇ
 CROWN %d	TAÇ %d
 Cancel	İptal
 Catapults, cannons and patient ruin.	Mancınıklar, toplar ve sabırlı yıkım.
-Charters	Navlun
+Charters	İmtiyazlar
 Chilled	Üşümüş
 Clearing ground  %d%%	Zemin temizleniyor  %d%%
 Click an adjacent era 5 town  -  %d wood  -  Esc to cancel	Bitişik 5. çağ şehrine tıklayın  -  %d ahşap  -  İptal için Esc
@@ -490,12 +490,12 @@ Lorekeepers of fire, iron and older words.	Ateşin, demirin ve daha eski sözler
 Mages and giants claiming the horizon.	Ufku sahiplenen büyücüler ve devler.
 Move x%.2f   Wood %.1f	Hareket x%.2f   Ahşap %.1f
 Needs %s	Gerekli: %s
-Next %d in %ds	Sonraki %d: %ds
+Next %d in %ds	Sonraki %d: %ds sonra
 Next era	Sonraki çağ
-Next ready in %ds  -  %d built	Sonraki hazır %ds sonra  -  %d inşa edildi
+Next ready in %ds  -  %d built	Sonraki %ds sonra hazır  -  %d inşa edildi
 No sign above the door. Inside, knives learn manners and rogues learn silence.	Kapının üstünde tabela yok. İçeride bıçaklar görgü, haydutlar sessizlik öğrenir.
 None	Yok
-ORDER	DÜZEN
+ORDER	EMİR
 ORDERS	EMİRLER
 Oath-bound riders in old iron. Their charge breaks lines and old certainties alike.	Eski demire sarılı, yemine bağlı süvariler. Hücumları safları da eski kesinlikleri de kırar.
 PLAYER	OYUNCU
@@ -584,7 +584,7 @@ Declare war on another realm.	Başka bir krallığa savaş ilan et.
 A Quiet Crown	Sessiz Bir Taç
 Make peace with a rival realm.	Rakip bir krallıkla barış yap.
 By Royal Decree	Kraliyet Fermanıyla
-Fire an Order ability.	Bir Düzen yeteneği kullan.
+Fire an Order ability.	Bir Emir yeteneği kullan.
 Breaking Stone	Taş Kıran
 Destroy an enemy building with a siege unit.	Bir kuşatma birimiyle düşman binasını yık.
 Heads Will Roll	Kelleler Uçacak

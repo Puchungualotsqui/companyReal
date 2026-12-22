@@ -538,7 +538,7 @@ RLCandidates :: proc(w: ^World, kingdom, opponentKingdom: int, snapshot: ^RLSnap
 		commands[int(RLAction.FoundTown)] = CommandFoundTown{town = foundTown, x = foundX, y = foundY}
 	}
 	town := &w.kingdoms[kingdom].towns[capital]
-	if town.milestonesChosen < TOWN_MILESTONE_TIER_COUNT && town.milestonesChosen < town.milestonesEarned {
+	if town.milestonesChosen < TOWN_MILESTONE_LIMIT && town.milestonesChosen < town.milestonesEarned {
 		legal[int(RLAction.MilestoneFirst)] = true
 		legal[int(RLAction.MilestoneSecond)] = true
 		commands[int(RLAction.MilestoneFirst)] = CommandChooseMilestone{town = capital, option = 0}

@@ -73,6 +73,14 @@ TOWN_ERAS := [6]GrowthEra{
 // reward tiers, one for every era transition.
 TOWN_MILESTONE_TIER_COUNT :: 5
 
+when DEMO {
+	TOWN_MILESTONE_LIMIT :: DEMO_MAX_MILESTONES
+	TOWN_ERA_LIMIT :: DEMO_MAX_ERA
+} else {
+	TOWN_MILESTONE_LIMIT :: TOWN_MILESTONE_TIER_COUNT
+	TOWN_ERA_LIMIT :: len(TOWN_ERAS)-1
+}
+
 // Share of a town's warriors that stays home as a garrison while the town has
 // orders. This is not a defend order against the town itself; the rest is split
 // between its attack and defend orders.
@@ -517,7 +525,7 @@ TownInitialize :: proc(w: ^World, kingdomSlot, townSlot, hallSlot, x, y: int, st
 
 TownEra :: proc(w: ^World, kingdomSlot, townSlot: int) -> int {
 	town := &w.kingdoms[kingdomSlot].towns[townSlot]
-	return clamp(town.milestonesEarned, 0, len(TOWN_ERAS)-1)
+	return clamp(town.milestonesEarned, 0, TOWN_ERA_LIMIT)
 }
 
 // --- town aegis ------------------------------------------------------------
@@ -1117,7 +1125,7 @@ TownConversionsClear :: proc(w: ^World, kingdomSlot, townSlot: int) {
 TownMilestoneCheck :: proc(w: ^World, kingdomSlot, townSlot: int) {
 	if !WorldTownExists(w, kingdomSlot, townSlot) do return
 	town := &w.kingdoms[kingdomSlot].towns[townSlot]
-	for town.milestonesEarned < TOWN_MILESTONE_TIER_COUNT {
+	for town.milestonesEarned < TOWN_MILESTONE_LIMIT {
 		next := TOWN_ERAS[town.milestonesEarned+1].threshold
 		if town.citizens < next do break
 		town.milestonesEarned += 1
@@ -1135,7 +1143,7 @@ TownChooseMilestone :: proc(w: ^World, kingdomSlot, townSlot, option: int) -> bo
 	if !WorldTownExists(w, kingdomSlot, townSlot) do return false
 	if option != 0 && option != 1 do return false
 	town := &w.kingdoms[kingdomSlot].towns[townSlot]
-	if town.milestonesChosen >= TOWN_MILESTONE_TIER_COUNT ||
+	if town.milestonesChosen >= TOWN_MILESTONE_LIMIT ||
 		town.milestonesChosen >= town.milestonesEarned {
 		return false
 	}
@@ -1154,7 +1162,7 @@ TownMilestoneOption :: proc(w: ^World, kingdomSlot, townSlot, option: int) -> (M
 	if !WorldTownExists(w, kingdomSlot, townSlot) do return {}, false
 	if option != 0 && option != 1 do return {}, false
 	town := &w.kingdoms[kingdomSlot].towns[townSlot]
-	if town.milestonesChosen >= TOWN_MILESTONE_TIER_COUNT ||
+	if town.milestonesChosen >= TOWN_MILESTONE_LIMIT ||
 		town.milestonesChosen >= town.milestonesEarned {
 		return {}, false
 	}

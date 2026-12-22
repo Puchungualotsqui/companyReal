@@ -350,7 +350,7 @@ Coastal Boats	Łodzie przybrzeżne
 Fishing Flotillas	Flotylle rybackie
 Sea Power	Potęga morska
 Harbors can close a rival coast and starve it into silence.	Porty mogą odciąć wybrzeże rywala i zagłodzić je na śmierć.
-A harbor opens the coast: wood, far sight and cheaper charters.	Port otwiera wybrzeże: drewno, daleki widok i tańsze czartery.
+A harbor opens the coast: wood, far sight and cheaper charters.	Port otwiera wybrzeże: drewno, daleki wzrok i tańsze przywileje osadnicze.
 A raft of masts and ledgers. It watches the coast, trades, and strangles rivals.	Tratwa masztów i ksiąg. Obserwuje wybrzeże, handluje i dusi rywali.
 Patient nets return full: coastal food +20%, water +15%.	Cierpliwe sieci wracają pełne: żywność z wybrzeża +20%, woda +15%.
 War learns to swim; military units may cross water.	Wojna uczy się pływać; jednostki wojskowe mogą przekraczać wodę.
@@ -359,7 +359,7 @@ A realm bound by road and span: bridges and paths give +10% speed.	Królestwo sp
 Bridges rise 50% faster and stand with 50% more health.	Mosty powstają o 50% szybciej i mają o 50% więcej zdrowia.
 The guild's old secrets: buildings cost 15% less and rise 20% faster.	Stare sekrety gildii: budynki kosztują o 15% mniej i powstają o 20% szybciej.
 Quiet clerks win wars: the garrison demand falls from 10% to 5%.	Cisi urzędnicy wygrywają wojny: wymagania garnizonu spadają z 10% do 5%.
-Wise voices at the table: milestones grant 2 Crown Insight.	Mądre głosy przy stole: kamienie milowe dają 2 Wglądu Korony.
+Wise voices at the table: milestones grant 2 Crown Insight.	Mądre głosy przy stole: kamienie milowe dają 2 punkty Wglądu Korony.
 The field is taught to rest. Farmland yields +20%.	Pole uczy się odpoczywać. Ziemia uprawna daje +20% plonów.
 Old channels wake; water collectors bring home +20% more.	Stare kanały się budzą; zbieracze wody przynoszą o 20% więcej.
 Stone and sand are made to bear seed: farmland on hills and desert.	Kamień i piasek zaczynają rodzić ziarno: ziemia uprawna na wzgórzach i pustyni.
@@ -415,7 +415,7 @@ Choose a combat building  -  Esc to cancel	Wybierz budynek bojowy  -  Esc, aby a
 Choose another town	Wybierz inne miasto
 A reward is waiting.	Nagroda czeka.
 %d orders  -  garrison %d%%	%d rozkazów  -  garnizon %d%%
-%d sites	%d placów
+%d sites	%d placów budowy
 %d villagers	%d mieszkańców
 %s  -  %s  -  %d citizens  -  reward %d of %d	%s  -  %s  -  %d obywateli  -  nagroda %d z %d
 %s  -  active %.0fs	%s  -  aktywne %.0fs
@@ -423,7 +423,7 @@ A reward is waiting.	Nagroda czeka.
 %s  -  impact in %.1fs	%s  -  uderzenie za %.1fs
 %s  Day %d  %02dh	%s  Dzień %d  %02dh
 %s reloading  -  wait for a ready source	%s przeładowuje się  -  poczekaj na gotowe źródło
-5 - complete	5 - ukończone
+5 - complete	5 - ukończona
 A bargain with the river. It grants passage, but never forgets the current.	Układ z rzeką. Daje przejście, ale nigdy nie zapomina prądu.
 A buried giant of iron. At its keepers' word the sky falls on a chosen field.	Zakopany żelazny olbrzym. Na słowo swoich strażników niebo spada na wybrane pole.
 A crouched iron throat. It speaks rarely, and the walls listen.	Skulone żelazne gardło. Mówi rzadko, a mury słuchają.
@@ -447,12 +447,12 @@ Both paths	Obie ścieżki
 Brewers of green fog. Their poisons linger long after the battle forgets.	Warzelnicy zielonej mgły. Ich trucizny trwają długo po tym, jak bitwa zapomina.
 Bridge Project	Projekt mostu
 Building  %d%%	Budowanie  %d%%
-Building %s	Budowanie %s
+Building %s	W budowie: %s
 CHOOSE A PATH	WYBIERZ ŚCIEŻKĘ
 CROWN %d	KORONA %d
 Cancel	Anuluj
 Catapults, cannons and patient ruin.	Katapulty, armaty i cierpliwa ruina.
-Charters	Czartery
+Charters	Przywileje osadnicze
 Chilled	Zziębnięty
 Clearing ground  %d%%	Przygotowywanie terenu  %d%%
 Click an adjacent era 5 town  -  %d wood  -  Esc to cancel	Kliknij sąsiednie miasto ery 5  -  %d drewna  -  Esc, aby anulować
@@ -466,12 +466,12 @@ Crop Rotation	Płodozmian
 Crown Insight: %d	Wgląd Korony: %d
 Defend  %s	Broń  %s
 Era	Era
-Every hand called at once: CombatBuilder conversions 50% faster.	Wszystkie ręce naraz: przemiana w Budowniczego bojowego o 50% szybsza.
+Every hand called at once: CombatBuilder conversions 50% faster.	Wszystkie ręce naraz: przemiana w budowniczego bojowego o 50% szybsza.
 Every name written twice: conversions complete 20% faster.	Każde imię zapisane dwa razy: przemiany kończą się o 20% szybciej.
 Every path remembers the footfall: +10% speed, 30% faster paths.	Każda ścieżka pamięta kroki: +10% szybkości, ścieżki o 30% szybsze.
 Explorers, roads and bridges that bind realms.	Odkrywcy, drogi i mosty łączące królestwa.
 Eyes of the greenwood. Their arrows find seams in armour; their bodies are frail.	Oczy zielonego lasu. Ich strzały znajdują szpary w zbroi; ich ciała są kruche.
-Fire in jars, sown from above. The earth keeps the heat long after.	Ogień w słojach, siany z góry. Ziemia długo zatrzymuje żar.
+Fire in jars, sown from above. The earth keeps the heat long after.	Ogień w słoikach, siany z góry. Ziemia długo zatrzymuje żar.
 Firing  %ds	Strzelanie  %ds
 Fleeing enemies	Uciekający wrogowie
 Food %.1f   Water %.1f	Żywność %.1f   Woda %.1f
@@ -499,7 +499,7 @@ ORDER	ROZKAZ
 ORDERS	ROZKAZY
 Oath-bound riders in old iron. Their charge breaks lines and old certainties alike.	Jeźdźcy związani przysięgą w starej zbroi. Ich szarża łamie szyki i stare pewniki.
 PLAYER	GRACZ
-Place %s  -  right click to stop	Umieść %s  -  kliknij prawym, aby zatrzymać
+Place %s  -  right click to stop	Umieść: %s  -  kliknij prawym, aby zatrzymać
 Poison: losing health and dealing less damage.	Trucizna: utrata zdrowia i mniejsze obrażenia.
 Poisoned	Zatruty
 Pyromancers in festival masks. Their celebrations leave the field black.	Piromanci w maskach świątecznych. Ich świętowanie zostawia pole czarne.
@@ -511,7 +511,7 @@ Ready to fuse	Gotowe do połączenia
 Requires tech	Wymaga technologii
 Rogues, hidden guilds and quiet towers.	Łotry, ukryte gildie i ciche wieże.
 SPECTATOR	OBSERWATOR
-Servants of the soil, coaxing grain from ground the seasons have not yet claimed.	Słudzy ziemi, wyłudzający ziarno z gruntu, którego pory roku jeszcze nie zajęły.
+Servants of the soil, coaxing grain from ground the seasons have not yet claimed.	Słudzy ziemi, wydobywający ziarno z gruntu, którego pory roku jeszcze nie zajęły.
 Shadows	Cienie
 Siege	Oblężenie
 Siegecraft	Sztuka oblężnicza
