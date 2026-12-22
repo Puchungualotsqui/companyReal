@@ -133,6 +133,8 @@ World :: struct {
 	combatSiteUsed: [COMBAT_SITE_CAPACITY]bool,
 	fog: FogOfWar,
 	alerts: AlertFeed,
+	achievementEvents: [WORLD_ACHIEVEMENT_EVENT_CAPACITY]WorldAchievementEvent,
+	achievementEventCount: int,
 	pendingCommands: [dynamic]QueuedCommand, // Applied at the next tick boundary
 	outgoingCommands: [dynamic]LoggedCommand, // Local scheduled commands awaiting send
 	commandLog: [dynamic]LoggedCommand, // Applied commands, for replay and desync checks
@@ -194,6 +196,7 @@ WorldInit :: proc(w: ^World, maxX, maxY, kingdoms: uint, settings: WorldGenerati
 	w.killsByAttacker = {}
 	w.warsStarted = 0
 	w.warsEnded = 0
+	w.achievementEventCount = 0
 	w.pendingDespawns = make([dynamic]int, 0, UNIT_CAPACITY)
 	w.pendingCommands = make([dynamic]QueuedCommand, 0, 16)
 	w.outgoingCommands = make([dynamic]LoggedCommand, 0, 64)
@@ -549,6 +552,8 @@ BuildingDespawn :: proc(w: ^World, slot: int, destroyerKingdom: int) -> bool {
 	if slot < 0 || slot >= BUILDING_CAPACITY || !w.buildingUsed[slot] {
 		return false
 	}
+	formerKind := BuildingKindOf(w.buildings[slot].type)
+	formerKingdom := w.buildings[slot].kingdom
 
 	switch _ in w.buildings[slot].type {
 	case TownHall:
@@ -632,6 +637,15 @@ BuildingDespawn :: proc(w: ^World, slot: int, destroyerKingdom: int) -> bool {
 	for tileX in w.buildings.x[slot]..<w.buildings.x[slot]+width {
 		for tileY in w.buildings.y[slot]..<w.buildings.y[slot]+height {
 			FlowMaskRepairTile(w, tileX*worldHeight+tileY)
+		}
+	}
+	if formerKind == .TownHall {
+		if destroyerKingdom >= 0 && destroyerKingdom < KINGDOMS_CAPACITY &&
+			destroyerKingdom != formerKingdom && formerKingdom != NEUTRAL_KINGDOM {
+			WorldAchievementEventPush(w, .TownHallDestroyed, destroyerKingdom, formerKingdom)
+		}
+		if formerKingdom == w.playerKingdom && destroyerKingdom != formerKingdom {
+			WorldAchievementEventPush(w, .TownLost, destroyerKingdom, formerKingdom)
 		}
 	}
 	return true

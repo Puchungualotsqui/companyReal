@@ -24,18 +24,19 @@ MenuState :: struct {
 	pausePage:       MenuOverlayPage,
 	volumeDragging:  bool,
 	controlDragging: int, // 0 none, otherwise focused control row
+	achievementScrollRow: int,
 	lobbyFilter:     int, // 0 all, otherwise APP_MAP_SIZES index+1
 	lobbyHideFull:   bool,
 	selectedLobby:   int,
 }
 
-when ONLINE_ENABLED {
-	MENU_MAIN_LABELS := [4]cstring{"SINGLEPLAYER", "MULTIPLAYER", "OPTIONS", "QUIT"}
+when MULTIPLAYER {
+	MENU_MAIN_LABELS := [5]cstring{"SINGLEPLAYER", "MULTIPLAYER", "ACHIEVEMENTS", "OPTIONS", "QUIT"}
 } else {
-	MENU_MAIN_LABELS := [3]cstring{"SINGLEPLAYER", "OPTIONS", "QUIT"}
+	MENU_MAIN_LABELS := [4]cstring{"SINGLEPLAYER", "ACHIEVEMENTS", "OPTIONS", "QUIT"}
 }
 MENU_SINGLE_LABELS := [3]cstring{"NEW GAME", "LOAD GAME", "BACK"}
-when ONLINE_ENABLED {
+when MULTIPLAYER {
 	MENU_MULTI_LABELS := [3]cstring{"HOST GAME", "JOIN GAME", "BACK"}
 	MENU_HOST_LABELS := [3]cstring{"NEW GAME", "LOAD GAME", "BACK"}
 }
@@ -61,7 +62,7 @@ MenuMapLabel :: proc(tiles: int) -> cstring {
 	return Loc("CUSTOM")
 }
 
-when ONLINE_ENABLED {
+when MULTIPLAYER {
 	MenuSetupHasRemote :: proc(config: NewGameConfig) -> bool {
 		for index in 0..<config.playerCount {
 			if _, remote := config.slots[index].(RemotePlayer); remote do return true
@@ -80,7 +81,7 @@ MenuFillPlayers :: proc(config: ^NewGameConfig, count: int) {
 }
 
 MenuPrepareLocalSetup :: proc(config: ^NewGameConfig) {
-	when ONLINE_ENABLED {
+	when MULTIPLAYER {
 		for index in 0..<KINGDOMS_CAPACITY {
 			if _, isRemote := config.slots[index].(RemotePlayer); isRemote {
 				config.slots[index] = AIPlayer{}
@@ -91,7 +92,7 @@ MenuPrepareLocalSetup :: proc(config: ^NewGameConfig) {
 	MenuFillPlayers(config, MENU_SETUP_DEFAULT_PLAYERS)
 }
 
-when ONLINE_ENABLED {
+when MULTIPLAYER {
 	MenuPrepareHostSetup :: proc(config: ^NewGameConfig) {
 		MenuFillPlayers(config, MENU_SETUP_DEFAULT_PLAYERS)
 		if MenuSetupHasRemote(config^) do return
@@ -107,7 +108,7 @@ when ONLINE_ENABLED {
 
 MenuSetupCanStart :: proc(app: ^App) -> bool {
 	if !AppSetupCanStart(app.config) do return false
-	when ONLINE_ENABLED {
+	when MULTIPLAYER {
 		if app.hostSetup && !MenuSetupHasRemote(app.config) do return false
 	}
 	return true
@@ -353,12 +354,13 @@ MenuGo :: proc(app: ^App, state: AppState) {
 	app.menu.pausePage = .Root
 	app.menu.volumeDragging = false
 	app.menu.controlDragging = 0
+	app.menu.achievementScrollRow = 0
 	AppSetStatus(app, "")
 }
 
 MenuBack :: proc(app: ^App) {
 	switch app.state {
-	case .Singleplayer, .Multiplayer, .Options:
+	case .Singleplayer, .Multiplayer, .Achievements, .Options:
 		MenuGo(app, .MainMenu)
 	case .HostGame, .JoinGame:
 		MenuGo(app, .Multiplayer)
@@ -418,18 +420,24 @@ MenuUpdateMain :: proc(app: ^App) {
 	case 0:
 		MenuGo(app, .Singleplayer)
 	case 1:
-		when ONLINE_ENABLED {
+		when MULTIPLAYER {
 			MenuGo(app, .Multiplayer)
+		} else {
+			MenuGo(app, .Achievements)
+		}
+	case 2:
+		when MULTIPLAYER {
+			MenuGo(app, .Achievements)
 		} else {
 			MenuGo(app, .Options)
 		}
-	case 2:
-		when ONLINE_ENABLED {
+	case 3:
+		when MULTIPLAYER {
 			MenuGo(app, .Options)
 		} else {
 			app.quitRequested = true
 		}
-	case 3:
+	case 4:
 		app.quitRequested = true
 	}
 }
@@ -891,7 +899,7 @@ MenuUpdateSingleplayer :: proc(app: ^App) {
 	}
 }
 
-when ONLINE_ENABLED {
+when MULTIPLAYER {
 	MenuUpdateMultiplayer :: proc(app: ^App) {
 		if MenuBackPressed() {
 			MenuBack(app)
@@ -1528,7 +1536,7 @@ MenuDrawSetup :: proc(app: ^App) {
 	panel := layout.panel
 	MenuDrawPanelFrame(panel)
 	title: cstring = "NEW GAME"
-	when ONLINE_ENABLED {
+	when MULTIPLAYER {
 		if app.hostSetup do title = "HOST GAME"
 	}
 	MenuDrawPanelTitle(title, panel)
@@ -1623,7 +1631,7 @@ MenuDrawSetup :: proc(app: ^App) {
 		if localSlot {
 			MenuSmallButton(roleRect, "LOCAL", false, false)
 		} else {
-			when ONLINE_ENABLED {
+			when MULTIPLAYER {
 				if app.hostSetup {
 					_, isRemote := app.config.slots[index].(RemotePlayer)
 					MenuSmallButton(roleRect, isRemote ? "REMOTE" : "AI", isRemote)
@@ -1648,7 +1656,7 @@ MenuDrawSetup :: proc(app: ^App) {
 	if app.config.playerCount < 2 {
 		MenuText("A match needs at least two realms.", right, hintY, 18*s, UI_COLOR_ATTACK)
 	} else {
-		when ONLINE_ENABLED {
+		when MULTIPLAYER {
 			if app.hostSetup && !MenuSetupHasRemote(app.config) {
 				MenuText("Mark a seat REMOTE to host online.", right, hintY, 18*s, UI_COLOR_DIM)
 			}
@@ -1728,7 +1736,7 @@ MenuUpdateSetup :: proc(app: ^App) {
 		row := MenuSetupPlayerRowRect(layout, index)
 		localSlot := !app.config.spectator && index == 0
 		if localSlot do continue
-		when ONLINE_ENABLED {
+		when MULTIPLAYER {
 			if app.hostSetup && AppMenuClicked(MenuSetupPlayerRoleRect(row), true) {
 				if _, isAI := app.config.slots[index].(AIPlayer); isAI {
 					app.config.slots[index] = RemotePlayer{}
@@ -1860,7 +1868,7 @@ MenuDrawSaveSlots :: proc(app: ^App, panel: rl.Rectangle, includeAutosave: bool)
 					UI_COLOR_DIM,
 				)
 			} else {
-				when ONLINE_ENABLED {
+				when MULTIPLAYER {
 					if header.hosted {
 						MenuTextRight(
 							"HOSTED",
@@ -1911,7 +1919,7 @@ MenuDrawLoadGame :: proc(app: ^App) {
 	selected := app.menu.focus
 	_, valid, _, _ := MenuSaveRowHeader(app, selected, true)
 	loadLabel: cstring = "LOAD"
-	when ONLINE_ENABLED {
+	when MULTIPLAYER {
 		if app.hostLoad do loadLabel = "HOST"
 	}
 	MenuActionButton(MenuSavePrimaryRect(panel), loadLabel, true, valid)
@@ -1964,7 +1972,7 @@ MenuUpdateLoadGame :: proc(app: ^App) {
 	if AppMenuClicked(MenuSavePrimaryRect(panel), valid) || (valid && MenuConfirmPressed()) {
 		AudioPlayClick()
 		if autosave {
-			when ONLINE_ENABLED {
+			when MULTIPLAYER {
 				if app.hostLoad {
 					AppHostLoadedAutosave(app, seed)
 				} else {
@@ -1974,7 +1982,7 @@ MenuUpdateLoadGame :: proc(app: ^App) {
 				AppLoadAutosave(app, seed)
 			}
 		} else {
-			when ONLINE_ENABLED {
+			when MULTIPLAYER {
 				if app.hostLoad {
 					AppHostLoadedSave(app, selected)
 				} else {
@@ -2114,7 +2122,7 @@ MenuUpdateSaveOverlay :: proc(app: ^App) {
 
 // --- join game ---------------------------------------------------------------
 
-when ONLINE_ENABLED {
+when MULTIPLAYER {
 	MenuJoinPanelRect :: proc() -> rl.Rectangle {
 		s := MenuScale()
 		screenWidth := f32(rl.GetScreenWidth())
@@ -2377,11 +2385,13 @@ MenuUpdate :: proc(app: ^App) {
 	case .Singleplayer:
 		MenuUpdateSingleplayer(app)
 	case .Multiplayer:
-		when ONLINE_ENABLED {
+		when MULTIPLAYER {
 			MenuUpdateMultiplayer(app)
 		}
+	case .Achievements:
+		MenuUpdateAchievements(app)
 	case .HostGame:
-		when ONLINE_ENABLED {
+		when MULTIPLAYER {
 			MenuUpdateHost(app)
 		}
 	case .NewGame:
@@ -2389,7 +2399,7 @@ MenuUpdate :: proc(app: ^App) {
 	case .LoadGame:
 		MenuUpdateLoadGame(app)
 	case .JoinGame:
-		when ONLINE_ENABLED {
+		when MULTIPLAYER {
 			MenuUpdateJoin(app)
 		}
 	case .LanguageSelect:
@@ -2421,13 +2431,15 @@ MenuDraw :: proc(app: ^App) {
 		MenuDrawSideScrim()
 		MenuDrawSubmenu("SINGLEPLAYER", app.menu.focus, MENU_SINGLE_LABELS[:])
 	case .Multiplayer:
-		when ONLINE_ENABLED {
+		when MULTIPLAYER {
 			MenuDrawBackdrop(app)
 			MenuDrawSideScrim()
 			MenuDrawSubmenu("MULTIPLAYER", app.menu.focus, MENU_MULTI_LABELS[:])
 		}
+	case .Achievements:
+		MenuDrawAchievements(app)
 	case .HostGame:
-		when ONLINE_ENABLED {
+		when MULTIPLAYER {
 			MenuDrawBackdrop(app)
 			MenuDrawSideScrim()
 			MenuDrawSubmenu("HOST GAME", app.menu.focus, MENU_HOST_LABELS[:])
@@ -2441,7 +2453,7 @@ MenuDraw :: proc(app: ^App) {
 		MenuDrawDim(140)
 		MenuDrawLoadGame(app)
 	case .JoinGame:
-		when ONLINE_ENABLED {
+		when MULTIPLAYER {
 			MenuDrawBackdrop(app)
 			MenuDrawDim(140)
 			MenuDrawJoin(app)

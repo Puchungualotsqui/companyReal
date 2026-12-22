@@ -6,7 +6,7 @@ import "core:strings"
 import "core:sync"
 import "core:time"
 
-when ONLINE_ENABLED {
+when MULTIPLAYER {
 	TLS_OPENSSL_SHARED :: #config(OPENSSL_SHARED, false)
 
 	when ODIN_OS == .Windows {

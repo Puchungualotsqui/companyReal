@@ -580,6 +580,7 @@ WorldConfigureGame :: proc(
 	w.playerKingdom = -1
 	w.observerKingdom = -1
 	w.humanKingdoms = {}
+	w.achievementEventCount = 0
 
 	for kingdom in 0 ..< KINGDOMS_CAPACITY {
 		human := kingdom in humanKingdoms && w.kingdomUsed[kingdom]
@@ -600,7 +601,7 @@ WorldConfigureGame :: proc(
 }
 
 // Client setup: the host owns AI controllers and streams their commands.
-when ONLINE_ENABLED {
+when MULTIPLAYER {
 	WorldConfigureRemoteGame :: proc(w: ^World, humanKingdoms: bit_set[0..<KINGDOMS_CAPACITY], localKingdom: int, spectator: bool) {
 		WorldControllersDeinit(w)
 		w.gameOver = false
@@ -608,6 +609,7 @@ when ONLINE_ENABLED {
 		w.playerKingdom = -1
 		w.observerKingdom = -1
 		w.humanKingdoms = {}
+		w.achievementEventCount = 0
 
 		for kingdom in 0 ..< KINGDOMS_CAPACITY {
 			human := kingdom in humanKingdoms && w.kingdomUsed[kingdom]

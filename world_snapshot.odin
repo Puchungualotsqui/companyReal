@@ -9,7 +9,7 @@ SNAPSHOT_MIN_STATE_VERSION :: u32(7)
 SNAPSHOT_COMBAT_STATS_STATE_VERSION :: u32(9)
 #assert(size_of(FlowDirection) == 1)
 
-when ONLINE_ENABLED {
+when MULTIPLAYER {
 	SNAPSHOT_INTERVAL_TICKS :: u64(512)
 	SNAPSHOT_RING_CAPACITY :: 2
 
@@ -1088,6 +1088,7 @@ WorldDeserialize :: proc(w: ^World, data: []u8) -> bool {
 	if !sr.ok || sr.pos != len(sr.data) do return false
 
 	w.pendingDespawns = make([dynamic]int, 0, 16)
+	w.achievementEventCount = 0
 	w.deferDespawn = false
 	w.networkTickAllowed = false
 	w.desyncDetected = false

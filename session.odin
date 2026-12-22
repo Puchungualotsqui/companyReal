@@ -61,7 +61,7 @@ WorldSessionConfig :: proc(w: ^World) -> SessionConfig {
 }
 
 // Core fields exclude seat ownership, which the host may reassign in the lobby.
-when ONLINE_ENABLED {
+when MULTIPLAYER {
 	SessionConfigCoreCompatible :: proc(a, b: SessionConfig) -> bool {
 		return a.protocolVersion == b.protocolVersion &&
 			a.seed == b.seed &&
@@ -448,7 +448,7 @@ LoggedCommandDecode :: proc(buf: []u8) -> (entry: LoggedCommand, used: int, ok: 
 	return entry, reader.pos+commandUsed, true
 }
 
-when ONLINE_ENABLED {
+when MULTIPLAYER {
 	SessionConfigEncode :: proc(buf: []u8, config: SessionConfig) -> (used: int, ok: bool) {
 		writer := WireWrite{buf = buf, ok = true}
 		WirePutU32(&writer, config.protocolVersion)

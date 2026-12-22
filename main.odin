@@ -52,6 +52,7 @@ main :: proc() {
 		rl.BeginDrawing()
 		rl.ClearBackground(rl.Color{20, 22, 28, 255})
 		AppDraw(&app)
+		AchievementDrawToast(&app)
 		InputDrawCursor()
 		ProfilerEnd(drawStamp)
 

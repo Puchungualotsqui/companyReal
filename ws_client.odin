@@ -8,7 +8,7 @@ import "core:sync"
 import "core:time"
 import wsserver "wsServer"
 
-when ONLINE_ENABLED {
+when MULTIPLAYER {
 	// Minimal masked WebSocket client used for the VPS relay link.
 	WS_CLIENT_HANDSHAKE_TIMEOUT_NS :: u64(5_000_000_000)
 	WS_CLIENT_POLL_TIMEOUT :: 100 * time.Millisecond

@@ -1,6 +1,6 @@
 package main
 
-when ONLINE_ENABLED {
+when MULTIPLAYER {
 	// Fixed-size multiplayer transport limits.
 	NET_MAX_PLAYERS :: APP_MAX_PLAYERS
 	NET_MAX_SPECTATORS :: 4

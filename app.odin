@@ -23,6 +23,7 @@ AppState :: enum {
 	MainMenu,
 	Singleplayer,
 	Multiplayer,
+	Achievements,
 	HostGame,
 	NewGame,
 	LoadGame,
@@ -58,7 +59,7 @@ GameResult :: enum {
 AIPlayer :: struct {}
 LocalPlayer :: struct {}
 
-when ONLINE_ENABLED {
+when MULTIPLAYER {
 	RemotePlayer :: struct {}
 
 	PlayerSlot :: union {
@@ -96,7 +97,7 @@ APP_MAP_SIZES := [3]AppMapSize {
 
 APP_MAX_PLAYERS :: 4
 
-when ONLINE_ENABLED {
+when MULTIPLAYER {
 	RESYNC_JOB_BUDGET_NS :: u64(6_000_000)
 	RESYNC_JOB_PROGRESS_NS :: u64(1_000_000_000)
 	RESYNC_WORKER_SLOT :: PARALLEL_MAX_THREADS-1
@@ -155,9 +156,14 @@ App :: struct {
 	result:          GameResult,
 	resultHandled:   bool,
 	quitRequested:   bool,
-	config:          NewGameConfig,
-	options:         Options,
-	menu:            MenuState,
+	config:                     NewGameConfig,
+	options:                    Options,
+	achievements:               AchievementState,
+	achievementToast:           AchievementToast,
+	achievementCommandSequence: u32,
+	matchTownLost:              bool,
+	achievementCataclysmArmed:  bool,
+	menu:                       MenuState,
 	attract:         AttractMode,
 	hostSetup:       bool,
 	hostLoad:        bool,
@@ -232,7 +238,9 @@ AppInit :: proc() -> App {
 	app.config.slots[0] = LocalPlayer{}
 	app.lobbyDragPeer = -1
 	app.lobbySeatPeer = -1
-	when ONLINE_ENABLED {
+	app.achievements = AchievementsLoad()
+	AchievementIconsLoad()
+	when MULTIPLAYER {
 		app.masterUrl, app.relayUrl, app.advertiseAddress, app.tlsCaCertPath, app.displayName, app.joinSpectator = RestConfigFromArgs()
 		TlsClientConfigure(app.tlsCaCertPath)
 		app.restWorker = new(RestWorker)
@@ -278,7 +286,8 @@ AppNewSeed :: proc() -> u64 {
 AppDeinit :: proc(app: ^App) {
 	AttractRelease(&app.attract)
 	AudioDeinit()
-	when ONLINE_ENABLED {
+	AchievementIconsUnload()
+	when MULTIPLAYER {
 		if app.restWorker != nil {
 			RestWorkerDeinit(app.restWorker)
 			free(app.restWorker)
@@ -286,14 +295,14 @@ AppDeinit :: proc(app: ^App) {
 		}
 	}
 	AppEndGame(app)
-	when ONLINE_ENABLED {
+	when MULTIPLAYER {
 		NetworkDeinit(&app.net)
 	}
 	WorldUIDeinit()
 }
 
 AppEndGame :: proc(app: ^App) {
-	when ONLINE_ENABLED {
+	when MULTIPLAYER {
 		AppResyncJobCancel(app)
 		SnapshotRingDeinit(&app.snapshots)
 		NetworkStop(&app.net)
@@ -322,7 +331,7 @@ AppEndGame :: proc(app: ^App) {
 
 AppLeaveMatch :: proc(app: ^App) {
 	if app.world == nil do return
-	when ONLINE_ENABLED {
+	when MULTIPLAYER {
 		if app.net.role == .Host && app.matchId > 0 && !app.matchReported &&
 			app.hostKeyLen == wsserver.RELAY_TOKEN_BYTES {
 			app.matchReported = true
@@ -342,7 +351,7 @@ AppLeaveMatch :: proc(app: ^App) {
 	app.menu.pausePage = .Root
 }
 
-when ONLINE_ENABLED {
+when MULTIPLAYER {
 	AppWorldUsedMask :: proc(w: ^World) -> (mask, count: int) {
 		if w == nil do return
 		for kingdom in 0..<KINGDOMS_CAPACITY {
@@ -367,7 +376,7 @@ AppCollectSeatNames :: proc(app: ^App) -> (
 			lens[local] = u8(length)
 		}
 	}
-	when ONLINE_ENABLED {
+	when MULTIPLAYER {
 		if app.world.networkActive && app.net.role == .Host {
 			for peer in app.net.peers {
 				if !peer.connected || !peer.assigned || peer.spectator do continue
@@ -400,7 +409,7 @@ AppStartGame :: proc(app: ^App) -> bool {
 	world := new(World)
 	kingdomCount := clamp(app.config.playerCount, 2, APP_MAX_PLAYERS)
 	remoteKingdoms := 0
-	when ONLINE_ENABLED {
+	when MULTIPLAYER {
 		for slot in 0 ..< kingdomCount {
 			if _, isRemote := app.config.slots[slot].(RemotePlayer); isRemote {
 				remoteKingdoms += 1
@@ -436,7 +445,7 @@ AppStartGame :: proc(app: ^App) -> bool {
 	FogUpdate(world)
 	SessionLog(world)
 
-	when ONLINE_ENABLED {
+	when MULTIPLAYER {
 		if hostNetworked {
 			if len(app.masterUrl) == 0 || len(app.relayUrl) == 0 {
 				WorldDeinit(world)
@@ -466,6 +475,7 @@ AppStartGame :: proc(app: ^App) -> bool {
 			world.networkHost = true
 			world.networkTickAllowed = false
 			app.world = world
+			AchievementsResetMatch(app)
 			app.view = WorldViewInit(world)
 			app.hasGame = true
 			app.matchId = 0
@@ -485,6 +495,7 @@ AppStartGame :: proc(app: ^App) -> bool {
 	}
 
 	app.world = world
+	AchievementsResetMatch(app)
 	app.view = WorldViewInit(world)
 	app.hasGame = true
 	app.state = .Playing
@@ -497,7 +508,7 @@ AppStartGame :: proc(app: ^App) -> bool {
 	return true
 }
 
-when ONLINE_ENABLED {
+when MULTIPLAYER {
 	AppStartNetworkClient :: proc(app: ^App) -> bool {
 		config := app.net.clientConfig
 		if config.protocolVersion != SESSION_PROTOCOL_VERSION do return false
@@ -532,6 +543,7 @@ when ONLINE_ENABLED {
 		world.networkTickAllowed = false
 
 		app.world = world
+		AchievementsResetMatch(app)
 		app.view = WorldViewInit(world)
 		app.hasGame = true
 		app.state = .Playing
@@ -1071,7 +1083,7 @@ AppResultFromWorld :: proc(w: ^World) -> GameResult {
 	return .OtherWinner
 }
 
-when ONLINE_ENABLED {
+when MULTIPLAYER {
 	AppPollRestWorker :: proc(app: ^App) {
 		if app.restWorker == nil do return
 		registerId: i64
@@ -1126,6 +1138,7 @@ when ONLINE_ENABLED {
 			if startOk {
 				app.startRetryAt = 0
 				NetworkHostBeginMatch(&app.net)
+				AchievementUnlock(app, .OnlineHost)
 				if app.world != nil && app.world.replayTick > 0 {
 					for index in 0 ..< len(app.net.peers) {
 						peer := &app.net.peers[index]
@@ -1166,23 +1179,24 @@ when ONLINE_ENABLED {
 
 AppUpdate :: proc(app: ^App, deltaTime: f32) {
 	app.menuTime += deltaTime
-	when ONLINE_ENABLED {
+	AchievementToastUpdate(&app.achievementToast, deltaTime)
+	when MULTIPLAYER {
 		AppPollRestWorker(app)
 	}
 
 	switch app.state {
-	case .LanguageSelect, .MainMenu, .Singleplayer, .Multiplayer, .HostGame, .NewGame, .LoadGame,
-		.JoinGame, .Options, .OptionsGraphics, .OptionsAudio, .OptionsControls, .OptionsLanguage:
+	case .LanguageSelect, .MainMenu, .Singleplayer, .Multiplayer, .Achievements, .HostGame, .NewGame,
+		.LoadGame, .JoinGame, .Options, .OptionsGraphics, .OptionsAudio, .OptionsControls, .OptionsLanguage:
 		AttractEnsure(&app.attract)
 		AttractUpdate(&app.attract, deltaTime)
 		MenuUpdate(app)
 	case .HostStarting:
 	case .HostLobby:
-		when ONLINE_ENABLED {
+		when MULTIPLAYER {
 			AppHostLobbyUpdate(app)
 		}
 	case .Connecting:
-		when ONLINE_ENABLED {
+		when MULTIPLAYER {
 			AttractUpdate(&app.attract, deltaTime)
 			AppConnectingUpdate(app)
 		}
@@ -1196,7 +1210,7 @@ AppUpdate :: proc(app: ^App, deltaTime: f32) {
 			AppPauseOverlayUpdate(app)
 			return
 		}
-		when ONLINE_ENABLED {
+		when MULTIPLAYER {
 			if app.overlay == .ConnectionLost {
 				AppConnectionLostOverlayUpdate(app)
 				return
@@ -1234,7 +1248,7 @@ AppUpdate :: proc(app: ^App, deltaTime: f32) {
 		}
 		// Closing the menu must not also click the world or cancel a selection.
 		suppressUI := wasMatchMenu && app.overlay == .None
-		when ONLINE_ENABLED {
+		when MULTIPLAYER {
 			if app.world.networkActive {
 				connectionLost := false
 				if app.net.role == .Host && (app.net.relayErrorSet || !NetworkHostRunning(&app.net)) {
@@ -1292,7 +1306,7 @@ AppUpdate :: proc(app: ^App, deltaTime: f32) {
 			}
 		}
 
-		when ONLINE_ENABLED {
+		when MULTIPLAYER {
 			if app.world.networkActive {
 				if app.net.role == .Client && app.resyncJob.active {
 					NetworkProcessInbox(&app.net, app.world)
@@ -1348,7 +1362,7 @@ AppUpdate :: proc(app: ^App, deltaTime: f32) {
 			}
 		}
 		worldStamp := ProfilerBegin("World")
-		when ONLINE_ENABLED {
+		when MULTIPLAYER {
 			if app.net.localSeatChanged {
 				app.net.localSeatChanged = false
 				app.view.ui = {}
@@ -1357,6 +1371,7 @@ AppUpdate :: proc(app: ^App, deltaTime: f32) {
 		}
 		WorldUpdate(app.world, deltaTime)
 		ProfilerEnd(worldStamp)
+		AchievementsProcessAfterWorldUpdate(app)
 		if app.world.networkActive && app.world.playerKingdom >= 0 &&
 			app.world.observerKingdom >= 0 && !app.world.kingdomUsed[app.world.playerKingdom] {
 			app.world.observerKingdom = -1
@@ -1365,16 +1380,17 @@ AppUpdate :: proc(app: ^App, deltaTime: f32) {
 		if app.world.gameOver && !app.resultHandled {
 			app.resultHandled = true
 			app.result = AppResultFromWorld(app.world)
+			AchievementsProcessMatchEnd(app)
 			app.overlay = .Result
 			app.menu.focus = 0
-			when ONLINE_ENABLED {
+			when MULTIPLAYER {
 				AppReportMatchResult(app)
 			}
 			return
 		}
 		viewStamp := ProfilerBegin("View")
 		clientWaiting := false
-		when ONLINE_ENABLED {
+		when MULTIPLAYER {
 			clientWaiting = app.world.networkActive && app.net.role == .Client && !app.net.hostTickSeen
 		}
 		WorldViewUpdate(
@@ -1384,7 +1400,7 @@ AppUpdate :: proc(app: ^App, deltaTime: f32) {
 			(!app.world.networkActive || app.overlay == .None) && !suppressUI && !clientWaiting,
 		)
 		ProfilerEnd(viewStamp)
-		when ONLINE_ENABLED {
+		when MULTIPLAYER {
 			if app.world.networkActive {
 				NetworkFlush(&app.net, app.world)
 				desynced := app.world.desyncDetected
@@ -1404,19 +1420,19 @@ AppUpdate :: proc(app: ^App, deltaTime: f32) {
 
 AppDraw :: proc(app: ^App) {
 	switch app.state {
-	case .LanguageSelect, .MainMenu, .Singleplayer, .Multiplayer, .HostGame, .NewGame, .LoadGame,
-		.JoinGame, .Options, .OptionsGraphics, .OptionsAudio, .OptionsControls, .OptionsLanguage:
+	case .LanguageSelect, .MainMenu, .Singleplayer, .Multiplayer, .Achievements, .HostGame, .NewGame,
+		.LoadGame, .JoinGame, .Options, .OptionsGraphics, .OptionsAudio, .OptionsControls, .OptionsLanguage:
 		MenuDraw(app)
 	case .HostStarting:
-		when ONLINE_ENABLED {
+		when MULTIPLAYER {
 			AppDrawHostStarting(app)
 		}
 	case .HostLobby:
-		when ONLINE_ENABLED {
+		when MULTIPLAYER {
 			AppDrawHostLobby(app)
 		}
 	case .Connecting:
-		when ONLINE_ENABLED {
+		when MULTIPLAYER {
 			AppDrawConnecting(app)
 		}
 	case .Playing:
@@ -1457,13 +1473,13 @@ AppDraw :: proc(app: ^App) {
 				app.world != nil && !app.world.networkActive,
 			)
 		case .ConnectionLost:
-			when ONLINE_ENABLED {
+			when MULTIPLAYER {
 				AppDrawConnectionLostOverlay(app)
 			}
 		case .SaveSlots:
 			MenuDrawSaveOverlay(app)
 		case .MatchMenu:
-			when ONLINE_ENABLED {
+			when MULTIPLAYER {
 				MenuOverlayDraw(
 					app,
 					"MATCH MENU",
@@ -1474,7 +1490,7 @@ AppDraw :: proc(app: ^App) {
 				)
 			}
 		case .None:
-			when ONLINE_ENABLED {
+			when MULTIPLAYER {
 				if app.world.networkActive && app.net.role == .Client && !app.net.hostTickSeen {
 					MenuDrawDim(120)
 					s := MenuScale()
@@ -1508,7 +1524,7 @@ AppDraw :: proc(app: ^App) {
 
 // --- dialog layout ----------------------------------------------------------
 
-when ONLINE_ENABLED {
+when MULTIPLAYER {
 	AppDialogPanelRect :: proc() -> rl.Rectangle {
 		screenWidth := f32(rl.GetScreenWidth())
 		screenHeight := f32(rl.GetScreenHeight())
@@ -1541,7 +1557,7 @@ AppRefreshSaveSlots :: proc(app: ^App) {
 AppMaybeAutosave :: proc(app: ^App, deltaTime: f32) {
 	w := app.world
 	if w == nil || !app.hasGame || w.simulationInTick || w.gameOver || w.simulationTick == 0 do return
-	when ONLINE_ENABLED {
+	when MULTIPLAYER {
 		if app.resyncJob.active || app.net.migrationHold do return
 	}
 	app.autosaveTimer += deltaTime
@@ -1612,6 +1628,7 @@ AppAdoptWorld :: proc(app: ^App, world: ^World, header: SaveHeader) {
 
 	AppEndGame(app)
 	app.world = world
+	AchievementsResetMatch(app, true)
 	app.view = WorldViewInit(world)
 	app.hasGame = true
 	app.state = .Playing
@@ -1651,7 +1668,7 @@ AppLoadAutosave :: proc(app: ^App, seed: u64) {
 	AppSetNotice(app, "Game loaded.", 3.0)
 }
 
-when ONLINE_ENABLED {
+when MULTIPLAYER {
 	AppHostLoadedWorld :: proc(app: ^App, world: ^World, header: SaveHeader) {
 		if len(app.masterUrl) == 0 || len(app.relayUrl) == 0 {
 			WorldDeinit(world)
@@ -1711,6 +1728,7 @@ when ONLINE_ENABLED {
 		app.lobbyDragPeer = -1
 		app.lobbySeatPeer = -1
 		app.world = world
+		AchievementsResetMatch(app, true)
 		app.view = WorldViewInit(world)
 		app.hasGame = true
 		app.state = .HostStarting
@@ -1771,7 +1789,7 @@ AppSetupRemoveSlot :: proc(config: ^NewGameConfig, index: int) {
 	config.playerCount -= 1
 }
 
-when ONLINE_ENABLED {
+when MULTIPLAYER {
 	LobbyLayout :: struct {
 		panel:      rl.Rectangle,
 		scale:      f32,
@@ -2271,7 +2289,7 @@ AppPauseOverlayUpdate :: proc(app: ^App) {
 	}
 }
 
-when ONLINE_ENABLED {
+when MULTIPLAYER {
 	AppConnectionLostOverlayUpdate :: proc(app: ^App) {
 		attempting := app.net.resuming || app.net.migrationHold || app.net.hostResyncActive ||
 			app.net.hostResyncComplete || app.resyncJob.active

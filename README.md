@@ -3,8 +3,8 @@
 - SFX and Music
 - Demo layer, content cap, feedback link and wishlist page for steam link, discord, YouTube, etc
 - Deploy server and set IP
-- Build script with a mandatory flag release or demo; another mandatory flag for the platform Linux and Windows; and some optional flags no_multiplayer, no_steam, profiler, IP address and might be there some other that I don't remember 
-- Archivements, inivitation, etc for steam. Archivements should be also local, native of the game
+- Build script with a mandatory flag release or demo; another mandatory flag for the platform Linux and Windows; and some optional flags MULTIPLAYER, no_steam, profiler, IP address and might be there some other that I don't remember 
+- Steam achievements and invitations (local native achievements are implemented).
 
 # Ideas
 - Minimap we must think about it
@@ -31,7 +31,8 @@
 - Balance is measured, not argued. The first pass on the scripted control (seeds 1000-1039, before/after in `tools/logs/balance/`, notes in `tools/logs/balance/CHANGES.md`) moved decided matches 62 % -> 82 % and the share of samples spent at 90 %+ food shortage 58 % -> 22 %: any arable soil can now hold a field instead of only rich soil, wars last long enough to storm a hall instead of churning through twenty-two a peace per match, siege engines hit masonry harder than bodies, and a second charter outranks the last field. The remaining development ceiling (era 3+ fell with the longer wars) is the next item in that file.
 - `./tools/balance.sh` runs `cmd/balance` over a fixed seed block (40 seeds, 256 map, 2 kingdoms, 20000 ticks) with the scripted brain in every seat — no policy involved — and writes `tools/logs/balance/<label>.csv` with one row per match: winner, end tick, contact tick, wars started/ended, orders fired, eras, damage deaths by kind, and per-kingdom towns/population/food shortage/walls/bridges/works/techs. The counters behind it are read-outs only: nothing in the simulation reads them and they are not hashed, so adding them cannot change a match. Compare runs with `tools/balance_report.py before.csv after.csv`, always on the same seed block; `removals_other` is units consumed rather than killed (settlers spent on a founding, mostly).
 - Profiling is opt-in at compile time: `odin build . -define:PROFILING=true` enables instrumentation, `profiler.log` and the periodic `WORLD HASH` (which costs a few ms on a large map). It is disabled by default.
-- Online play is opt-out at compile time: `odin build . -define:ONLINE=false` builds the stripped singleplayer-only executable, with the multiplayer menu, lobby, hosting/joining, master-server client and relay networking compiled out. Online play is enabled by default.
+- Multiplayer is enabled by default and can be opted out at compile time: `odin build . -define:MULTIPLAYER=false` builds the stripped singleplayer-only executable, with the multiplayer menu, lobby, hosting/joining, master-server client and relay networking compiled out. Local achievements and future Steam integration stay compiled in.
+- Achievements are local-first and saved in `achievements.cfg` by stable plan key, independent of match saves. The main-menu Achievements screen shows all planned achievements with locked/unlocked state, title and description, and unlocks slide up from the bottom-right as a toast. The menu and local achievements are available in every build, including when `MULTIPLAYER` is enabled and during online matches; only the online-specific achievements are gated by `MULTIPLAYER`.
 - Save files are versioned at three levels: the save header (`SAVE_VERSION`, now 3), the snapshot format (`SNAPSHOT_FORMAT_VERSION`, 3), and the world state (`WORLD_STATE_VERSION`, now 9). Save v1 and v2 headers are migrated on load; format-3 snapshots with state versions 7 or 8 (which share the layout before the state-9 combat counters) are accepted and have those counters zeroed. Saves from newer versions or unsupported snapshot versions are rejected and labelled `NEWER VERSION`, `INCOMPATIBLE`, or `DAMAGED` in the load menu.
 
 ## Languages

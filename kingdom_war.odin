@@ -897,6 +897,7 @@ WarriorSwing :: proc(w: ^World, unitSlot: int, state: ^StateWarrior) {
 			return
 		}
 		building := &w.buildings[target.slot]
+		buildingOwner := building.kingdom
 		if building.kingdom == w.observerKingdom && building.town >= 0 && building.town < TOWN_CAPACITY {
 			width, height := BuildingTileSize(building.type)
 			WorldAlertAdd(
@@ -937,7 +938,24 @@ WarriorSwing :: proc(w: ^World, unitSlot: int, state: ^StateWarrior) {
 			}
 			BuildingSpawnDebris(w, target.slot, wasBurning)
 			BuildingDestroyedBurst(w, target.slot)
-			BuildingDespawn(w, target.slot, unit.kingdome)
+			if BuildingDespawn(w, target.slot, unit.kingdome) {
+				unitKind := UnitKindOf(unit.type)
+				isSiege := false
+				switch unitKind {
+				case .Catapult, .Giant, .Mage, .Turtle:
+					isSiege = true
+				case .Villager, .Builder, .CombatBuilder, .WaterCollector, .Farmer, .Knight, .Archer, .Rogue,
+					.Explorer:
+				}
+				if isSiege && buildingOwner != NEUTRAL_KINGDOM && buildingOwner != unit.kingdome {
+					WorldAchievementEventPush(
+						w,
+						.SiegeBuildingDestroyed,
+						unit.kingdome,
+						buildingOwner,
+					)
+				}
+			}
 			state.target = TargetNone{}
 		}
 		if areaRadius > d32.ZERO {

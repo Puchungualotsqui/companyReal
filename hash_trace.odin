@@ -156,7 +156,7 @@ HashTraceRun :: proc() -> bool {
 		fmt.printfln("REPLAY failed ticks=%d commands=%d", ticks, len(log))
 	}
 
-	when ONLINE_ENABLED {
+	when MULTIPLAYER {
 		SessionTraceNetwork(size, kingdoms, seed, liveSession, log, ticks)
 	}
 	return true
@@ -164,7 +164,7 @@ HashTraceRun :: proc() -> bool {
 
 // Loopback check for the packet format: config handshake, command batch, then
 // compare the peer's per-tick session hashes with the live run.
-when ONLINE_ENABLED {
+when MULTIPLAYER {
 	SessionTraceNetwork :: proc(
 		size, kingdoms: int,
 		seed: u64,

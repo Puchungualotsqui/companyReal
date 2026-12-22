@@ -11,7 +11,7 @@ import "core:thread"
 import "core:time"
 import wsserver "wsServer"
 
-when ONLINE_ENABLED {
+when MULTIPLAYER {
 	REST_DEFAULT_MASTER_URL :: "http://127.0.0.1:8080"
 	REST_DEFAULT_RELAY_URL :: "ws://127.0.0.1:7777"
 	REST_DEFAULT_ADVERTISE :: "127.0.0.1"

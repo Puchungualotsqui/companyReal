@@ -9,10 +9,10 @@ import "core:thread"
 import "core:time"
 import wsserver "wsServer"
 
-// Compile-time switch. Online play is opt-out with -define:ONLINE=false.
-ONLINE_ENABLED :: #config(ONLINE, true)
+// Compile-time switch. Multiplayer is enabled by default; opt out with -define:MULTIPLAYER=false.
+MULTIPLAYER :: #config(MULTIPLAYER, true)
 
-when ONLINE_ENABLED {
+when MULTIPLAYER {
 	NET_COMMAND_DECODE_MAX :: 64
 	NET_HASH_HISTORY :: 8
 	NET_HELD_COMMANDS_MAX :: 1024
