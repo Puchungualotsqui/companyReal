@@ -5,11 +5,11 @@
 - Deploy server and set IP
 - Build script with a mandatory flag release or demo; another mandatory flag for the platform Linux and Windows; and some optional flags no_multiplayer, no_steam, profiler, IP address and might be there some other that I don't remember 
 - Icon of the game
-- Speed control for multiplayer
 - Archivements, inivitation, etc for steam
 
 # Ideas
 - Minimap we must think about it
+- Speed control for singleplater
 
 # Bugs
 
