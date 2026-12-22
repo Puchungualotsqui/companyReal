@@ -17,6 +17,7 @@ main :: proc() {
 	rl.SetConfigFlags({.WINDOW_RESIZABLE})
 	rl.InitWindow(1280, 800, "Compania Real")
 	defer rl.CloseWindow()
+	ApplyWindowIcon()
 	rl.SetExitKey(.KEY_NULL)
 	rl.SetTargetFPS(60)
 

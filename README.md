@@ -4,8 +4,7 @@
 - Demo layer, content cap, feedback link and wishlist page for steam link, discord, YouTube, etc
 - Deploy server and set IP
 - Build script with a mandatory flag release or demo; another mandatory flag for the platform Linux and Windows; and some optional flags no_multiplayer, no_steam, profiler, IP address and might be there some other that I don't remember 
-- Icon of the game
-- Archivements, inivitation, etc for steam
+- Archivements, inivitation, etc for steam. Archivements should be also local, native of the game
 
 # Ideas
 - Minimap we must think about it

@@ -7,6 +7,17 @@ import "core:thread"
 import "core:time"
 import wsserver "wsServer"
 
+GAME_ICON_PNG :: #load("assets/icons/game_icon_64.png")
+
+ApplyWindowIcon :: proc() {
+	if len(GAME_ICON_PNG) == 0 do return
+	image := rl.LoadImageFromMemory(".png", raw_data(GAME_ICON_PNG), i32(len(GAME_ICON_PNG)))
+	if image.data == nil do return
+	defer rl.UnloadImage(image)
+	rl.ImageFormat(&image, .UNCOMPRESSED_R8G8B8A8)
+	rl.SetWindowIcon(image)
+}
+
 AppState :: enum {
 	LanguageSelect,
 	MainMenu,
