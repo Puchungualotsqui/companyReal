@@ -1,10 +1,22 @@
 # Things to do
- 
+- Tutorial/hints to learn how to play
+- SFX and Music
+- Demo layer, content cap, feedback link and wishlist page for steam link, discord, YouTube, etc
+- Deploy server and set IP
+- Build script with a mandatory flag release or demo; another mandatory flag for the platform Linux and Windows; and some optional flags no_multiplayer, no_steam, profiler, IP address and might be there some other that I don't remember 
+- Controls and settings, gamepad support to support steam deck
+- save version management
+- Icon of the game
+- Speed control for multiplayer
+- Archivements, inivitation, etc for steam
+
 # Ideas
+- Minimap we must think about it
 
 # Bugs
 
 # Corrections
+- Remove this text of the multiplayer pause menu. It is overunderstand that it does not actually pause "the war continues while this menu is open."
 
 # Things to check
 
