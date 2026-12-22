@@ -8,7 +8,7 @@ usage() {
 	cat <<'EOF'
 Usage: ./build.sh <release|demo> <-windows|-linux> [options]
 
-  release            Full game build (-o:aggressive)
+  release            Full game build
   demo               Steam demo build (singleplayer only, era 2 content cap)
 
   -windows           Build companiaReal.exe / companiaReal_demo.exe (host must be Windows)
@@ -20,8 +20,9 @@ Options (--):
   --steam                Include Steam integration (default: on)
   --no-steam             Exclude Steam integration
   --profiler             Enable compile-time profiling (default: off; release only)
+  --fast_comp            Use -o:minimal instead of -o:aggressive for faster compilation
   --ip_address <addr>    Default server host or http(s):// URL for multiplayer builds
-  --models <dir>         Full-game policy folder (default: models)
+  --models <dir>         Release policy folder (default: models/release)
   --demo_policies <dir>  Demo embedded policy folder (default: models/demo)
   --help                 Show this guide
 EOF
@@ -46,6 +47,7 @@ PLATFORM=""
 MULTIPLAYER_FLAG=""
 STEAM_FLAG=""
 PROFILER=0
+FAST_COMP=0
 IP_ADDRESS=""
 MODELS_DIR=""
 DEMO_POLICIES_DIR=""
@@ -75,6 +77,7 @@ while [ $i -lt ${#args[@]} ]; do
 		--steam) STEAM_FLAG=1 ;;
 		--no-steam) STEAM_FLAG=0 ;;
 		--profiler) PROFILER=1 ;;
+		--fast_comp) FAST_COMP=1 ;;
 		--ip_address)
 			[ $((i+1)) -lt ${#args[@]} ] || fail "--ip_address needs a value"
 			i=$((i+1))
@@ -210,7 +213,9 @@ cmd+=("-define:DEMO=${DEMO_VALUE}")
 cmd+=("-define:MULTIPLAYER=${MULTIPLAYER_VALUE}")
 cmd+=("-define:STEAM=${STEAM_VALUE}")
 cmd+=("-define:PROFILING=${PROFILER_VALUE}")
-if [ "$MODE" = "release" ]; then
+if [ "$FAST_COMP" = "1" ]; then
+	cmd+=("-o:minimal")
+else
 	cmd+=("-o:aggressive")
 fi
 if [ -n "$IP_MASTER_URL" ]; then

@@ -45,7 +45,7 @@ Options accept either `--name value` or `--name=value`. Numeric values must be d
 | `--duel` | off | Run a two-policy headless duel instead of training. Requires `--opponent-policy`. |
 | `--opponent-policy PATH` | none | Second policy for `--duel`. |
 | `--benchmark` | off | Evaluate every `*.policy` in `--benchmark-dir` plus a scripted-AI baseline across `--eval-episodes` seeded episodes. |
-| `--benchmark-dir PATH` | `models` | Directory scanned by `--benchmark`. |
+| `--benchmark-dir PATH` | `models/release` | Directory scanned by `--benchmark`. |
 | `--developed-start` | off | Trainer-only curriculum: start every episode with developed towns, all buildings and units unlocked, extra resources, and a short scripted pre-roll. |
 | `-h`, `--help` | | Print usage and exit. |
 
@@ -70,12 +70,12 @@ odin run cmd/train -- --updates 4 --rollout 8 --seed 42 --resume trainer.ckpt --
 ```sh
 odin run cmd/train -- --profile balanced --updates 30 --rollout 1536 --envs 2 \
   --start-mix 50 --kingdoms 2 --max-ticks 6000 --developed-start \
-  --league-policy models/aggressive.policy \
+  --league-policy models/release/aggressive.policy \
   --resume models/next/balanced.ckpt --checkpoint models/next/league-balanced.ckpt \
   --policy models/next/league-balanced.policy
 ```
 
-Policy-against-policy matches only resolve because of the peace lock; with it in place a mirror match finishes in about 280 decisions with a near 50/50 seat split. The league seat has no scripted economy, so it is weaker than the scripted AI: benchmark a league candidate against `models/` before promoting it, and expect its head-to-head strength to differ from its strength versus scripted.
+Policy-against-policy matches only resolve because of the peace lock; with it in place a mirror match finishes in about 280 decisions with a near 50/50 seat split. The league seat has no scripted economy, so it is weaker than the scripted AI: benchmark a league candidate against `models/release/` before promoting it, and expect its head-to-head strength to differ from its strength versus scripted.
 
 ### Making matches decisive
 
@@ -91,9 +91,9 @@ Elimination is the only win condition, so a training signal that does not pay fo
 Profiles change reward shaping and learner hyperparameters while keeping the same observation and action contract, so every exported policy is loadable by the same runtime. Train each variant into its own file:
 
 ```sh
-odin run cmd/train -- --updates 20000 --rollout 2048 --profile aggressive --policy models/aggressive.policy --checkpoint models/aggressive.ckpt
-odin run cmd/train -- --updates 20000 --rollout 2048 --profile economic --policy models/economic.policy --checkpoint models/economic.ckpt
-odin run cmd/train -- --updates 20000 --rollout 2048 --profile defensive --policy models/defensive.policy --checkpoint models/defensive.ckpt
+odin run cmd/train -- --updates 20000 --rollout 2048 --profile aggressive --policy models/release/aggressive.policy --checkpoint models/aggressive.ckpt
+odin run cmd/train -- --updates 20000 --rollout 2048 --profile economic --policy models/release/economic.policy --checkpoint models/economic.ckpt
+odin run cmd/train -- --updates 20000 --rollout 2048 --profile defensive --policy models/release/defensive.policy --checkpoint models/defensive.ckpt
 ```
 
 Each profile is a different training signal, not a different architecture. Profiles also set an `opponent` weight for denying enemy potential, a `towns` weight for expansion, the terminal shaping (`winSpeed`, `truncation`, `stepCost`) and the time horizon (`gamma`). The aggressive profile pays the most for a fast win and the least for a stalemate. Use different `--seed` values as well if you want independently initialized variants of the same profile. A model file carries no profile metadata; pass the matching `--profile` to `--eval`/`--benchmark` when you want returns computed with the same shaping.
@@ -101,12 +101,12 @@ Each profile is a different training signal, not a different architecture. Profi
 Benchmark a model headlessly with the inference path the game will use:
 
 ```sh
-odin run cmd/train -- --eval --profile aggressive --policy models/aggressive.policy --eval-episodes 20 --max-ticks 2000
+odin run cmd/train -- --eval --profile aggressive --policy models/release/aggressive.policy --eval-episodes 20 --max-ticks 2000
 ```
 
 ### Demo policies
 
-Demo builds embed the compile-time policy list in `learned_brain.odin` (default `models/demo/balanced.policy` and `models/demo/defensive.policy`; the folder prefix can be overridden with `-define:DEMO_POLICY_DIR=...`); the full game keeps scanning `models/` at runtime. Train demo candidates into `models/demo/`, keep their checkpoints in `models/` so only policy files sit in `demo/`, and benchmark them with `--benchmark-dir models/demo` before rebuilding the demo.
+Both release and demo builds embed their policy folder at compile time with `#load_directory`: release embeds `models/release/`, demo embeds `models/demo/` (override with `-define:RL_POLICY_DIR=...` / `-define:DEMO_POLICY_DIR=...`, or the build scripts' `--models` / `--demo_policies`). Only `.policy` files should sit in those folders — keep checkpoints in `models/` so they are not embedded. Train demo candidates into `models/demo/` and benchmark them with `--benchmark-dir models/demo` before rebuilding the demo.
 
 Build the trainer with `-define:DEMO=true` and `--kingdoms 2` so its worlds and legal actions match the demo slice (era 2, technology tier 3, demo units/buildings/orders). Do not combine that build with `--developed-start`: the curriculum deliberately unlocks full-game units and buildings, which the demo masks out.
 
@@ -124,7 +124,7 @@ Simulation, not the network, is the cost of a training step: one decision advanc
 ```sh
 odin run cmd/train -- --developed-start --envs 12 --updates 100 --rollout 2048 \
   --max-ticks 4096 --map-size 128 --profile balanced \
-  --policy models/balanced.policy --checkpoint models/balanced.ckpt
+  --policy models/release/balanced.policy --checkpoint models/balanced.ckpt
 ```
 
 ### Developed-start curriculum
@@ -147,8 +147,8 @@ The pre-roll drives the RL kingdom with the scripted AI and only then hands it b
 `--duel` runs kingdom 0 and kingdom 1 under two different policies, with the same observation/action contract for both sides, and is intended only as a development comparison tool:
 
 ```sh
-odin run cmd/train -- --duel --policy models/aggressive.policy \
-  --opponent-policy models/economic.policy --eval-episodes 20 --max-ticks 2000
+odin run cmd/train -- --duel --policy models/release/aggressive.policy \
+  --opponent-policy models/release/economic.policy --eval-episodes 20 --max-ticks 2000
 ```
 
 Output includes the winner, both returns, and separate action histograms. The duel reuses `--eval-episodes`, `--seed`, `--max-ticks`, `--map-size`, and `--profile`.
@@ -159,10 +159,10 @@ Duels are also a weak measurement of policy strength: at `--max-ticks 4096` (17 
 
 ### Benchmark the model pool
 
-`--benchmark` evaluates every `.policy` file in `--benchmark-dir` (default `models`) on the same set of episode seeds. It first runs the scripted AI as a baseline on those same seeds, then prints one summary line per policy:
+`--benchmark` evaluates every `.policy` file in `--benchmark-dir` (default `models/release`) on the same set of episode seeds. It first runs the scripted AI as a baseline on those same seeds, then prints one summary line per policy:
 
 ```sh
-odin run cmd/train -- --benchmark --benchmark-dir models \
+odin run cmd/train -- --benchmark --benchmark-dir models/release \
   --eval-episodes 20 --seed 1000 --max-ticks 4096 --profile balanced
 ```
 
@@ -246,6 +246,6 @@ The first world uses `--seed`; subsequent episode seeds are the base seed XOR th
 
 The `--eval` mode is a headless benchmark, not a strength guarantee. It uses `nn.PolicyRuntime`, the same inference facade as the in-game `LearnedBrain`, and reports aggregate outcomes plus an action histogram. A policy can still fail in-game if its decision cadence, observation ordering, legal-action mapping, or block/truncation semantics differ from `rl_contract.odin`.
 
-At match start the game scans `models/` for `*.policy` files, sorts them, and deterministically assigns a model to each AI kingdom from the match seed. The pool is the scripted AI at index 0 followed by the sorted models, so a kingdom assigned index 0 plays the scripted AI even when models exist; incompatible models are skipped and the kingdom falls back to its scripted `AIBrain`. The learned controller is a hybrid: it covers the capital's conversions (including advanced units), milestones, diplomacy, attacks, expansion, the capital's real estate, research, and both order families, while the scripted brain keeps the brain timers and non-capital town economy. `Elapsed` uses the shared `RL_OBSERVATION_HORIZON_TICKS` constant, so any training horizon matches deployment.
+At build time the game embeds the `*.policy` files from `models/release/` (or `models/demo/` in a demo build), sorts them, and deterministically assigns a model to each AI kingdom from the match seed. The pool is the scripted AI at index 0 followed by the sorted models, so a kingdom assigned index 0 plays the scripted AI even when models exist; incompatible files are skipped and the kingdom falls back to its scripted `AIBrain`. The learned controller is a hybrid: it covers the capital's conversions (including advanced units), milestones, diplomacy, attacks, expansion, the capital's real estate, research, and both order families, while the scripted brain keeps the brain timers and non-capital town economy. `Elapsed` uses the shared `RL_OBSERVATION_HORIZON_TICKS` constant, so any training horizon matches deployment.
 
 The policy file is Poseidon's inference-only export, not a resumable checkpoint. The actor and critic each have a 32-unit tanh hidden layer; the actor ends in raw action logits and the critic in one value. The policy's compiled capacities are `3` layers, `RL_MODEL_WIDTH` maximum width, and batch capacity `16`. The in-game controller loads it with a matching `nn.PolicyRuntime` and `nn.PolicyRuntimeInit`, then chooses greedy actions with `nn.PolicyRuntimeAction`. Use a separate runtime per controller because inference mutates runtime scratch. See `poseidon/README.md` and `poseidon/example/ppo_agent/ppo_agent_navigation.odin` for the Poseidon APIs.

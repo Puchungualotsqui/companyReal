@@ -7,7 +7,7 @@ function Show-Usage {
     Write-Host @'
 Usage: ./build.ps1 <release|demo> <-windows|-linux> [options]
 
-  release            Full game build (-o:aggressive)
+  release            Full game build
   demo               Steam demo build (singleplayer only, era 2 content cap)
 
   -windows           Build companiaReal.exe / companiaReal_demo.exe (host must be Windows)
@@ -19,8 +19,9 @@ Options (--):
   --steam                Include Steam integration (default: on)
   --no-steam             Exclude Steam integration
   --profiler             Enable compile-time profiling (default: off; release only)
+  --fast_comp            Use -o:minimal instead of -o:aggressive for faster compilation
   --ip_address <addr>    Default server host or http(s):// URL for multiplayer builds
-  --models <dir>         Full-game policy folder (default: models)
+  --models <dir>         Release policy folder (default: models/release)
   --demo_policies <dir>  Demo embedded policy folder (default: models/demo)
   --help                 Show this guide
 '@
@@ -85,6 +86,7 @@ $platform = ''
 $multiplayerFlag = $null
 $steamFlag = $null
 $profiler = $false
+$fastComp = $false
 $ipAddress = ''
 $modelsDir = ''
 $demoPoliciesDir = ''
@@ -112,6 +114,8 @@ for ($i = 0; $i -lt $argList.Count; $i++) {
         $steamFlag = $false
     } elseif ($lower -eq '--profiler') {
         $profiler = $true
+    } elseif ($lower -eq '--fast_comp') {
+        $fastComp = $true
     } elseif ($lower -eq '--ip_address') {
         if ($i + 1 -ge $argList.Count) { Fail '--ip_address needs a value.' }
         $i += 1
@@ -252,7 +256,9 @@ if ($profiling) {
 } else {
     $odinArgs += '-define:PROFILING=false'
 }
-if ($mode -eq 'release') {
+if ($fastComp) {
+    $odinArgs += '-o:minimal'
+} else {
     $odinArgs += '-o:aggressive'
 }
 if ($null -ne $serverUrls) {

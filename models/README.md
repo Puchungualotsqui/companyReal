@@ -1,14 +1,16 @@
 # Models
 
-Runtime policies and their resumable training checkpoints. The full game scans
-this directory, non-recursively, for regular `*.policy` files and sorts them by
-name, so the file names here are the model pool it loads. The scan directory can
-be changed at compile time with `-define:RL_POLICY_DIR=...`.
+Runtime policies and their resumable training checkpoints. Both game variants
+embed their policy folder at compile time with `#load_directory`: release builds
+embed `release/` and demo builds embed `demo/`, sorting each folder's `*.policy`
+files by name. The folders can be changed at compile time with
+`-define:RL_POLICY_DIR=...` (release) or `-define:DEMO_POLICY_DIR=...` (demo); the
+build scripts expose these as `--models <dir>` and `--demo_policies <dir>`.
 
-Demo builds embed the compile-time list `RL_DEMO_POLICIES` (by default
-`demo/balanced.policy` and `demo/defensive.policy`; override the folder prefix
-with `-define:DEMO_POLICY_DIR=...`) and need no models folder beside the
-executable. The full-game scan is non-recursive and ignores `demo/`.
+Only `.policy` files should live in `release/` and `demo/`: every file in the
+chosen folder is embedded in the executable. Keep checkpoints and other workspace
+files outside those folders. Neither build needs a `models/` folder beside the
+executable.
 
 The pool is not a distribution unit: only the game package ships. This folder is
 workspace state that the trainer and the benchmark mode read and write.
@@ -17,10 +19,10 @@ workspace state that the trainer and the benchmark mode read and write.
 
 ```
 models/
-  <name>.policy    inference-only export, loadable by the game and by --eval/--duel
-  <name>.ckpt      PPO checkpoint for --resume, never loaded by the game
-  demo/            policies embedded into demo builds at compile time
+  release/         release policies embedded into the game at compile time
+  demo/            demo policies embedded into demo builds at compile time
   next/            candidate policies awaiting a benchmark before promotion
+  <name>.ckpt      PPO checkpoint for --resume, never embedded or loaded by the game
 ```
 
 One file per profile name keeps the ranking readable: `balanced`, `economic`,
@@ -28,8 +30,8 @@ One file per profile name keeps the ranking readable: `balanced`, `economic`,
 41-wide pool was deleted when the action and observation contract grew — a
 policy from before that change cannot be loaded, so the pool is rebuilt from the
 first batch trained on the current contract). `next/` is staging only — a
-candidate benchmarked against the current pool is either promoted into the flat
-directory or dropped.
+candidate benchmarked against the current pool is either promoted into `release/`
+or dropped.
 
 Current pool, from stage 10 (`tools/logs/stage10/RESULTS.md`): `balanced` and
 `defensive` only. Both cleared Recommendation 3 and neither is a finished
@@ -40,26 +42,27 @@ truncate. `economic` did not pass and has no incumbent. The pool is therefore a
 floor for the next gate's duels, not a release: stage 11 retrains at 12 000 ticks
 so a policy is asked to run a whole match before it is asked to win one.
 
-## Demo pool
+## Release and demo pools
 
-`demo/` starts with copies of the current pool. Demo builds embed the explicit
-list in `learned_brain.odin` (default `demo/balanced.policy` and
-`demo/defensive.policy`), so only the files in that list reach the binary and
-checkpoints stay outside `demo/`. Train demo-specific policies into `demo/`,
-keep their checkpoints in this directory (ignored by `models/*.ckpt`), and
-benchmark candidates with `--benchmark-dir models/demo` before rebuilding the
-demo. Building the trainer with `-define:DEMO=true` caps its worlds and legal
-actions to the demo content; use `--kingdoms 2` and do not combine that build
-with `--developed-start`, which deliberately unlocks full-game units and
-buildings.
+`release/` holds the full-game pool and `demo/` starts with copies of it. Each
+build embeds every file in its folder at compile time, so only `.policy` files
+belong there; keep checkpoints in this directory (ignored by `models/*.ckpt`).
+Train a release candidate into `next/` (or `release/`) and benchmark it with
+`--benchmark-dir models/release`; do the same for demo candidates in `demo/`
+with `--benchmark-dir models/demo`.
+
+Building the trainer with `-define:DEMO=true` caps its worlds and legal actions
+to the demo content; use `--kingdoms 2` and do not combine that build with
+`--developed-start`, which deliberately unlocks full-game units and buildings.
 
 ## How the pool is used in game
 
-The pool always prepends the scripted AI, so pool index 0 is the scripted
-`AIBrain`, and index `1..N` are the selected policy files in sorted name order
-(`LearnedModelPaths` for the full game, the embedded `demo/` entries for a demo
-build). Each kingdom picks its entry from `WorldNoiseHashInt(kingdom, 73,
-w.seed)`, so a match mixes scripted and learned kingdoms deterministically.
+Both builds prepend the scripted AI, so pool index 0 is the scripted `AIBrain`,
+and index `1..N` are the embedded `*.policy` files from `release/` (or `demo/`
+in a demo build) in sorted name order. Each kingdom picks its entry from
+`WorldNoiseHashInt(kingdom, 73, w.seed)`, so a match mixes scripted and learned
+kingdoms deterministically. `LearnedModelPaths` remains for the trainer's
+`--benchmark` mode, which scans a folder at runtime.
 
 A learned kingdom runs `LearnedBrain`, a hybrid whose scripted half is only
 bookkeeping: the policy owns capital conversions (including advanced units and
@@ -105,7 +108,7 @@ never simply the last one. `tools/gate.sh` does both steps automatically after a
 batch: it benchmarks every chunk of every profile on the real and the developed
 start, picks the best real-start chunk that does not regress the curriculum,
 duels it against the incumbent in both seat orders, reruns the scripted control,
-and only then copies a passing candidate into this directory. The verdict is
+and only then copies a passing candidate into `release/`. The verdict is
 written to `tools/logs/gate/GATE_REPORT.md`.
 
 ## Comparing candidates
@@ -142,7 +145,7 @@ duel — a single order cannot separate policy strength from map position.
 `--league-policy` trains against a policy instead of the scripted AI, and both
 seats are then policy-only. League candidates belong in `next/` under a distinct
 name such as `league-balanced.policy`, because they usually trade some scripted
-match strength for head-to-head strength. Benchmark them against `models/` and
+match strength for head-to-head strength. Benchmark them against `models/release/` and
 against the policy that trained them, in both seat orders, before promotion.
 
 ## Reading results

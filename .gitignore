@@ -26,5 +26,5 @@ profiler.log
 *.obj
 training.policy
 
-# Resumable training checkpoints; deployable models are models/*.policy
+# Resumable training checkpoints; deployable models live in models/release and models/demo
 models/*.ckpt

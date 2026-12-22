@@ -73,7 +73,7 @@ TrainerUsage :: proc() {
   --duel            Run a two-policy headless duel instead of training
   --opponent-policy PATH Second policy for --duel
   --benchmark       Evaluate every .policy in --benchmark-dir plus a scripted baseline
-  --benchmark-dir PATH Directory scanned by --benchmark (default models)
+  --benchmark-dir PATH Directory scanned by --benchmark (default models/release)
   --developed-start Start episodes with developed towns and all units unlocked
   -h, --help        Show this help
 
@@ -126,7 +126,7 @@ TrainerParseArgs :: proc(args: []string) -> (config: TrainerConfig, run, ok: boo
 	config = {
 		updates = 1, rollout = 8, maxTicks = 128, mapSize = 128,
 		seed = 1, policyPath = "training.policy", profile = TRAINING_PROFILES[0],
-		evalEpisodes = 10, benchmarkDir = "models", envs = 1, kingdoms = TRAIN_KINGDOM_COUNT,
+		evalEpisodes = 10, benchmarkDir = "models/release", envs = 1, kingdoms = TRAIN_KINGDOM_COUNT,
 	}
 	index := 0
 	for index < len(args) {
