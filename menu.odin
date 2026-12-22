@@ -1873,13 +1873,29 @@ MenuDrawSaveSlots :: proc(app: ^App, panel: rl.Rectangle, includeAutosave: bool)
 				}
 			}
 		} else {
+			statusLabel: cstring = "EMPTY"
+			statusColor := UI_COLOR_DISABLED_TEXT
+			if index < SAVE_SLOT_COUNT {
+				switch app.saveSlotStatus[index] {
+				case .Corrupt:
+					statusLabel = "DAMAGED"
+					statusColor = UI_COLOR_ATTACK
+				case .TooNew:
+					statusLabel = "NEWER VERSION"
+					statusColor = UI_COLOR_ATTACK
+				case .UnsupportedVersion, .IncompatibleSnapshot:
+					statusLabel = "INCOMPATIBLE"
+					statusColor = UI_COLOR_ATTACK
+				case .Ok, .NotFound, .ReadError:
+				}
+			}
 			UIDrawTextLocalized(
 				UIFont(),
-				"EMPTY",
+				statusLabel,
 				rl.Vector2{row.x+116*s, row.y+(row.height-20*s)*0.5},
 				20*s,
 				1,
-				UI_COLOR_DISABLED_TEXT,
+				statusColor,
 			)
 		}
 	}

@@ -154,6 +154,7 @@ App :: struct {
 	lobbySeatPeer:   int,
 	saveSlots:       [SAVE_SLOT_COUNT]SaveHeader,
 	saveSlotValid:   [SAVE_SLOT_COUNT]bool,
+	saveSlotStatus:  [SAVE_SLOT_COUNT]SaveStatus,
 	autosaves:       [SAVE_AUTOSAVE_LIST_MAX]SaveAutosaveEntry,
 	autosaveCount:   int,
 	autosaveTimer:   f32,
@@ -1518,9 +1519,10 @@ when ONLINE_ENABLED {
 
 AppRefreshSaveSlots :: proc(app: ^App) {
 	for index in 0..<SAVE_SLOT_COUNT {
-		header, ok := SaveSlotReadHeader(index)
+		header, status := SaveSlotReadHeaderDetailed(index)
 		app.saveSlots[index] = header
-		app.saveSlotValid[index] = ok
+		app.saveSlotValid[index] = status == .Ok
+		app.saveSlotStatus[index] = status
 	}
 	app.autosaveCount = SaveAutosaveList(app.autosaves[:])
 }
@@ -1619,9 +1621,9 @@ AppAdoptWorld :: proc(app: ^App, world: ^World, header: SaveHeader) {
 }
 
 AppLoadSave :: proc(app: ^App, slot: int) {
-	world, header, ok := SaveSlotLoad(slot)
-	if !ok {
-		AppSetStatus(app, "Could not load that save.")
+	world, header, status := SaveSlotLoadDetailed(slot)
+	if status != .Ok {
+		AppSetStatus(app, SaveStatusMessage(status))
 		return
 	}
 	AppAdoptWorld(app, world, header)
@@ -1629,9 +1631,9 @@ AppLoadSave :: proc(app: ^App, slot: int) {
 }
 
 AppLoadAutosave :: proc(app: ^App, seed: u64) {
-	world, header, ok := SaveAutosaveLoad(seed)
-	if !ok {
-		AppSetStatus(app, "Could not load that save.")
+	world, header, status := SaveAutosaveLoadDetailed(seed)
+	if status != .Ok {
+		AppSetStatus(app, SaveStatusMessage(status))
 		return
 	}
 	AppAdoptWorld(app, world, header)
@@ -1713,18 +1715,18 @@ when ONLINE_ENABLED {
 	}
 
 	AppHostLoadedSave :: proc(app: ^App, slot: int) {
-		world, header, ok := SaveSlotLoad(slot)
-		if !ok {
-			AppSetStatus(app, "Could not load that save.")
+		world, header, status := SaveSlotLoadDetailed(slot)
+		if status != .Ok {
+			AppSetStatus(app, SaveStatusMessage(status))
 			return
 		}
 		AppHostLoadedWorld(app, world, header)
 	}
 
 	AppHostLoadedAutosave :: proc(app: ^App, seed: u64) {
-		world, header, ok := SaveAutosaveLoad(seed)
-		if !ok {
-			AppSetStatus(app, "Could not load that save.")
+		world, header, status := SaveAutosaveLoadDetailed(seed)
+		if status != .Ok {
+			AppSetStatus(app, SaveStatusMessage(status))
 			return
 		}
 		AppHostLoadedWorld(app, world, header)

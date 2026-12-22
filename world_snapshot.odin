@@ -4,6 +4,9 @@ import "d32"
 
 SNAPSHOT_MAGIC :: u32(0x4352534E)
 SNAPSHOT_FORMAT_VERSION :: u32(3)
+SNAPSHOT_MIN_STATE_VERSION :: u32(7)
+// State 9 added combat-stat counters; states 7 and 8 share the same layout.
+SNAPSHOT_COMBAT_STATS_STATE_VERSION :: u32(9)
 #assert(size_of(FlowDirection) == 1)
 
 when ONLINE_ENABLED {
@@ -692,7 +695,10 @@ WorldDeserialize :: proc(w: ^World, data: []u8) -> bool {
 	stateVersion: u32
 	if !SnapshotGet(&sr, &magic) || magic != SNAPSHOT_MAGIC do return false
 	if !SnapshotGet(&sr, &formatVersion) || formatVersion != SNAPSHOT_FORMAT_VERSION do return false
-	if !SnapshotGet(&sr, &stateVersion) || stateVersion != WORLD_STATE_VERSION do return false
+	if !SnapshotGet(&sr, &stateVersion) || stateVersion < SNAPSHOT_MIN_STATE_VERSION ||
+		stateVersion > WORLD_STATE_VERSION {
+		return false
+	}
 	maxX32, maxY32: u32
 	if !SnapshotGet(&sr, &maxX32) || !SnapshotGet(&sr, &maxY32) do return false
 	if maxX32 == 0 || maxY32 == 0 || maxX32 > WORLD_MAX_DIMENSION || maxY32 > WORLD_MAX_DIMENSION {
@@ -1052,17 +1058,31 @@ WorldDeserialize :: proc(w: ^World, data: []u8) -> bool {
 	}
 	if !SnapshotGetRaw(&sr, &w.commandTally, size_of(w.commandTally)) ||
 		!SnapshotGetRaw(&sr, &w.unitDeaths, size_of(w.unitDeaths)) ||
-		!SnapshotGetRaw(&sr, &w.unitRemovals, size_of(w.unitRemovals)) ||
-		!SnapshotGetRaw(&sr, &w.unitDamageTaken, size_of(w.unitDamageTaken)) ||
-		!SnapshotGetRaw(&sr, &w.damageByUnit, size_of(w.damageByUnit)) ||
-		!SnapshotGetRaw(&sr, &w.killsByUnit, size_of(w.killsByUnit)) ||
-		!SnapshotGetRaw(&sr, &w.damageByBuilding, size_of(w.damageByBuilding)) ||
-		!SnapshotGetRaw(&sr, &w.killsByBuilding, size_of(w.killsByBuilding)) ||
-		!SnapshotGetRaw(&sr, &w.damageByOrder, size_of(w.damageByOrder)) ||
-		!SnapshotGetRaw(&sr, &w.killsByOrder, size_of(w.killsByOrder)) ||
-		!SnapshotGetRaw(&sr, &w.killsByAttacker, size_of(w.killsByAttacker)) ||
-		!SnapshotGet(&sr, &w.warsStarted) ||
-		!SnapshotGet(&sr, &w.warsEnded) {
+		!SnapshotGetRaw(&sr, &w.unitRemovals, size_of(w.unitRemovals)) {
+		return false
+	}
+	if stateVersion >= SNAPSHOT_COMBAT_STATS_STATE_VERSION {
+		if !SnapshotGetRaw(&sr, &w.unitDamageTaken, size_of(w.unitDamageTaken)) ||
+			!SnapshotGetRaw(&sr, &w.damageByUnit, size_of(w.damageByUnit)) ||
+			!SnapshotGetRaw(&sr, &w.killsByUnit, size_of(w.killsByUnit)) ||
+			!SnapshotGetRaw(&sr, &w.damageByBuilding, size_of(w.damageByBuilding)) ||
+			!SnapshotGetRaw(&sr, &w.killsByBuilding, size_of(w.killsByBuilding)) ||
+			!SnapshotGetRaw(&sr, &w.damageByOrder, size_of(w.damageByOrder)) ||
+			!SnapshotGetRaw(&sr, &w.killsByOrder, size_of(w.killsByOrder)) ||
+			!SnapshotGetRaw(&sr, &w.killsByAttacker, size_of(w.killsByAttacker)) {
+			return false
+		}
+	} else {
+		w.unitDamageTaken = {}
+		w.damageByUnit = {}
+		w.killsByUnit = {}
+		w.damageByBuilding = {}
+		w.killsByBuilding = {}
+		w.damageByOrder = {}
+		w.killsByOrder = {}
+		w.killsByAttacker = {}
+	}
+	if !SnapshotGet(&sr, &w.warsStarted) || !SnapshotGet(&sr, &w.warsEnded) {
 		return false
 	}
 	if !sr.ok || sr.pos != len(sr.data) do return false

@@ -4,7 +4,6 @@
 - Demo layer, content cap, feedback link and wishlist page for steam link, discord, YouTube, etc
 - Deploy server and set IP
 - Build script with a mandatory flag release or demo; another mandatory flag for the platform Linux and Windows; and some optional flags no_multiplayer, no_steam, profiler, IP address and might be there some other that I don't remember 
-- save version management
 - Icon of the game
 - Speed control for multiplayer
 - Archivements, inivitation, etc for steam
@@ -34,6 +33,7 @@
 - `./tools/balance.sh` runs `cmd/balance` over a fixed seed block (40 seeds, 256 map, 2 kingdoms, 20000 ticks) with the scripted brain in every seat — no policy involved — and writes `tools/logs/balance/<label>.csv` with one row per match: winner, end tick, contact tick, wars started/ended, orders fired, eras, damage deaths by kind, and per-kingdom towns/population/food shortage/walls/bridges/works/techs. The counters behind it are read-outs only: nothing in the simulation reads them and they are not hashed, so adding them cannot change a match. Compare runs with `tools/balance_report.py before.csv after.csv`, always on the same seed block; `removals_other` is units consumed rather than killed (settlers spent on a founding, mostly).
 - Profiling is opt-in at compile time: `odin build . -define:PROFILING=true` enables instrumentation, `profiler.log` and the periodic `WORLD HASH` (which costs a few ms on a large map). It is disabled by default.
 - Online play is opt-out at compile time: `odin build . -define:ONLINE=false` builds the stripped singleplayer-only executable, with the multiplayer menu, lobby, hosting/joining, master-server client and relay networking compiled out. Online play is enabled by default.
+- Save files are versioned at three levels: the save header (`SAVE_VERSION`, now 3), the snapshot format (`SNAPSHOT_FORMAT_VERSION`, 3), and the world state (`WORLD_STATE_VERSION`, now 9). Save v1 and v2 headers are migrated on load; format-3 snapshots with state versions 7 or 8 (which share the layout before the state-9 combat counters) are accepted and have those counters zeroed. Saves from newer versions or unsupported snapshot versions are rejected and labelled `NEWER VERSION`, `INCOMPATIBLE`, or `DAMAGED` in the load menu.
 
 ## Languages
 - Language files are tab-separated UTF-8 text files in `lang/`.

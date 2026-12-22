@@ -58,6 +58,9 @@ OVERWRITE	SOBRESCRIBIR
 DELETE	ELIMINAR
 CONFIRM?	¿SEGURO?
 EMPTY	VACÍO
+DAMAGED	DAÑADA
+NEWER VERSION	VERSIÓN NUEVA
+INCOMPATIBLE	INCOMPATIBLE
 AUTO %d	AUTO %d
 SAVE %d	GUARDAR %d
 %s   DAY %d   %d REALMS	%s   DÍA %d   %d REINOS
@@ -67,6 +70,10 @@ Saved.	Guardado.
 Save deleted.	Partida guardada eliminada.
 Could not save the game.	No se pudo guardar la partida.
 Could not load that save.	No se pudo cargar esa partida.
+That save file is damaged.	Esa partida está dañada.
+That save was made by a newer version of the game.	Esa partida se creó con una versión más reciente del juego.
+That save is from an older, unsupported version.	Esa partida pertenece a una versión anterior no compatible.
+That save is from an incompatible version.	Esa partida pertenece a una versión incompatible.
 Game loaded.	Partida cargada.
 HOSTING MATCH	ALOJANDO PARTIDA
 PAUSED	EN PAUSA
