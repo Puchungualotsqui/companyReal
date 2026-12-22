@@ -1,0 +1,647 @@
+#name=Українська
+COMPANIA REAL	КОМПАНІЯ РЕАЛЬ
+A living world of crowns, colonies and carnage.	Живий світ корон, колоній і різанини.
+SINGLEPLAYER	ОДИНОЧНА ГРА
+MULTIPLAYER	МУЛЬТИПЛЕЄР
+OPTIONS	НАЛАШТУВАННЯ
+QUIT	ВИЙТИ
+NEW GAME	НОВА ГРА
+LOAD GAME	ЗАВАНТАЖИТИ ГРУ
+BACK	НАЗАД
+HOST GAME	СТВОРИТИ ГРУ
+JOIN GAME	ПРИЄДНАТИСЯ ДО ГРИ
+GRAPHICS	ГРАФІКА
+AUDIO	ЗВУК
+LANGUAGE	МОВА
+HOST	СТВОРИТИ
+LOAD	ЗАВАНТАЖИТИ
+FULLSCREEN	ПОВНИЙ ЕКРАН
+V-SYNC	ВЕРТ. СИНХР.
+MASTER VOLUME	ЗАГАЛЬНА ГУЧНІСТЬ
+INTERFACE SOUNDS	ЗВУКИ ІНТЕРФЕЙСУ
+Changes apply immediately.	Зміни застосовуються негайно.
+Graphics and audio settings.	Налаштування графіки та звуку.
+ON	УВІМК.
+OFF	ВИМК.
+SELECT LANGUAGE	ВИБЕРІТЬ МОВУ
+Choose the language you want to play in.	Виберіть мову, якою хочете грати.
+SELECTED	ВИБРАНО
+WORLD	СВІТ
+GENERATION	ГЕНЕРАЦІЯ
+SEED	СІД
+NEW SEED	НОВИЙ СІД
+COLOUR	КОЛІР
+SPECTATE	СПОСТЕРІГАТИ
+PLAYERS	ГРАВЦІ
+PLAYERS   %d/%d	ГРАВЦІ   %d/%d
+PLAYER %d	ГРАВЕЦЬ %d
+YOU	ВИ
+LOCAL	ЛОКАЛЬНИЙ
+REMOTE	ВІДДАЛЕНИЙ
+AI	ШІ
+ADD PLAYER	ДОДАТИ ГРАВЦЯ
+START GAME	ПОЧАТИ ГРУ
+A match needs at least two realms.	Для матчу потрібно щонайменше два королівства.
+Mark a seat REMOTE to host online.	Позначте місце як ВІДДАЛЕНЕ, щоб створити онлайн-матч.
+Spectating has no colour.	У режимі спостереження немає кольору.
+CONTINENTS	КОНТИНЕНТИ
+ARCHIPELAGO	АРХІПЕЛАГ
+PANGAEA	ПАНГЕЯ
+SMALL	МАЛИЙ
+STANDARD	СТАНДАРТНИЙ
+LARGE	ВЕЛИКИЙ
+CUSTOM	ВЛАСНИЙ
+SAVE GAME	ЗБЕРЕГТИ ГРУ
+SAVE	ЗБЕРЕГТИ
+OVERWRITE	ПЕРЕЗАПИСАТИ
+DELETE	ВИДАЛИТИ
+CONFIRM?	ПІДТВЕРДИТИ?
+EMPTY	ПОРОЖНЬО
+DAMAGED	ПОШКОДЖЕНО
+NEWER VERSION	НОВІША ВЕРСІЯ
+INCOMPATIBLE	НЕСУМІСНО
+AUTO %d	АВТО %d
+SAVE %d	ЗБЕРЕЖЕННЯ %d
+%s   DAY %d   %d REALMS	%s   ДЕНЬ %d   %d КОРОЛІВСТВ
+Autosave failed.	Не вдалося зберегти автоматично.
+Autosaved.	Автозбереження виконано.
+Saved.	Збережено.
+Save deleted.	Збереження видалено.
+Could not save the game.	Не вдалося зберегти гру.
+Could not load that save.	Не вдалося завантажити це збереження.
+That save file is damaged.	Цей файл збереження пошкоджено.
+That save was made by a newer version of the game.	Це збереження створено новішою версією гри.
+That save is from an older, unsupported version.	Це збереження зі старішої, непідтримуваної версії.
+That save is from an incompatible version.	Це збереження з несумісної версії.
+Game loaded.	Гру завантажено.
+HOSTING MATCH	СТВОРЕННЯ МАТЧУ
+PAUSED	ПАУЗА
+The realm waits.	Королівство чекає.
+RESUME	ПРОДОВЖИТИ
+MAIN MENU	ГОЛОВНЕ МЕНЮ
+SPECTATING	СПОСТЕРЕЖЕННЯ
+The simulation continues without you.	Симуляція триває без вас.
+RESUME WATCHING	ПРОДОВЖИТИ ПЕРЕГЛЯД
+MATCH MENU	МЕНЮ МАТЧУ
+LEAVE MATCH	ПОКИНУТИ МАТЧ
+VICTORY	ПЕРЕМОГА
+DEFEAT	ПОРАЗКА
+A KINGDOM PREVAILS	КОРОЛІВСТВО ПЕРЕМАГАЄ
+THE WAR ENDS	ВІЙНА ЗАКІНЧУЄТЬСЯ
+The realm is yours.	Королівство ваше.
+Your kingdom has fallen.	Ваше королівство впало.
+%s rules what remains.	%s править тим, що лишилося.
+No kingdom remains	Не лишилося жодного королівства
+CONTINUE WATCHING	ПРОДОВЖИТИ ПЕРЕГЛЯД
+Continue watching hands every kingdom	Продовження перегляду передає кожне королівство
+to the AI and reveals the map.	штучному інтелекту й відкриває карту.
+CONNECTION LOST	З'ЄДНАННЯ ВТРАЧЕНО
+RECONNECT	ПЕРЕПІДКЛЮЧИТИСЯ
+Loaded match. Assign seats, then start.	Матч завантажено. Розподіліть місця, потім почніть.
+Waiting for remote players...	Очікування віддалених гравців...
+SEATS	МІСЦЯ
+Drag players onto seats or click a player to move them.	Перетягніть гравців на місця або клацніть на гравця, щоб перемістити його.
+Loaded match: colours are locked. Drag players or click to move them.	Завантажений матч: кольори заблоковано. Перетягуйте гравців або клацайте, щоб перемістити.
+SEAT %d	МІСЦЕ %d
+%s  OPEN	%s  ВІЛЬНО
+No remote players yet.	Віддалених гравців поки немає.
+MOVE PLAYER	ПЕРЕМІСТИТИ ГРАВЦЯ
+CURRENT	ПОТОЧНИЙ
+SWAP	ОБМІНЯТИ
+START MATCH	ПОЧАТИ МАТЧ
+CANCEL	СКАСУВАТИ
+At least one ready remote player is required.	Потрібен щонайменше один готовий віддалений гравець.
+WAITING FOR HOST	ОЧІКУВАННЯ ХОСТА
+CATCHING UP	НАЗДОГАНЯННЯ
+The match begins when the host starts it.	Матч почнеться, коли хост його запустить.
+Replaying the match history...	Відтворення історії матчу...
+Waiting for remote players through the relay.	Очікування віддалених гравців через ретранслятор.
+REMOTE PLAYERS  %d / %d	ВІДДАЛЕНІ ГРАВЦІ  %d / %d
+Other players join from Join Game. AI runs on this host.	Інші гравці приєднуються через «Приєднатися до гри». ШІ працює на цьому хості.
+HOSTED	СТВОРЕНО
+CONNECTING	ПІДКЛЮЧЕННЯ
+Joining through the relay.	Приєднання через ретранслятор.
+RELAY  %s	РЕТРАНСЛЯТОР  %s
+MATCH #%d	МАТЧ #%d
+Joining the match...	Приєднання до матчу...
+Preparing the world...	Підготовка світу...
+Reaching the host...	Зв'язок із хостом...
+The match is full.	Матч заповнено.
+Session config mismatch.	Конфігурація сесії не збігається.
+Version mismatch or host unreachable.	Версії не збігаються або хост недосяжний.
+The host rejected the session.	Хост відхилив сесію.
+You were removed from the match.	Вас вилучено з матчу.
+Connection failed.	Помилка з'єднання.
+The host disconnected.	Хост від'єднався.
+Connection to the match was lost.	З'єднання з матчем втрачено.
+Could not reconnect.	Не вдалося перепідключитися.
+Reconnect failed.	Помилка перепідключення.
+Reconnecting...	Перепідключення...
+Could not resynchronize with the host.	Не вдалося повторно синхронізуватися з хостом.
+Host migration failed.	Не вдалося передати права хоста.
+You are now the host.	Тепер ви — хост.
+State resynchronized.	Стан синхронізовано повторно.
+Desync detected; resynchronizing...	Виявлено розсинхронізацію; повторна синхронізація...
+Registering match with the master server...	Реєстрація матчу на майстер-сервері...
+Registering the match with the master server.	Реєстрація матчу на майстер-сервері.
+MASTER  %s	МАЙСТЕР-СЕРВЕР  %s
+Master server unreachable.	Майстер-сервер недосяжний.
+Could not query the master server.	Не вдалося опитати майстер-сервер.
+Could not reach the master server.	Не вдалося зв'язатися з майстер-сервером.
+Master and relay servers are required to host.	Для створення матчу потрібні майстер-сервер і сервер-ретранслятор.
+The master server rejected the match start; retrying...	Майстер-сервер відхилив запуск матчу; повторна спроба...
+The relay rejected this match.	Ретранслятор відхилив цей матч.
+Relay connection failed.	Помилка з'єднання з ретранслятором.
+Could not reach the relay server.	Не вдалося зв'язатися з сервером-ретранслятором.
+Could not open the relay connection.	Не вдалося відкрити з'єднання з ретранслятором.
+Relay server is not configured.	Сервер-ретранслятор не налаштовано.
+No master server configured.	Майстер-сервер не налаштовано.
+Could not match the host session config.	Не вдалося узгодити конфігурацію сесії хоста.
+Starting match...	Запуск матчу...
+Searching for open games...	Пошук відкритих ігор...
+No open games.	Відкритих ігор немає.
+No games match the filter.	Жодна гра не відповідає фільтру.
+JOIN	ПРИЄДНАТИСЯ
+REFRESH	ОНОВИТИ
+FILTER	ФІЛЬТР
+ALL	УСІ
+HIDE FULL	ПРИХОВАТИ ПОВНІ
+%s   %d/%d	%s   %d/%d
+%s founded	%s засновано
+%s lost	%s втрачено
+%s under attack	%s під атакою
+Enemy spotted: %s	Ворога помічено: %s
+%s milestone ready	%s: віха готова
+War declared on %s	Оголошено війну: %s
+Peace with %s	Мир із %s
+Crown Insight +%d	Прозріння Корони +%d
+%s +%d villager	%s +%d селянин
+%s +%d villagers	%s +%d селян
+%s fused into %s	%s об'єднано в %s
+A new settlement has been founded. It will grow into a new source of workers, buildings and levies.	Засновано нове поселення. Воно стане новим джерелом робітників, будівель і війська.
+One of your towns has fallen. Its districts and remaining population are lost.	Одне з ваших міст упало. Його райони та решта населення втрачені.
+Enemy forces are striking this town. Send soldiers to defend it or retaliate against their homeland.	Ворожі сили атакують це місто. Надішліть солдатів захистити його або завдайте удару у відповідь по їхній батьківщині.
+Forces of a rival realm have been sighted. Track their movement and prepare your defences.	Помічено сили суперницького королівства. Відстежуйте їхній рух і готуйте оборону.
+This town has earned a milestone. Open the town to choose one of two rewards.	Це місто досягло віхи. Відкрийте місто, щоб вибрати одну з двох нагород.
+A realm has declared war. Its armies can now march on your towns and yours on theirs.	Королівство оголосило війну. Його армії тепер можуть іти на ваші міста, а ваші — на їхні.
+A peace treaty has ended hostilities with this realm.	Мирний договір поклав край воєнним діям із цим королівством.
+A Crown Insight was gained. Spend it in the Crown panel to unlock a new technology.	Отримано Прозріння Корони. Витратьте його в панелі Корони, щоб відкрити нову технологію.
+New villagers have arrived. They add to this town's workforce and tax base.	Прибули нові селяни. Вони поповнюють робочу силу й податкову базу цього міста.
+Two town halls have been fused into one district, combining their land and population.	Дві ратуші об'єднано в один район, поєднавши їхні землі та населення.
+%s - %s. Weather damage is a share of each body's maximum health, so damaged buildings and residents recover with time.	%s - %s. Погодна шкода становить частку від максимального здоров'я кожної істоти, тож пошкоджені будівлі й мешканці з часом відновлюються.
+Left click to focus, right click to dismiss.	Лівий клік — сфокусуватися, правий клік — закрити.
+Spring	Весна
+Summer	Літо
+Autumn	Осінь
+Winter	Зима
+Night	Ніч
+Wildfire	Лісова пожежа
+Flood	Повінь
+Drought	Посуха
+Blizzard	Хуртовина
+Earthquake	Землетрус
+Locusts	Сарана
+Hurricane	Ураган
+Eruption	Виверження
+Minor	Незначний
+Moderate	Помірний
+Major	Сильний
+Cataclysm	Катаклізм
+Unknown	Невідомо
+Independent	Незалежний
+Independent Hall	Незалежна ратуша
+District	Район
+District Hall	Районна ратуша
+Town Hall	Ратуша
+Home	Дім
+Farmland	Рілля
+Wall	Мур
+Bridge	Міст
+Cannon	Гармата
+Watchtower	Вартова вежа
+Archery Range	Стрільбище
+Magic School	Школа магії
+Giant Pen	Загін велетнів
+Siege Workshop	Облогова майстерня
+Turtle Pen	Загін для черепах
+Thieves' Guild	Гільдія злодіїв
+Path	Стежка
+Giant Mortar	Велетенський міномет
+Harbor	Порт
+Granary	Комора
+Alchemist's Workshop	Майстерня алхіміка
+Fireworks Guild	Гільдія феєрверків
+Starfall Spire	Шпиль Зорепаду
+Villager	Селянин
+Builder	Будівельник
+Combat Builder	Бойовий будівельник
+Water Collector	Водозбирач
+Farmer	Фермер
+Knight	Лицар
+Archer	Лучник
+Mage	Маг
+Giant	Велетень
+Turtle	Черепаха
+Catapult	Катапульта
+Rogue	Розбійник
+Explorer	Дослідник
+Rangers	Слідопити
+Mystics	Містики
+Beasts	Звірі
+Tide	Приплив
+Surveyors	Землеміри
+Wood	Деревина
+Water	Вода
+Water shortage	Нестача води
+Water shortage: movement speed -30%.	Нестача води: швидкість руху -30%.
+Food	Їжа
+Food shortage	Нестача їжі
+Food shortage: the town cannot feed everyone.	Нестача їжі: місто не може нагодувати всіх.
+Housing	Житло
+No housing: health regenerates 4x slower.	Без житла: здоров'я відновлюється вчетверо повільніше.
+Growth	Ріст
+Health	Здоров'я
+Citizens	Громадяни
+Guards	Вартові
+Order	Наказ
+Orders	Накази
+Task	Завдання
+Ability	Здібність
+Effects	Ефекти
+Trains	Навчає
+Building	Будує
+Active	Активний
+Ready	Готовий
+Idle	Бездіяльний
+Working	Працює
+Resting	Відпочиває
+Roaming	Блукає
+Travelling	Подорожує
+Returning	Повертається
+Moving	Рухається
+Fighting	Б'ється
+Sheltering	Ховається
+Going home	Іде додому
+Escorting	Супроводжує
+Halted	Зупинився
+To site	До майданчика
+Retraining	Перенавчається
+Worn earth made by many feet. An army moves only as fast as its roads.	Витерта земля від безлічі ніг. Армія рухається лише так швидко, як її дороги.
+Not unlocked	Не відкрито
+No town selected	Місто не вибрано
+No towns yet.	Міст ще немає.
+YOUR TOWNS	ВАШІ МІСТА
+DIPLOMACY	ДИПЛОМАТІЯ
+CROWN	КОРОНА
+CROWN TECHNOLOGY	ТЕХНОЛОГІЇ КОРОНИ
+INDOOR OCCUPANT	МЕШКАНЕЦЬ УСЕРЕДИНІ
+No one inside.	Усередині нікого немає.
+SLEEPING INSIDE	СПИТЬ УСЕРЕДИНІ
+SHELTERING INSIDE	ХОВАЄТЬСЯ УСЕРЕДИНІ
+AT WAR	У ВІЙНІ
+Peace	Мир
+Make Peace	Укласти мир
+Declare War	Оголосити війну
+No kingdoms discovered.	Королівств не відкрито.
+No standing orders.	Немає постійних наказів.
+No construction sites.	Немає будівельних майданчиків.
+STANDING ORDERS	ПОСТІЙНІ НАКАЗИ
+CONSTRUCTION SITES	БУДІВЕЛЬНІ МАЙДАНЧИКИ
+FOUND	ЗАСНУВАТИ
+FOUND TOWN	ЗАСНУВАТИ МІСТО
+BUILD	БУДУВАТИ
+ATTACK	АТАКУВАТИ
+DEFEND	ЗАХИЩАТИ
+FUSE	ОБ'ЄДНАТИ
+ESC  PAUSE	ESC  ПАУЗА
+SURVEY ON	ТОПОГРАФІЯ УВІМК.
+SURVEY OFF	ТОПОГРАФІЯ ВИМК.
+CLOSE	ЗАКРИТИ
+PREV	ПОПЕРЕДНІЙ
+NEXT	НАСТУПНИЙ
+TOWNS	МІСТА
+TOWN	МІСТО
+ERA %s	ЕРА %s
+MILESTONE %s	ВІХА %s
+SEED %d	СІД %d
+WARFARE	ВІЙСЬКОВА СПРАВА
+PROVISIONING	ПОСТАЧАННЯ
+INDUSTRY	ПРОМИСЛОВІСТЬ
+STATECRAFT	ДЕРЖАВНІСТЬ
+SEAFARING	МОРЕПЛАВСТВО
+ERAS	ЕРИ
+Fortification	Фортифікація
+Logistics	Логістика
+Carpentry	Теслярство
+Masonry	Мулярство
+Census	Перепис
+Irrigation	Зрошення
+Land Reclamation	Освоєння земель
+Roadworks	Дорожні роботи
+Conquest	Завоювання
+Dominion	Панування
+Metropolis	Мегаполіс
+Bureaucracy	Бюрократія
+Muster	Збір
+Drill	Муштра
+Bridgeworks	Мостобудування
+High Council	Вища рада
+Coastal Boats	Прибережні човни
+Fishing Flotillas	Рибальські флотилії
+Sea Power	Морська могутність
+Harbors can close a rival coast and starve it into silence.	Порти можуть перекрити узбережжя суперника й заморити його голодом до тиші.
+A harbor opens the coast: wood, far sight and cheaper charters.	Порт відкриває узбережжя: деревина, далекий зір і дешевші хартії.
+A raft of masts and ledgers. It watches the coast, trades, and strangles rivals.	Пліт із щогл і бухгалтерських книг. Він стежить за узбережжям, торгує й душить суперників.
+Patient nets return full: coastal food +20%, water +15%.	Терплячі сіті повертаються повними: прибережна їжа +20%, вода +15%.
+War learns to swim; military units may cross water.	Війна вчиться плавати; військові загони можуть перетинати воду.
+Civilians and explorers learn the water's road, and may cross open water.	Цивільні та дослідники вивчають водний шлях і можуть перетинати відкриту воду.
+A realm bound by road and span: bridges and paths give +10% speed.	Королівство, з'єднане шляхами й мостами: мости та стежки дають +10% швидкості.
+Bridges rise 50% faster and stand with 50% more health.	Мости будуються на 50% швидше й мають на 50% більше здоров'я.
+The guild's old secrets: buildings cost 15% less and rise 20% faster.	Старі таємниці гільдії: будівлі коштують на 15% менше й будуються на 20% швидше.
+Quiet clerks win wars: the garrison demand falls from 10% to 5%.	Тихі писарі перемагають у війнах: вимога гарнізону падає з 10% до 5%.
+Wise voices at the table: milestones grant 2 Crown Insight.	Мудрі голоси за столом: віхи дають 2 Прозріння Корони.
+The field is taught to rest. Farmland yields +20%.	Поле вчать відпочивати. Рілля дає +20%.
+Old channels wake; water collectors bring home +20% more.	Старі канали прокидаються; водозбирачі приносять на 20% більше.
+Stone and sand are made to bear seed: farmland on hills and desert.	Камінь і пісок змушують родити: рілля на пагорбах і в пустелі.
+The town's first stone. Its bells bind neighbours into one stubborn will.	Перший камінь міста. Його дзвони єднають сусідів у одну вперту волю.
+A granary rises: +10% town growth and +10% food.	Постає комора: +10% до росту міста й +10% до їжі.
+Grain kept dry against the lean months. A full silo pulls people home.	Зерно, висушене на голодні місяці. Повна зернова комора притягує людей додому.
+Old rights, new towns: founding costs 20% less and one fewer settler.	Старі права, нові міста: заснування коштує на 20% менше й на одного поселенця менше.
+The town's reach grows by one, and its people multiply 10% faster.	Досяжність міста зростає на одиницю, а його люди розмножуються на 10% швидше.
+The land is measured and made legible; unlock the Survey overlay.	Землю виміряно й зроблено зрозумілою; відкрийте накладку «Топографія».
+The realm's far sight. They walk into the untold dark and return carrying the map.	Далекий зір королівства. Вони йдуть у незвідану темряву й повертаються з картою.
+The mathematics of ruin: siege units deal +25% damage to buildings.	Математика руїни: облогові загони завдають +25% шкоди будівлям.
+Oil, iron and care: warriors gain +15% health and +10% damage.	Олія, залізо й турбота: воїни отримують +15% здоров'я та +10% шкоди.
+Old as the hills and slow as winter. Each step is a sentence the ground obeys.	Старий, як пагорби, й повільний, як зима. Кожен крок — наказ, якому підкоряється земля.
+The same step, ten thousand times: warrior conversions 20% faster.	Той самий крок десять тисяч разів: перетворення на воїнів на 20% швидше.
+Straight grain, true joints: builders gather +20% wood.	Пряма деревина, точні з'єднання: будівельники збирають +20% деревини.
+Sawdust, iron and patience. Here catapults are born; here Siege Tremors begin.	Тирса, залізо й терпіння. Тут народжуються катапульти; тут починаються Облогові струси.
+A patient beast of timber and rope. It argues with walls from a safe distance.	Терплячий звір із дерева й мотузки. Він сперечається з мурами з безпечної відстані.
+Miasma Barrage	Залп міазмів
+Napalm Barrage	Залп напалму
+Meteor Shower	Метеоритний дощ
+Glacier Shell	Льодовиковий снаряд
+Siege Tremor	Облоговий струс
+Starfall	Зорепад
+Blockade	Блокада
+For ten breaths the sky falls, and the chosen ground is no longer ground.	Десять подихів небо падає, і вибрана земля перестає бути землею.
+No sail, no grain, no water. A coastal town is slowly squeezed into silence.	Ні вітрил, ні зерна, ні води. Прибережне місто повільно стискають до тиші.
+The air turns to glass. For a while, everything beneath it belongs to winter.	Повітря стає склом. Якийсь час усе під ним належить зимі.
+The land remembers old fractures. Walls and towers forget why they stood.	Земля пам'ятає давні тріщини. Мури й вежі забувають, чому стояли.
+A star is asked to come down. It does not stop to choose what it strikes.	Зорю просять спуститися. Вона не зупиняється, щоб вибрати, по чому вдарити.
+The river is lifted and dropped. Those who cannot swim are returned to it.	Річку піднімають і скидають. Тих, хто не вміє плавати, повертають їй.
+Overlaps another construction site	Перетинається з іншим будівельним майданчиком
+Overlaps a combat construction site	Перетинається з бойовим будівельним майданчиком
+Invalid or blocked terrain	Непридатна або заблокована місцевість
+Too close to another town	Занадто близько до іншого міста
+Too far from your land	Занадто далеко від вашої землі
+Area not explored	Ділянка не досліджена
+Target must be explored	Ціль має бути досліджена
+Town no longer exists	Міста більше не існує
+Not a combat building	Не бойова будівля
+Not enough wood for the fusion	Недостатньо деревини для об'єднання
+Only towns of the same kingdom can fuse	Об'єднувати можна лише міста одного королівства
+Both towns must be in era 5	Обидва міста мають бути в 5-й ері
+Towns must share a frontier	Міста мають мати спільний кордон
+This town has reached its district limit	Це місто досягло межі районів
+A town hall is already under construction	Ратуша вже будується
+A town hall is missing	Бракує ратуші
+Finish active construction first	Спершу завершіть активне будівництво
+Resolve milestone rewards first	Спершу вирішіть питання нагород за віхи
+Too many conversion jobs to merge	Забагато завдань перетворення для об'єднання
+Click a building of an enemy town  -  Esc to cancel	Клацніть на будівлю ворожого міста  -  Esc для скасування
+Click a building of a non-enemy town  -  Esc to cancel	Клацніть на будівлю неворожого міста  -  Esc для скасування
+Choose a combat building  -  Esc to cancel	Виберіть бойову будівлю  -  Esc для скасування
+Choose another town	Виберіть інше місто
+A reward is waiting.	На вас чекає нагорода.
+%d orders  -  garrison %d%%	%d наказів  -  гарнізон %d%%
+%d sites	%d майданчиків
+%d villagers	%d селян
+%s  -  %s  -  %d citizens  -  reward %d of %d	%s  -  %s  -  %d громадян  -  нагорода %d з %d
+%s  -  active %.0fs	%s  -  активно %.0fs
+%s  -  click a target  -  Esc to cancel	%s  -  клацніть на ціль  -  Esc для скасування
+%s  -  impact in %.1fs	%s  -  влучання через %.1fs
+%s  Day %d  %02dh	%s  День %d  %02d год
+%s reloading  -  wait for a ready source	%s перезаряджається  -  зачекайте на готове джерело
+5 - complete	5 - завершено
+A bargain with the river. It grants passage, but never forgets the current.	Угода з річкою. Вона дає прохід, але ніколи не забуває течію.
+A buried giant of iron. At its keepers' word the sky falls on a chosen field.	Похований залізний велетень. За словом своїх доглядачів небо падає на вибране поле.
+A crouched iron throat. It speaks rarely, and the walls listen.	Залізна горлянка, що причаїлася. Вона говорить рідко, і мури слухають.
+A green breath settles and stays. It does not care whose lungs it finds.	Зелений подих осідає й лишається. Йому байдуже, чиї легені він знайде.
+A hall of borrowed fire. Its scholars train mages and call down a Glacier Shell.	Зала позиченого вогню. Її вчені навчають магів і викликають Льодовиковий снаряд.
+A high-walled pen for the hills' oldest children. The ropes are a courtesy.	Високий загін для найстарших дітей пагорбів. Мотузки — лише чемність.
+A living rampart. It crosses waters that would drown an army and shelters those behind.	Живий вал. Він перетинає води, що втопили б армію, і захищає тих, хто позаду.
+A lonely eye above the treeline. It sees far, warns early and dies first.	Самотнє око над лінією дерев. Бачить далеко, попереджає рано й гине першим.
+A needle pointed at heaven, daring the dark to answer. It answers.	Голка, спрямована в небо, що кидає темряві виклик відповісти. Вона відповідає.
+A roof, a hearth, a name. Without these a people is only a crowd.	Дах, вогнище, ім'я. Без цього народ — лише натовп.
+A shadow with a knife. It takes what war forgets and is gone before the answer.	Тінь із ножем. Вона забирає те, що забуває війна, і зникає до відповіді.
+A shingle beach where the slow armoured ones are bred and bound to war.	Гальковий пляж, де вирощують повільних броньованих істот і прив'язують їх до війни.
+AEGIS	ЕГІДА
+Active  -  %ds remaining	Активно  -  залишилося %ds
+Active for %ds, then %ds cooldown.	Активно %ds, потім %ds перезарядки.
+Armory	Зброярня
+Attack  %s	Атакувати  %s
+Bastion	Бастіон
+Blockades for 90s, then a 180s cooldown.	Блокує 90 с, потім 180 с перезарядки.
+Both paths	Обидва шляхи
+Brewers of green fog. Their poisons linger long after the battle forgets.	Варять зелений туман. Їхні отрути лишаються надовго після того, як битва забуває.
+Bridge Project	Проєкт мосту
+Building  %d%%	Будується  %d%%
+Building %s	Будується %s
+CHOOSE A PATH	ВИБЕРІТЬ ШЛЯХ
+CROWN %d	КОРОНА %d
+Cancel	Скасувати
+Catapults, cannons and patient ruin.	Катапульти, гармати й терпляча руїна.
+Charters	Хартії
+Chilled	Охолоджений
+Clearing ground  %d%%	Розчищення землі  %d%%
+Click an adjacent era 5 town  -  %d wood  -  Esc to cancel	Клацніть на сусіднє місто 5-ї ери  -  %d деревини  -  Esc для скасування
+Click land to found a town  -  %d wood  -  Esc to cancel	Клацніть на землю, щоб заснувати місто  -  %d деревини  -  Esc для скасування
+Click to choose	Клацніть, щоб вибрати
+Cold stone raised between what is ours and what has not yet been claimed.	Холодний камінь, піднятий між нашим і тим, що ще не зайняте.
+Cold: slowed and losing health while exposed.	Холод: сповільнення та втрата здоров'я під відкритим небом.
+Cooldown  %ds	Перезарядка  %ds
+Cooldown %ds.	Перезарядка %ds.
+Crop Rotation	Сівозміна
+Crown Insight: %d	Прозріння Корони: %d
+Defend  %s	Захищати  %s
+Era	Ера
+Every hand called at once: CombatBuilder conversions 50% faster.	Усі руки закликано водночас: перетворення на бойових будівельників відбувається на 50% швидше.
+Every name written twice: conversions complete 20% faster.	Кожне ім'я записано двічі: перетворення завершуються на 20% швидше.
+Every path remembers the footfall: +10% speed, 30% faster paths.	Кожна стежка пам'ятає кроки: +10% швидкості, на 30% швидше будуються стежки.
+Explorers, roads and bridges that bind realms.	Дослідники, дороги й мости, що єднають королівства.
+Eyes of the greenwood. Their arrows find seams in armour; their bodies are frail.	Очі зеленого лісу. Їхні стріли знаходять щілини в обладунках; їхні тіла тендітні.
+Fire in jars, sown from above. The earth keeps the heat long after.	Вогонь у глеках, посіяний згори. Земля зберігає тепло ще довго потому.
+Firing  %ds	Стрільба  %ds
+Fleeing enemies	Вороги втікають
+Food %.1f   Water %.1f	Їжа %.1f   Вода %.1f
+Furrows cut in hope. The soil remembers every harvest and every hunger.	Борозни, прокладені з надією. Ґрунт пам'ятає кожен урожай і кожен голод.
+Fuse era 5 towns  -  costs %d wood  -  shared frontier required	Об'єднати міста 5-ї ери  -  коштує %d деревини  -  потрібен спільний кордон
+Greenwood archers, scouts and field builders.	Лучники зеленого лісу, розвідники й польові будівельники.
+Guild masons who work beneath arrowfall, raising war-works where no road reaches.	Гільдійські мулярі, що працюють під градом стріл і зводять військові споруди там, куди не доходять дороги.
+Heat stressed	Перегрів
+Heat: slowed and losing health while exposed.	Спека: сповільнення й втрата здоров'я під відкритим небом.
+Hill-giant handlers and high watchtowers.	Доглядачі пагорбових велетнів і високі вартові вежі.
+Homeless	Без житла
+INSIGHT	ПРОЗРІННЯ
+Keepers of the burning word. They unmake the air where enemies stand.	Хранителі палкого слова. Вони знищують повітря там, де стоять вороги.
+Knights and catapults breaking the walls.	Лицарі й катапульти, що ламають мури.
+Lorekeepers of fire, iron and older words.	Хранителі переказів про вогонь, залізо й давніші слова.
+Mages and giants claiming the horizon.	Маги й велетні, що займають обрій.
+Move x%.2f   Wood %.1f	Рух x%.2f   Деревина %.1f
+Needs %s	Потрібно %s
+Next %d in %ds	Наступний %d через %ds
+Next era	Наступна ера
+Next ready in %ds  -  %d built	Наступний готовий через %ds  -  збудовано %d
+No sign above the door. Inside, knives learn manners and rogues learn silence.	Жодної вивіски над дверима. Усередині ножі вчаться манерам, а розбійники — тиші.
+None	Немає
+ORDER	НАКАЗ
+ORDERS	НАКАЗИ
+Oath-bound riders in old iron. Their charge breaks lines and old certainties alike.	Вершники, зв'язані присягою, у старому залізі. Їхня атака ламає лави й давні певності.
+PLAYER	ГРАВЕЦЬ
+Place %s  -  right click to stop	Розмістити %s  -  правий клік, щоб зупинити
+Poison: losing health and dealing less damage.	Отрута: втрата здоров'я й менша шкода.
+Poisoned	Отруєний
+Pyromancers in festival masks. Their celebrations leave the field black.	Піроманти у святкових масках. Їхні святкування залишають поле чорним.
+Rain-soaked: slowed while exposed to the weather.	Промоклий: сповільнення на відкритому повітрі.
+Reach %d citizens to unlock.	Досягніть %d громадян, щоб відкрити.
+Reach %d citizens.	Досягніть %d громадян.
+Ready  -  %d of %d built	Готово  -  збудовано %d з %d
+Ready to fuse	Готово до об'єднання
+Requires tech	Потрібна технологія
+Rogues, hidden guilds and quiet towers.	Розбійники, таємні гільдії й тихі вежі.
+SPECTATOR	ГЛЯДАЧ
+Servants of the soil, coaxing grain from ground the seasons have not yet claimed.	Слуги землі, що вмовляють зерно зростати з ґрунту, який пори року ще не забрали.
+Shadows	Тіні
+Siege	Облога
+Siegecraft	Облогове мистецтво
+Stone-singers of the guild. They raise walls and mend what fire and war undo.	Каменеспівці гільдії. Вони зводять мури й лагодять те, що руйнують вогонь і війна.
+Strike  %.1fs	Удар  %.1fs
+Strike in %ds	Удар через %ds
+The first hall of a swallowed town. Its district feeds the greater town that took it.	Перша ратуша поглинутого міста. Її район годує більше місто, яке її поглинуло.
+The realm's hands. They raise homes, carry water and keep the old hearths burning.	Руки королівства. Вони будують домівки, носять воду й підтримують вогонь у старих вогнищах.
+Town Aegis absorbs up to %d%% of the strike.	Егіда міста поглинає до %d%% удару.
+Town Milestone	Віха міста
+Turtle-riders, salt pens and sea bridges.	Вершники на черепахах, солоні загони й морські мости.
+Uses the nearest ready source.	Використовує найближче готове джерело.
+Veteran masons who answer siege with stone.	Ветерани-мулярі, що відповідають на облогу каменем.
+WORKS	СПОРУДИ
+Walls learn patience: walls, towers and cannons gain +25% health.	Мури вчаться терпінню: мури, вежі й гармати отримують +25% здоров'я.
+Water Bomber	Водяний бомбардувальник
+Wet	Мокрий
+Where greenwood children learn to breathe, draw, and let the world go quiet.	Там, де діти зеленого лісу вчаться дихати, натягувати лук і дозволяти світу затихнути.
+CONTROLS	КЕРУВАННЯ
+GAMEPAD	ГЕЙМПАД
+CURSOR SPEED	ШВИДКІСТЬ КУРСОРА
+CAMERA SPEED	ШВИДКІСТЬ КАМЕРИ
+STICK DEADZONE	МЕРТВА ЗОНА СТИКА
+Gamepad and control settings.	Налаштування геймпада й керування.
+Graphics, audio and control settings.	Налаштування графіки, звуку й керування.
+GAMEPAD CONTROLS	КЕРУВАННЯ ГЕЙМПАДОМ
+KEYBOARD & MOUSE	КЛАВІАТУРА Й МИША
+LEFT STICK  Camera	ЛІВИЙ СТИК  Камера
+RIGHT STICK  Cursor	ПРАВИЙ СТИК  Курсор
+TRIGGERS  Zoom	ТРИГЕРИ  Масштаб
+A  Select / confirm	A  Вибрати / підтвердити
+B  Back / cancel	B  Назад / скасувати
+Y  Inspect tile	Y  Оглянути клітинку
+START  Pause / menu	START  Пауза / меню
+WASD  Move camera	WASD  Рух камери
+WHEEL  Zoom	КОЛЕСО  Масштаб
+LEFT CLICK  Select	ЛІВИЙ КЛІК  Вибрати
+RIGHT CLICK  Inspect	ПРАВИЙ КЛІК  Оглянути
+MIDDLE DRAG  Pan	СЕРЕДНЯ КНОПКА + ПЕРЕТЯГУВАННЯ  Панорамування
+ENTER/ESC  Confirm/Back	ENTER/ESC  Підтвердити/Назад
+SHIFT  x10 conversion	SHIFT  перетворення x10
+Right stick  Cursor   A  Select   B  Back	Правий стик  Курсор   A  Вибрати   B  Назад
+ACHIEVEMENTS	ДОСЯГНЕННЯ
+ACHIEVEMENT UNLOCKED	ДОСЯГНЕННЯ ВІДКРИТО
+UNLOCKED	ВІДКРИТО
+LOCKED	ЗАБЛОКОВАНО
+%d / %d UNLOCKED	ВІДКРИТО %d / %d
+GROWTH	РІСТ
+WAR	ВІЙНА
+MASTERY	МАЙСТЕРНІСТЬ
+ONLINE	ОНЛАЙН
+A Second Crown	Друга корона
+Found a new town.	Заснуйте нове місто.
+Petty King	Дрібний король
+Control five towns at once.	Контролюйте п'ять міст водночас.
+One Realm, One Crown	Одне королівство, одна корона
+Fuse two era 5 towns into a district.	Об'єднайте два міста 5-ї ери в один район.
+Marked by History	Позначений історією
+Choose a reward at a town milestone.	Виберіть нагороду на віхі міста.
+Crown Scholar	Коронний учений
+Unlock a Crown technology.	Відкрийте технологію Корони.
+Five Pillars	П'ять стовпів
+Unlock a technology in every Crown branch.	Відкрийте технологію в кожній гілці Корони.
+Crown Complete	Повна корона
+Research every Crown technology.	Дослідіть усі технології Корони.
+Crown of Ages	Корона віків
+Lead a town to the final era.	Доведіть місто до останньої ери.
+Cry Havoc	Поклик хаосу
+Declare war on another realm.	Оголосіть війну іншому королівству.
+A Quiet Crown	Тиха корона
+Make peace with a rival realm.	Укладіть мир із суперницьким королівством.
+By Royal Decree	Королівським указом
+Fire an Order ability.	Застосуйте здібність Наказу.
+Breaking Stone	Ламання каменю
+Destroy an enemy building with a siege unit.	Знищіть ворожу будівлю облоговим загоном.
+Heads Will Roll	Голови покотяться
+Destroy an enemy town hall.	Знищіть ворожу ратушу.
+Compania Real	Компанія Реаль
+Win a match.	Виграйте матч.
+Untouched Crown	Недоторкана корона
+Win a match without losing a town.	Виграйте матч, не втративши жодного міста.
+Weather the Storm	Пережити бурю
+Survive a Cataclysm with your capital standing.	Переживіть Катаклізм, коли ваша столиця встояла.
+A Hundred Hearths	Сто вогнищ
+Reach 100 citizens in one town.	Досягніть 100 громадян в одному місті.
+Two Crowns	Дві корони
+Finish an online match.	Завершіть онлайн-матч.
+Seat of Power	Осередок влади
+Host an online match.	Створіть онлайн-матч.
+Player	Гравець
+Old %s	Старий %s
+Ocean	Океан
+Lake	Озеро
+River	Річка
+Ice	Лід
+Marsh	Болото
+Sand	Пісок
+Grassland	Трав'яна рівнина
+Plains	Рівнини
+Forest	Ліс
+Taiga	Тайга
+Steppe	Степ
+Hill	Пагорб
+Mountain	Гора
+Desert	Пустеля
+Tundra	Тундра
+Ash	Попіл
+Lava	Лава
+Scorched	Випалений
+Silted	Замулений
+Parched	Висохлий
+Frozen	Замерзлий
+Volcanic	Вулканічний
+Fractured	Розтрісканий
+Ash where the forest stood. Green returns, but slowly, and not the same.	Попіл там, де стояв ліс. Зелень повертається, але повільно й не така.
+Silt left by the flood: the soil is richer, and stays so.	Намул, залишений повінню: ґрунт стає родючішим і таким лишається.
+Thirst cracked the ground. The rain remembers how to heal it.	Спрага розтріскала землю. Дощ пам'ятає, як її зцілити.
+The cold holds the land in glass until warmth loosens its grip.	Холод тримає землю в склі, поки тепло не послабить його хватку.
+New stone still glowing. It kills until it cools into ash.	Новий камінь ще світиться. Він убиває, поки не охолоне в попіл.
+The tremor left a wound. In time its edges settle into hills.	Струс залишив рану. Згодом її краї осідають у пагорби.
+Drawn to still water. They carry the river's memory back to thirsty streets.	Притягнуті тихою водою. Вони несуть пам'ять річки назад до спраглих вулиць.
+STEAM FRIENDS	ДРУЗІ STEAM
+No online friends.	Немає друзів онлайн.
+INVITE FRIENDS	ЗАПРОСИТИ ДРУЗІВ
+Invitation sent.	Запрошення надіслано.
+Steam invite dialog opened.	Відкрито діалог запрошення Steam.
+Joining through Steam...	Приєднання через Steam...
+IN GAME	У ГРІ
+AWAY	ВІДІЙШОВ
+BUSY	ЗАЙНЯТИЙ
+SNOOZE	НЕ ТУРБУВАТИ
+TRADING	ГОТОВИЙ ДО ОБМІНУ
+LOOKING TO PLAY	ШУКАЄ ГРУ

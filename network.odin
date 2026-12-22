@@ -83,6 +83,7 @@ when MULTIPLAYER {
 		spectator:         bool, // Host-side observer seat
 		name:              PlayerName,
 		nameLen:           u8,
+		steamId:           u64,
 		completedTick:     u64,
 		tickSeen:          bool,
 		hashes:            NetHashRing,
@@ -163,6 +164,7 @@ when MULTIPLAYER {
 		clientConfig:           SessionConfig,
 		localName:              PlayerName,
 		localNameLen:           u8,
+		localSteamId:           u64,
 		localSpectator:         bool, // Requested relay role for client joins
 		roster:                 [NET_ROSTER_CAPACITY]RosterEntry,
 		rosterCount:            int,
@@ -348,6 +350,7 @@ when MULTIPLAYER {
 		copy(n.token[:], token)
 		n.reconnectTokenSet = false
 		n.baseConfig = WorldSessionConfig(w)
+		n.baseConfig.steamId = n.localSteamId
 		// Every non-host realm can be claimed by a remote player in the lobby.
 		n.remoteMask = {}
 		for kingdom in 0 ..< KINGDOMS_CAPACITY {
@@ -524,6 +527,7 @@ when MULTIPLAYER {
 		config.spectator = peer.spectator
 		config.displayName = n.localName
 		config.displayNameLen = n.localNameLen
+		config.steamId = n.localSteamId
 		buffer: [SESSION_PACKET_HEADER_BYTES+128]u8
 		used, encoded := SessionEncodeSeatAssignPacket(buffer[:], config)
 		if encoded do _ = NetworkHostSendRaw(n, client, 0, buffer[:used])
@@ -551,6 +555,7 @@ when MULTIPLAYER {
 		config.spectator = peer.spectator
 		config.displayName = n.localName
 		config.displayNameLen = n.localNameLen
+		config.steamId = n.localSteamId
 		buffer: [SESSION_PACKET_HEADER_BYTES+128]u8
 		used, encoded := NetEncodeWelcomePacket(buffer[:], config)
 		if encoded do _ = NetworkHostSendRaw(n, client, 0, buffer[:used])
@@ -571,6 +576,7 @@ when MULTIPLAYER {
 			flags   = hostFlags,
 			nameLen = n.localNameLen,
 			name    = n.localName,
+			steamId = n.localSteamId,
 		}
 		count += 1
 		for peer in n.peers {
@@ -582,12 +588,13 @@ when MULTIPLAYER {
 				flags   = flags,
 				nameLen = peer.nameLen,
 				name    = peer.name,
+				steamId = peer.steamId,
 			}
 			count += 1
 		}
 		n.rosterCount = count
 		for index in 0 ..< count do n.roster[index] = entries[index]
-		buffer: [SESSION_PACKET_HEADER_BYTES+1+NET_ROSTER_CAPACITY*(6+PLAYER_NAME_MAX)]u8
+		buffer: [SESSION_PACKET_HEADER_BYTES+1+NET_ROSTER_CAPACITY*(14+PLAYER_NAME_MAX)]u8
 		used, encoded := SessionEncodeRosterPacket(buffer[:], entries[:count])
 		if encoded do _ = NetworkHostSendRaw(n, 0, 0, buffer[:used])
 	}
@@ -1261,6 +1268,7 @@ when MULTIPLAYER {
 		case .Config:
 			config, _, decoded := SessionConfigDecode(payload)
 			if !decoded do return
+			peer.steamId = config.steamId
 			name := config.displayName[:int(config.displayNameLen)]
 			if n.migrationNewHost {
 				NetworkPeerSetName(peer, name)
@@ -1446,6 +1454,7 @@ when MULTIPLAYER {
 			}
 			config.displayName = n.localName
 			config.displayNameLen = n.localNameLen
+			config.steamId = n.localSteamId
 			n.clientConfig = config
 			n.welcomeReady = true
 			n.resuming = false
@@ -1542,6 +1551,7 @@ when MULTIPLAYER {
 			if !SessionConfigCoreCompatible(n.clientConfig, config) do return
 			config.displayName = n.localName
 			config.displayNameLen = n.localNameLen
+			config.steamId = n.localSteamId
 			n.clientConfig = config
 			n.baseConfig = config
 			if w != nil && n.welcomeReady {

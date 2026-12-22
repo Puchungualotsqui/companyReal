@@ -297,6 +297,7 @@ AchievementUnlock :: proc(app: ^App, id: AchievementID) -> bool {
 	if app == nil || app.achievements.unlocked[id] do return false
 	app.achievements.unlocked[id] = true
 	_ = AchievementsSave(app.achievements)
+	SteamAchievementUnlock(id)
 	AchievementToastEnqueue(&app.achievementToast, id)
 	return true
 }

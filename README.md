@@ -3,8 +3,7 @@
 - SFX and Music
 - Demo layer, content cap, feedback link and wishlist page for steam link, discord, YouTube, etc
 - Deploy server and set IP
-- Build script with a mandatory flag release or demo; another mandatory flag for the platform Linux and Windows; and some optional flags MULTIPLAYER, no_steam, profiler, IP address and might be there some other that I don't remember 
-- Steam achievements and invitations (local native achievements are implemented).
+- Build script with a mandatory flag release or demo; another mandatory flag for the platform Linux and Windows; and some optional flags multiplayer, steam, profiler, ip_address and might be there some other that I don't remember. If I execute the script with no flags should show a short but concise guide with all the possible flags. The main mandatory (release/demo) should not need a pre "-", the other mandatory ones need "-" and the optional ones need "--"
 
 # Ideas
 - Minimap we must think about it
@@ -13,7 +12,6 @@
 # Bugs
 
 # Corrections
-- Remove this text of the multiplayer pause menu. It is overunderstand that it does not actually pause "the war continues while this menu is open."
 
 # Things to check
 
@@ -31,11 +29,14 @@
 - Balance is measured, not argued. The first pass on the scripted control (seeds 1000-1039, before/after in `tools/logs/balance/`, notes in `tools/logs/balance/CHANGES.md`) moved decided matches 62 % -> 82 % and the share of samples spent at 90 %+ food shortage 58 % -> 22 %: any arable soil can now hold a field instead of only rich soil, wars last long enough to storm a hall instead of churning through twenty-two a peace per match, siege engines hit masonry harder than bodies, and a second charter outranks the last field. The remaining development ceiling (era 3+ fell with the longer wars) is the next item in that file.
 - `./tools/balance.sh` runs `cmd/balance` over a fixed seed block (40 seeds, 256 map, 2 kingdoms, 20000 ticks) with the scripted brain in every seat — no policy involved — and writes `tools/logs/balance/<label>.csv` with one row per match: winner, end tick, contact tick, wars started/ended, orders fired, eras, damage deaths by kind, and per-kingdom towns/population/food shortage/walls/bridges/works/techs. The counters behind it are read-outs only: nothing in the simulation reads them and they are not hashed, so adding them cannot change a match. Compare runs with `tools/balance_report.py before.csv after.csv`, always on the same seed block; `removals_other` is units consumed rather than killed (settlers spent on a founding, mostly).
 - Profiling is opt-in at compile time: `odin build . -define:PROFILING=true` enables instrumentation, `profiler.log` and the periodic `WORLD HASH` (which costs a few ms on a large map). It is disabled by default.
-- Multiplayer is enabled by default and can be opted out at compile time: `odin build . -define:MULTIPLAYER=false` builds the stripped singleplayer-only executable, with the multiplayer menu, lobby, hosting/joining, master-server client and relay networking compiled out. Local achievements and future Steam integration stay compiled in.
+- Multiplayer is enabled by default and can be opted out at compile time: `odin build . -define:MULTIPLAYER=false` builds the stripped singleplayer-only executable, with the multiplayer menu, lobby, hosting/joining, master-server client and relay networking compiled out. Local achievements and Steam integration (when `STEAM` is enabled) stay compiled in.
 - Achievements are local-first and saved in `achievements.cfg` by stable plan key, independent of match saves. The main-menu Achievements screen shows all planned achievements with locked/unlocked state, title and description, and unlocks slide up from the bottom-right as a toast. The menu and local achievements are available in every build, including when `MULTIPLAYER` is enabled and during online matches; only the online-specific achievements are gated by `MULTIPLAYER`.
+- Steam integration is enabled by default and can be opted out at compile time: `odin build . -define:STEAM=false` compiles out the Steamworks dependency. When `STEAM` is on and Steam is running, local achievements mirror to Steam (Steam achievement API names match the plan keys) and merge back when stats arrive; the platform Steam library (`steam_api64.dll` on Windows, `libsteam_api.so` on Linux) must sit next to the executable. On Linux the loader only finds it when the build sets an `$ORIGIN` rpath or `LD_LIBRARY_PATH` includes the executable directory; the Steamworks package links the x86-64 `redistributable_bin/linux64/libsteam_api.so` (SONAME `libsteam_api.so`). The host lobby lists online Steam friends and can invite them directly or through the Steam invite overlay; invites use the connect string `compania-real:join:<matchId>:<relayUrl>`, which is also published as the `connect` rich presence, and accepting one from a menu joins that match. Steam avatars are shown in the HUD (the local player in singleplayer, every human kingdom in multiplayer), the host lobby and player rows; seat Steam IDs travel in the session config and roster (session protocol version 9). Steam Deck is Linux x86-64: build the Linux executable on a Linux machine and ship `libsteam_api.so` beside it with an `$ORIGIN` rpath or a launch wrapper, built against a glibc compatible with the Steam Linux Runtime; launches through Steam supply the app id, while `steam_appid.txt` is only needed for local runs outside Steam.
 - Save files are versioned at three levels: the save header (`SAVE_VERSION`, now 3), the snapshot format (`SNAPSHOT_FORMAT_VERSION`, 3), and the world state (`WORLD_STATE_VERSION`, now 9). Save v1 and v2 headers are migrated on load; format-3 snapshots with state versions 7 or 8 (which share the layout before the state-9 combat counters) are accepted and have those counters zeroed. Saves from newer versions or unsupported snapshot versions are rejected and labelled `NEWER VERSION`, `INCOMPATIBLE`, or `DAMAGED` in the load menu.
 
 ## Languages
+- Bundled languages: English, Español, Français, Deutsch, Italiano, Português, Polski, Українська, Türkçe, Nederlands, Svenska, Dansk, Norsk.
+- The bundled Pixelify Sans fonts include Latin Extended-A and Cyrillic glyphs, so these languages render without extra fonts.
 - Language files are tab-separated UTF-8 text files in `lang/`.
 - Every `.tsv` file in `lang/` is embedded into the executable at build time (`#load_directory`), so rebuild the game after editing or adding a language. The `lang/` folder is not needed next to the built executable.
 - Each file is one selectable language: name the file with its short code (`en.tsv`, `es.tsv`, `fr.tsv`, ...).

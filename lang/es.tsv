@@ -84,7 +84,7 @@ SPECTATING	EN MODO ESPECTADOR
 The simulation continues without you.	La simulación continúa sin ti.
 RESUME WATCHING	SEGUIR MIRANDO
 MATCH MENU	MENÚ DE PARTIDA
-The war continues while this menu is open.	La guerra continúa mientras este menú está abierto.
+
 LEAVE MATCH	ABANDONAR PARTIDA
 VICTORY	VICTORIA
 DEFEAT	DERROTA
@@ -603,3 +603,47 @@ Two Crowns	Dos coronas
 Finish an online match.	Termina una partida en línea.
 Seat of Power	Sede del poder
 Host an online match.	Aloja una partida en línea.
+Player	Jugador
+Old %s	Viejo %s
+Ocean	Océano
+Lake	Lago
+River	Río
+Ice	Hielo
+Marsh	Marisma
+Sand	Arena
+Grassland	Pradera
+Plains	Llanuras
+Forest	Bosque
+Taiga	Taiga
+Steppe	Estepa
+Hill	Colina
+Mountain	Montaña
+Desert	Desierto
+Tundra	Tundra
+Ash	Ceniza
+Lava	Lava
+Scorched	Quemado
+Silted	Limoso
+Parched	Reseco
+Frozen	Congelado
+Volcanic	Volcánico
+Fractured	Fracturado
+Ash where the forest stood. Green returns, but slowly, and not the same.	Ceniza donde estuvo el bosque. El verde vuelve, pero despacio, y ya no es igual.
+Silt left by the flood: the soil is richer, and stays so.	El limo que dejó la inundación enriquece la tierra, y así permanece.
+Thirst cracked the ground. The rain remembers how to heal it.	La sed agrietó la tierra. La lluvia recuerda cómo curarla.
+The cold holds the land in glass until warmth loosens its grip.	El frío atrapa la tierra en cristal hasta que el calor afloja su agarre.
+New stone still glowing. It kills until it cools into ash.	Piedra nueva aún incandescente. Mata hasta enfriarse en ceniza.
+The tremor left a wound. In time its edges settle into hills.	El temblor dejó una herida. Con el tiempo sus bordes se asientan en colinas.
+Drawn to still water. They carry the river's memory back to thirsty streets.	Atraídos por el agua quieta. Llevan la memoria del río de vuelta a las calles sedientas.
+STEAM FRIENDS	AMIGOS DE STEAM
+No online friends.	No hay amigos en línea.
+INVITE FRIENDS	INVITAR AMIGOS
+Invitation sent.	Invitación enviada.
+Steam invite dialog opened.	Diálogo de invitación de Steam abierto.
+Joining through Steam...	Uniéndose a través de Steam...
+IN GAME	EN PARTIDA
+AWAY	AUSENTE
+BUSY	OCUPADO
+SNOOZE	INACTIVO
+TRADING	COMERCIANDO
+LOOKING TO PLAY	BUSCANDO JUGAR

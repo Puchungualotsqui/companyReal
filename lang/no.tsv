@@ -1,0 +1,647 @@
+#name=Norsk
+COMPANIA REAL	COMPANIA REAL
+A living world of crowns, colonies and carnage.	En levende verden av kroner, kolonier og blodbad.
+SINGLEPLAYER	ENSPILLER
+MULTIPLAYER	FLERSPILLER
+OPTIONS	INNSTILLINGER
+QUIT	AVSLUTT
+NEW GAME	NYTT SPILL
+LOAD GAME	LAST SPILL
+BACK	TILBAKE
+HOST GAME	VERT SPILL
+JOIN GAME	BLI MED I SPILL
+GRAPHICS	GRAFIKK
+AUDIO	LYD
+LANGUAGE	SPRÅK
+HOST	VERT
+LOAD	LAST
+FULLSCREEN	FULLSKJERM
+V-SYNC	V-SYNK
+MASTER VOLUME	HOVEDVOLUM
+INTERFACE SOUNDS	GRENSESNITTLYDER
+Changes apply immediately.	Endringer trer i kraft umiddelbart.
+Graphics and audio settings.	Innstillinger for grafikk og lyd.
+ON	PÅ
+OFF	AV
+SELECT LANGUAGE	VELG SPRÅK
+Choose the language you want to play in.	Velg språket du vil spille på.
+SELECTED	VALGT
+WORLD	VERDEN
+GENERATION	GENERERING
+SEED	FRØ
+NEW SEED	NYTT FRØ
+COLOUR	FARGE
+SPECTATE	SE PÅ
+PLAYERS	SPILLERE
+PLAYERS   %d/%d	SPILLERE   %d/%d
+PLAYER %d	SPILLER %d
+YOU	DEG
+LOCAL	LOKAL
+REMOTE	FJERN
+AI	KI
+ADD PLAYER	LEGG TIL SPILLER
+START GAME	START SPILL
+A match needs at least two realms.	En kamp trenger minst to riker.
+Mark a seat REMOTE to host online.	Merk et sete som FJERN for å være vert på nett.
+Spectating has no colour.	Tilskuermodus har ingen farge.
+CONTINENTS	KONTINENTER
+ARCHIPELAGO	ARKIPEL
+PANGAEA	PANGAEA
+SMALL	LITEN
+STANDARD	STANDARD
+LARGE	STOR
+CUSTOM	TILPASSET
+SAVE GAME	LAGRE SPILL
+SAVE	LAGRE
+OVERWRITE	OVERSKRIV
+DELETE	SLETT
+CONFIRM?	ER DU SIKKER?
+EMPTY	TOM
+DAMAGED	SKADET
+NEWER VERSION	NYERE VERSJON
+INCOMPATIBLE	INKOMPATIBEL
+AUTO %d	AUTO %d
+SAVE %d	LAGRE %d
+%s   DAY %d   %d REALMS	%s   DAG %d   %d RIKER
+Autosave failed.	Autolagring mislyktes.
+Autosaved.	Autolagret.
+Saved.	Lagret.
+Save deleted.	Lagringen er slettet.
+Could not save the game.	Kunne ikke lagre spillet.
+Could not load that save.	Kunne ikke laste den lagringen.
+That save file is damaged.	Den lagringsfilen er skadet.
+That save was made by a newer version of the game.	Den lagringen ble laget av en nyere versjon av spillet.
+That save is from an older, unsupported version.	Den lagringen er fra en eldre versjon som ikke støttes.
+That save is from an incompatible version.	Den lagringen er fra en inkompatibel versjon.
+Game loaded.	Spillet er lastet.
+HOSTING MATCH	VERTER PARTI
+PAUSED	PAUSET
+The realm waits.	Riket venter.
+RESUME	FORTSETT
+MAIN MENU	HOVEDMENY
+SPECTATING	TILSKUERMODUS
+The simulation continues without you.	Simuleringen fortsetter uten deg.
+RESUME WATCHING	FORTSETT Å SE PÅ
+MATCH MENU	PARTIMENY
+LEAVE MATCH	FORLAT PARTI
+VICTORY	SEIER
+DEFEAT	TAP
+A KINGDOM PREVAILS	ET KONGEDØMME SEIRER
+THE WAR ENDS	KRIGEN ER OVER
+The realm is yours.	Riket er ditt.
+Your kingdom has fallen.	Kongedømmet ditt har falt.
+%s rules what remains.	%s hersker over det som er igjen.
+No kingdom remains	Ingen kongedømmer gjenstår
+CONTINUE WATCHING	FORTSETT Å SE PÅ
+Continue watching hands every kingdom	Å fortsette å se på overleverer hvert kongedømme
+to the AI and reveals the map.	til KI-en og avdekker kartet.
+CONNECTION LOST	TILKOBLINGEN MISTET
+RECONNECT	KOBLE TIL PÅ NYTT
+Loaded match. Assign seats, then start.	Partiet er lastet. Tildel seter og start deretter.
+Waiting for remote players...	Venter på eksterne spillere...
+SEATS	SETER
+Drag players onto seats or click a player to move them.	Dra spillere til seter, eller klikk på en spiller for å flytte den.
+Loaded match: colours are locked. Drag players or click to move them.	Lastet parti: fargene er låst. Dra spillere eller klikk for å flytte dem.
+SEAT %d	SETE %d
+%s  OPEN	%s  LEDIG
+No remote players yet.	Ingen eksterne spillere ennå.
+MOVE PLAYER	FLYTT SPILLER
+CURRENT	NÅVÆRENDE
+SWAP	BYTT
+START MATCH	START PARTI
+CANCEL	AVBRYT
+At least one ready remote player is required.	Minst én klar ekstern spiller kreves.
+WAITING FOR HOST	VENTER PÅ VERTEN
+CATCHING UP	HENTER INN
+The match begins when the host starts it.	Partiet begynner når verten starter det.
+Replaying the match history...	Spiller av kamphistorikken på nytt...
+Waiting for remote players through the relay.	Venter på eksterne spillere via reléet.
+REMOTE PLAYERS  %d / %d	EKSTERNE SPILLERE  %d / %d
+Other players join from Join Game. AI runs on this host.	Andre spillere blir med via Bli med i spill. KI-en kjører hos denne verten.
+HOSTED	VERTET
+CONNECTING	KOBLER TIL
+Joining through the relay.	Blir med via reléet.
+RELAY  %s	RELÉ  %s
+MATCH #%d	PARTI #%d
+Joining the match...	Blir med i partiet...
+Preparing the world...	Forbereder verden...
+Reaching the host...	Kontakter verten...
+The match is full.	Partiet er fullt.
+Session config mismatch.	Konfigurasjonen for økten stemmer ikke.
+Version mismatch or host unreachable.	Versjonskonflikt eller verten er utilgjengelig.
+The host rejected the session.	Verten avviste økten.
+You were removed from the match.	Du ble fjernet fra partiet.
+Connection failed.	Tilkobling mislyktes.
+The host disconnected.	Verten koblet fra.
+Connection to the match was lost.	Tilkoblingen til partiet ble mistet.
+Could not reconnect.	Kunne ikke koble til på nytt.
+Reconnect failed.	Ny tilkobling mislyktes.
+Reconnecting...	Kobler til på nytt...
+Could not resynchronize with the host.	Kunne ikke synkronisere på nytt med verten.
+Host migration failed.	Overføring av vertsrollen mislyktes.
+You are now the host.	Du er nå verten.
+State resynchronized.	Tilstanden er synkronisert på nytt.
+Desync detected; resynchronizing...	Desynk oppdaget; synkroniserer på nytt...
+Registering match with the master server...	Registrerer partiet hos hovedserveren...
+Registering the match with the master server.	Registrerer partiet hos hovedserveren.
+MASTER  %s	HOVEDSERVER  %s
+Master server unreachable.	Hovedserveren er utilgjengelig.
+Could not query the master server.	Kunne ikke forespørre hovedserveren.
+Could not reach the master server.	Kunne ikke kontakte hovedserveren.
+Master and relay servers are required to host.	Hovedserver og relé kreves for å være vert.
+The master server rejected the match start; retrying...	Hovedserveren avviste starten av partiet; prøver på nytt...
+The relay rejected this match.	Reléet avviste dette partiet.
+Relay connection failed.	Tilkobling til reléet mislyktes.
+Could not reach the relay server.	Kunne ikke kontakte reléserveren.
+Could not open the relay connection.	Kunne ikke åpne reléforbindelsen.
+Relay server is not configured.	Reléserveren er ikke konfigurert.
+No master server configured.	Ingen hovedserver er konfigurert.
+Could not match the host session config.	Kunne ikke matche vertens øktkonfigurasjon.
+Starting match...	Starter parti...
+Searching for open games...	Søker etter åpne spill...
+No open games.	Ingen åpne spill.
+No games match the filter.	Ingen spill samsvarer med filteret.
+JOIN	BLI MED
+REFRESH	OPPDATER
+FILTER	FILTER
+ALL	ALLE
+HIDE FULL	SKJUL FULLE
+%s   %d/%d	%s   %d/%d
+%s founded	%s grunnlagt
+%s lost	%s tapt
+%s under attack	%s under angrep
+Enemy spotted: %s	Fiende oppdaget: %s
+%s milestone ready	%s milepæl klar
+War declared on %s	Krig erklært mot %s
+Peace with %s	Fred med %s
+Crown Insight +%d	Kroneinnsikt +%d
+%s +%d villager	%s +%d landsbyboer
+%s +%d villagers	%s +%d landsbyboere
+%s fused into %s	%s slått sammen til %s
+A new settlement has been founded. It will grow into a new source of workers, buildings and levies.	Et nytt bosetningsområde er grunnlagt. Det vil vokse til en ny kilde for arbeidere, bygninger og utskrevne soldater.
+One of your towns has fallen. Its districts and remaining population are lost.	En av byene dine har falt. Distriktene og den gjenværende befolkningen er tapt.
+Enemy forces are striking this town. Send soldiers to defend it or retaliate against their homeland.	Fiendtlige styrker angriper denne byen. Send soldater for å forsvare den, eller gjengjeld angrepet mot hjemlandet deres.
+Forces of a rival realm have been sighted. Track their movement and prepare your defences.	Styrker fra et rivaliserende rike er observert. Følg bevegelsene deres og forbered forsvaret ditt.
+This town has earned a milestone. Open the town to choose one of two rewards.	Denne byen har nådd en milepæl. Åpne byen for å velge én av to belønninger.
+A realm has declared war. Its armies can now march on your towns and yours on theirs.	Et rike har erklært krig. Hærene deres kan nå marsjere mot byene dine, og dine mot deres.
+A peace treaty has ended hostilities with this realm.	En fredstraktat har avsluttet fiendtlighetene med dette riket.
+A Crown Insight was gained. Spend it in the Crown panel to unlock a new technology.	Du har fått Kroneinnsikt. Bruk den i Kronepanelet for å låse opp en ny teknologi.
+New villagers have arrived. They add to this town's workforce and tax base.	Nye landsbyboere har ankommet. De øker denne byens arbeidsstyrke og skattegrunnlag.
+Two town halls have been fused into one district, combining their land and population.	To rådhus er slått sammen til ett distrikt, og arealet og befolkningen deres er kombinert.
+%s - %s. Weather damage is a share of each body's maximum health, so damaged buildings and residents recover with time.	%s - %s. Værskade er en andel av den maksimale helsen til hver enhet, så skadde bygninger og innbyggere restitueres med tiden.
+Left click to focus, right click to dismiss.	Venstreklikk for å fokusere, høyreklikk for å lukke.
+Spring	Vår
+Summer	Sommer
+Autumn	Høst
+Winter	Vinter
+Night	Natt
+Wildfire	Skogbrann
+Flood	Flom
+Drought	Tørke
+Blizzard	Snøstorm
+Earthquake	Jordskjelv
+Locusts	Gresshopper
+Hurricane	Orkan
+Eruption	Utbrudd
+Minor	Liten
+Moderate	Moderat
+Major	Stor
+Cataclysm	Katastrofe
+Unknown	Ukjent
+Independent	Uavhengig
+Independent Hall	Uavhengig rådhus
+District	Distrikt
+District Hall	Distriktsrådhus
+Town Hall	Rådhus
+Home	Hjem
+Farmland	Jordbruksland
+Wall	Mur
+Bridge	Bro
+Cannon	Kanon
+Watchtower	Vakttårn
+Archery Range	Bueskyttebane
+Magic School	Magiskole
+Giant Pen	Kjempeinnhegning
+Siege Workshop	Beleiringsverksted
+Turtle Pen	Skilpaddeinnhegning
+Thieves' Guild	Tyvenes laug
+Path	Sti
+Giant Mortar	Kjempemørser
+Harbor	Havn
+Granary	Kornlager
+Alchemist's Workshop	Alkymistverksted
+Fireworks Guild	Fyrverkerilaug
+Starfall Spire	Stjernefallspir
+Villager	Landsbyboer
+Builder	Bygger
+Combat Builder	Kampbygger
+Water Collector	Vannsamler
+Farmer	Bonde
+Knight	Ridder
+Archer	Bueskytter
+Mage	Magiker
+Giant	Kjempe
+Turtle	Skilpadde
+Catapult	Katapult
+Rogue	Kjeltring
+Explorer	Utforsker
+Rangers	Skogvoktere
+Mystics	Mystikere
+Beasts	Udyr
+Tide	Tidevann
+Surveyors	Landmålere
+Wood	Tømmer
+Water	Vann
+Water shortage	Vannmangel
+Water shortage: movement speed -30%.	Vannmangel: bevegelseshastighet -30 %.
+Food	Mat
+Food shortage	Matmangel
+Food shortage: the town cannot feed everyone.	Matmangel: byen kan ikke mette alle.
+Housing	Bolig
+No housing: health regenerates 4x slower.	Ingen boliger: helsen regenereres 4 ganger langsommere.
+Growth	Vekst
+Health	Helse
+Citizens	Borgere
+Guards	Vakter
+Order	Ordre
+Orders	Ordrer
+Task	Oppgave
+Ability	Evne
+Effects	Effekter
+Trains	Trener
+Building	Bygning
+Active	Aktiv
+Ready	Klar
+Idle	Ledig
+Working	Arbeider
+Resting	Hviler
+Roaming	Vandrer
+Travelling	Reiser
+Returning	Returnerer
+Moving	Beveger seg
+Fighting	Kjemper
+Sheltering	Søker ly
+Going home	Går hjem
+Escorting	Eskorterer
+Halted	Stoppet
+To site	Til byggeplass
+Retraining	Omskoleres
+Worn earth made by many feet. An army moves only as fast as its roads.	Slitt jord formet av mange føtter. En hær beveger seg bare så fort som veiene tillater.
+Not unlocked	Ikke låst opp
+No town selected	Ingen by valgt
+No towns yet.	Ingen byer ennå.
+YOUR TOWNS	DINE BYER
+DIPLOMACY	DIPLOMATI
+CROWN	KRONE
+CROWN TECHNOLOGY	KRONETEKNOLOGI
+INDOOR OCCUPANT	INNE I BYGNINGEN
+No one inside.	Ingen er inne.
+SLEEPING INSIDE	SOVER INNE
+SHELTERING INSIDE	SØKER LY INNE
+AT WAR	I KRIG
+Peace	Fred
+Make Peace	Inngå fred
+Declare War	Erklær krig
+No kingdoms discovered.	Ingen kongedømmer oppdaget.
+No standing orders.	Ingen varige ordrer.
+No construction sites.	Ingen byggeplasser.
+STANDING ORDERS	VARIGE ORDRER
+CONSTRUCTION SITES	BYGGEPLASSER
+FOUND	GRUNNLEGG
+FOUND TOWN	GRUNNLEGG BY
+BUILD	BYGG
+ATTACK	ANGREP
+DEFEND	FORVAR
+FUSE	SLÅ SAMMEN
+ESC  PAUSE	ESC  PAUSE
+SURVEY ON	TOPOGRAFI PÅ
+SURVEY OFF	TOPOGRAFI AV
+CLOSE	LUKK
+PREV	FORRIGE
+NEXT	NESTE
+TOWNS	BYER
+TOWN	BY
+ERA %s	ÆRA %s
+MILESTONE %s	MILEPÆL %s
+SEED %d	FRØ %d
+WARFARE	KRIGFØRING
+PROVISIONING	FORSYNING
+INDUSTRY	INDUSTRI
+STATECRAFT	STATSKUNST
+SEAFARING	SJØFART
+ERAS	ÆRAER
+Fortification	Befestning
+Logistics	Logistikk
+Carpentry	Snekkerarbeid
+Masonry	Murerarbeid
+Census	Folketelling
+Irrigation	Vanning
+Land Reclamation	Landgjenvinning
+Roadworks	Veibygging
+Conquest	Erobring
+Dominion	Herredømme
+Metropolis	Storby
+Bureaucracy	Byråkrati
+Muster	Utskriving
+Drill	Eksersis
+Bridgeworks	Brobygging
+High Council	Hovedrådet
+Coastal Boats	Kystbåter
+Fishing Flotillas	Fiskeflåter
+Sea Power	Sjømakt
+Harbors can close a rival coast and starve it into silence.	Havner kan stenge en rivaliserende kyst og sulte den til taushet.
+A harbor opens the coast: wood, far sight and cheaper charters.	En havn åpner kysten: tømmer, fjernutsyn og billigere fraktavtaler.
+A raft of masts and ledgers. It watches the coast, trades, and strangles rivals.	En flåte av master og regnskapsbøker. Den våker over kysten, handler og kveler rivaler.
+Patient nets return full: coastal food +20%, water +15%.	Tålmodige garn fylles: kystmat +20 %, vann +15 %.
+War learns to swim; military units may cross water.	Krigen lærer å svømme; militære enheter kan krysse vann.
+Civilians and explorers learn the water's road, and may cross open water.	Sivile og utforskere lærer vannets vei og kan krysse åpent vann.
+A realm bound by road and span: bridges and paths give +10% speed.	Et rike bundet sammen av vei og bro: broer og stier gir +10 % hastighet.
+Bridges rise 50% faster and stand with 50% more health.	Broer bygges 50 % raskere og har 50 % mer helse.
+The guild's old secrets: buildings cost 15% less and rise 20% faster.	Laugenes gamle hemmeligheter: bygninger koster 15 % mindre og bygges 20 % raskere.
+Quiet clerks win wars: the garrison demand falls from 10% to 5%.	Stille skrivere vinner kriger: garnisonskravet faller fra 10 % til 5 %.
+Wise voices at the table: milestones grant 2 Crown Insight.	Vise stemmer ved bordet: milepæler gir 2 Kroneinnsikt.
+The field is taught to rest. Farmland yields +20%.	Åkeren læres å hvile. Jordbruksland gir +20 %.
+Old channels wake; water collectors bring home +20% more.	Gamle kanaler våkner; vannsamlere henter hjem 20 % mer.
+Stone and sand are made to bear seed: farmland on hills and desert.	Stein og sand får bære frø: jordbruksland i åser og ørken.
+The town's first stone. Its bells bind neighbours into one stubborn will.	Byens første stein. Klokkene binder naboer sammen til én sta vilje.
+A granary rises: +10% town growth and +10% food.	Et kornlager reises: +10 % byvekst og +10 % mat.
+Grain kept dry against the lean months. A full silo pulls people home.	Korn holdt tørt mot magre måneder. En full silo trekker folk hjem.
+Old rights, new towns: founding costs 20% less and one fewer settler.	Gamle rettigheter, nye byer: grunnlegging koster 20 % mindre og én færre nybygger.
+The town's reach grows by one, and its people multiply 10% faster.	Byens rekkevidde øker med én, og folket formerer seg 10 % raskere.
+The land is measured and made legible; unlock the Survey overlay.	Landet måles og gjøres tydbart; låser opp topografilaget.
+The realm's far sight. They walk into the untold dark and return carrying the map.	Rikets fjernutsyn. De går inn i det ukjente mørket og vender tilbake med kartet.
+The mathematics of ruin: siege units deal +25% damage to buildings.	Ruinens matematikk: beleiringsenheter gjør +25 % skade på bygninger.
+Oil, iron and care: warriors gain +15% health and +10% damage.	Olje, jern og omsorg: krigere får +15 % helse og +10 % skade.
+Old as the hills and slow as winter. Each step is a sentence the ground obeys.	Gammel som åsene og langsom som vinteren. Hvert steg er en setning bakken adlyder.
+The same step, ten thousand times: warrior conversions 20% faster.	Det samme steget, ti tusen ganger: omgjøring til krigere går 20 % raskere.
+Straight grain, true joints: builders gather +20% wood.	Rette årer, faste skjøter: byggere samler +20 % tømmer.
+Sawdust, iron and patience. Here catapults are born; here Siege Tremors begin.	Sagflis, jern og tålmodighet. Her fødes katapulter; her begynner Beleiringsskjelv.
+A patient beast of timber and rope. It argues with walls from a safe distance.	Et tålmodig beist av tømmer og tau. Det diskuterer med murer fra trygg avstand.
+Miasma Barrage	Miasmaskur
+Napalm Barrage	Napalmskur
+Meteor Shower	Meteorsverm
+Glacier Shell	Bregranat
+Siege Tremor	Beleiringsskjelv
+Starfall	Stjernefall
+Blockade	Blokade
+For ten breaths the sky falls, and the chosen ground is no longer ground.	I ti åndedrag faller himmelen, og den valgte grunnen er ikke lenger grunn.
+No sail, no grain, no water. A coastal town is slowly squeezed into silence.	Ingen seil, ingen korn, ikke noe vann. En kystby presses langsomt til taushet.
+The air turns to glass. For a while, everything beneath it belongs to winter.	Luften blir til glass. En stund tilhører alt under det vinteren.
+The land remembers old fractures. Walls and towers forget why they stood.	Landet husker gamle brudd. Murer og tårn glemmer hvorfor de sto.
+A star is asked to come down. It does not stop to choose what it strikes.	En stjerne bes om å komme ned. Den stopper ikke for å velge hva den rammer.
+The river is lifted and dropped. Those who cannot swim are returned to it.	Elven løftes og slippes. De som ikke kan svømme, returneres til den.
+Overlaps another construction site	Overlapper en annen byggeplass
+Overlaps a combat construction site	Overlapper en kampbyggeplass
+Invalid or blocked terrain	Ugyldig eller blokkert terreng
+Too close to another town	For nær en annen by
+Too far from your land	For langt fra landet ditt
+Area not explored	Området er ikke utforsket
+Target must be explored	Målet må være utforsket
+Town no longer exists	Byen finnes ikke lenger
+Not a combat building	Ikke en kampbygning
+Not enough wood for the fusion	Ikke nok tømmer til sammenslåingen
+Only towns of the same kingdom can fuse	Bare byer i samme kongedømme kan slås sammen
+Both towns must be in era 5	Begge byene må være i æra 5
+Towns must share a frontier	Byene må dele en grense
+This town has reached its district limit	Denne byen har nådd grensen for distrikter
+A town hall is already under construction	Et rådhus er allerede under bygging
+A town hall is missing	Et rådhus mangler
+Finish active construction first	Fullfør aktiv bygging først
+Resolve milestone rewards first	Løs opp milepælsbelønninger først
+Too many conversion jobs to merge	For mange omgjøringsoppgaver til å slå sammen
+Click a building of an enemy town  -  Esc to cancel	Klikk på en bygning i en fiendtlig by  -  Esc for å avbryte
+Click a building of a non-enemy town  -  Esc to cancel	Klikk på en bygning i en ikke-fiendtlig by  -  Esc for å avbryte
+Choose a combat building  -  Esc to cancel	Velg en kampbygning  -  Esc for å avbryte
+Choose another town	Velg en annen by
+A reward is waiting.	En belønning venter.
+%d orders  -  garrison %d%%	%d ordrer  -  garnison %d%%
+%d sites	%d byggeplasser
+%d villagers	%d landsbyboere
+%s  -  %s  -  %d citizens  -  reward %d of %d	%s  -  %s  -  %d borgere  -  belønning %d av %d
+%s  -  active %.0fs	%s  -  aktiv %.0fs
+%s  -  click a target  -  Esc to cancel	%s  -  klikk på et mål  -  Esc for å avbryte
+%s  -  impact in %.1fs	%s  -  treffer om %.1fs
+%s  Day %d  %02dh	%s  Dag %d  %02dh
+%s reloading  -  wait for a ready source	%s lader  -  vent på en klar kilde
+5 - complete	5 - fullført
+A bargain with the river. It grants passage, but never forgets the current.	En avtale med elven. Den gir adgang, men glemmer aldri strømmen.
+A buried giant of iron. At its keepers' word the sky falls on a chosen field.	En begravd jernkjempe. På vokternes ord faller himmelen over et valgt felt.
+A crouched iron throat. It speaks rarely, and the walls listen.	En sammenkrøpet jernstrupe. Den taler sjelden, og murene lytter.
+A green breath settles and stays. It does not care whose lungs it finds.	Et grønt åndedrag legger seg og blir. Det bryr seg ikke om hvilke lunger det finner.
+A hall of borrowed fire. Its scholars train mages and call down a Glacier Shell.	En sal av lånt ild. Lærde der trener magikere og nedkaller en Bregranat.
+A high-walled pen for the hills' oldest children. The ropes are a courtesy.	En høy innhegning for åsenes eldste barn. Tauene er en høflighet.
+A living rampart. It crosses waters that would drown an army and shelters those behind.	En levende voll. Den krysser vann som ville drukne en hær, og skjermer dem bak.
+A lonely eye above the treeline. It sees far, warns early and dies first.	Et ensomt øye over tregrensen. Det ser langt, varsler tidlig og dør først.
+A needle pointed at heaven, daring the dark to answer. It answers.	En nål rettet mot himmelen, som utfordrer mørket til å svare. Det svarer.
+A roof, a hearth, a name. Without these a people is only a crowd.	Et tak, en arne, et navn. Uten disse er et folk bare en folkemengde.
+A shadow with a knife. It takes what war forgets and is gone before the answer.	En skygge med kniv. Den tar det krigen glemmer og er borte før svaret.
+A shingle beach where the slow armoured ones are bred and bound to war.	En steinstrand der de langsomme pansrede avles og bindes til krig.
+AEGIS	EGIS
+Active  -  %ds remaining	Aktiv  -  %ds gjenstår
+Active for %ds, then %ds cooldown.	Aktiv i %ds, deretter %ds nedkjøling.
+Armory	Våpenlager
+Attack  %s	Angrip  %s
+Bastion	Bastion
+Blockades for 90s, then a 180s cooldown.	Blokkerer i 90 s, deretter 180 s nedkjøling.
+Both paths	Begge veier
+Brewers of green fog. Their poisons linger long after the battle forgets.	Bryggere av grønn tåke. Giftene deres henger igjen lenge etter at kampen er glemt.
+Bridge Project	Broprosjekt
+Building  %d%%	Bygger  %d%%
+Building %s	Bygger %s
+CHOOSE A PATH	VELG EN VEI
+CROWN %d	KRONE %d
+Cancel	Avbryt
+Catapults, cannons and patient ruin.	Katapulter, kanoner og tålmodig undergang.
+Charters	Fraktavtaler
+Chilled	Nedkjølt
+Clearing ground  %d%%	Rydder grunn  %d%%
+Click an adjacent era 5 town  -  %d wood  -  Esc to cancel	Klikk på en tilstøtende by i æra 5  -  %d tømmer  -  Esc for å avbryte
+Click land to found a town  -  %d wood  -  Esc to cancel	Klikk på land for å grunnlegge en by  -  %d tømmer  -  Esc for å avbryte
+Click to choose	Klikk for å velge
+Cold stone raised between what is ours and what has not yet been claimed.	Kald stein reist mellom det som er vårt og det som ennå ikke er gjort krav på.
+Cold: slowed and losing health while exposed.	Kulde: nedsatt fart og mister helse mens enheten er utsatt.
+Cooldown  %ds	Nedkjøling  %ds
+Cooldown %ds.	Nedkjøling %ds.
+Crop Rotation	Vekstskifte
+Crown Insight: %d	Kroneinnsikt: %d
+Defend  %s	Forsvar  %s
+Era	Æra
+Every hand called at once: CombatBuilder conversions 50% faster.	Alle hender kalt inn på én gang: omgjøring til kampbygger går 50 % raskere.
+Every name written twice: conversions complete 20% faster.	Hvert navn skrevet to ganger: omgjøringer fullføres 20 % raskere.
+Every path remembers the footfall: +10% speed, 30% faster paths.	Hver sti husker fottrinnet: +10 % hastighet, stier 30 % raskere.
+Explorers, roads and bridges that bind realms.	Utforskere, veier og broer som binder riker sammen.
+Eyes of the greenwood. Their arrows find seams in armour; their bodies are frail.	Grønnskogens øyne. Pilene deres finner sprekker i rustningen; kroppene er skjøre.
+Fire in jars, sown from above. The earth keeps the heat long after.	Ild i krukker, sådd ovenfra. Jorden beholder varmen lenge etterpå.
+Firing  %ds	Skyter  %ds
+Fleeing enemies	Flyktende fiender
+Food %.1f   Water %.1f	Mat %.1f   Vann %.1f
+Furrows cut in hope. The soil remembers every harvest and every hunger.	Furer skåret i håp. Jorden husker hver innhøsting og hver sult.
+Fuse era 5 towns  -  costs %d wood  -  shared frontier required	Slå sammen byer i æra 5  -  koster %d tømmer  -  felles grense kreves
+Greenwood archers, scouts and field builders.	Bueskyttere, speidere og feltbyggere fra grønnskogen.
+Guild masons who work beneath arrowfall, raising war-works where no road reaches.	Laugsmurere som arbeider under pileregnet og reiser krigsverk der ingen vei når.
+Heat stressed	Varmestresset
+Heat: slowed and losing health while exposed.	Varme: nedsatt fart og mister helse mens enheten er utsatt.
+Hill-giant handlers and high watchtowers.	Håndterere av åsekjemper og høye vakttårn.
+Homeless	Hjemløs
+INSIGHT	INNSIKT
+Keepers of the burning word. They unmake the air where enemies stand.	Voktere av det brennende ordet. De opphever luften der fiender står.
+Knights and catapults breaking the walls.	Riddere og katapulter som bryter murene.
+Lorekeepers of fire, iron and older words.	Kunnskapsvoktere for ild, jern og eldre ord.
+Mages and giants claiming the horizon.	Magikere og kjemper som krever horisonten.
+Move x%.2f   Wood %.1f	Bevegelse x%.2f   Tømmer %.1f
+Needs %s	Trenger %s
+Next %d in %ds	Neste %d om %ds
+Next era	Neste æra
+Next ready in %ds  -  %d built	Neste klar om %ds  -  %d bygget
+No sign above the door. Inside, knives learn manners and rogues learn silence.	Ingen skilt over døren. Innenfor lærer kniver folkeskikk og kjeltringer lærer stillhet.
+None	Ingen
+ORDER	ORDRE
+ORDERS	ORDRER
+Oath-bound riders in old iron. Their charge breaks lines and old certainties alike.	Edsbundne ryttere i gammelt jern. Sjokket deres bryter linjer og gamle vissheter.
+PLAYER	SPILLER
+Place %s  -  right click to stop	Plasser %s  -  høyreklikk for å stoppe
+Poison: losing health and dealing less damage.	Gift: mister helse og gjør mindre skade.
+Poisoned	Forgiftet
+Pyromancers in festival masks. Their celebrations leave the field black.	Pyromantikere i festmasker. Feiringene deres etterlater feltet svart.
+Rain-soaked: slowed while exposed to the weather.	Gjennomvåt: nedsatt fart mens enheten er utsatt for været.
+Reach %d citizens to unlock.	Nå %d borgere for å låse opp.
+Reach %d citizens.	Nå %d borgere.
+Ready  -  %d of %d built	Klar  -  %d av %d bygget
+Ready to fuse	Klar til å slås sammen
+Requires tech	Krever teknologi
+Rogues, hidden guilds and quiet towers.	Kjeltringer, skjulte laug og stille tårn.
+SPECTATOR	TILSKUER
+Servants of the soil, coaxing grain from ground the seasons have not yet claimed.	Jordens tjenere som lokker korn ut av grunn som årstidene ennå ikke har gjort krav på.
+Shadows	Skygger
+Siege	Beleiring
+Siegecraft	Beleiringskunst
+Stone-singers of the guild. They raise walls and mend what fire and war undo.	Steinsangere fra lauget. De reiser murer og reparerer det ild og krig ødelegger.
+Strike  %.1fs	Treff  %.1fs
+Strike in %ds	Treff om %ds
+The first hall of a swallowed town. Its district feeds the greater town that took it.	Den første hallen i en oppslukt by. Distriktet mater den større byen som tok den.
+The realm's hands. They raise homes, carry water and keep the old hearths burning.	Rikets hender. De reiser hjem, bærer vann og holder de gamle arnene brennende.
+Town Aegis absorbs up to %d%% of the strike.	Byens egis absorberer opptil %d%% av treffet.
+Town Milestone	Bymilepæl
+Turtle-riders, salt pens and sea bridges.	Skilpadderiddere, saltinnhegninger og havsbroer.
+Uses the nearest ready source.	Bruker den nærmeste klare kilden.
+Veteran masons who answer siege with stone.	Veteranmurere som svarer på beleiring med stein.
+WORKS	VERK
+Walls learn patience: walls, towers and cannons gain +25% health.	Murer lærer tålmodighet: murer, tårn og kanoner får +25 % helse.
+Water Bomber	Vannbombefly
+Wet	Våt
+Where greenwood children learn to breathe, draw, and let the world go quiet.	Der grønnskogens barn lærer å puste, spenne buen og la verden bli stille.
+CONTROLS	KONTROLLER
+GAMEPAD	SPILLEKONTROLL
+CURSOR SPEED	MARKØRHASTIGHET
+CAMERA SPEED	KAMERHASTIGHET
+STICK DEADZONE	STIKKEDØDSONE
+Gamepad and control settings.	Innstillinger for spillekontroll og styring.
+Graphics, audio and control settings.	Innstillinger for grafikk, lyd og styring.
+GAMEPAD CONTROLS	SPILLEKONTROLLSTYRING
+KEYBOARD & MOUSE	TASTATUR OG MUS
+LEFT STICK  Camera	VENSTRE STIKKE  Kamera
+RIGHT STICK  Cursor	HØYRE STIKKE  Markør
+TRIGGERS  Zoom	AVTREKKERE  Zoom
+A  Select / confirm	A  Velg / bekreft
+B  Back / cancel	B  Tilbake / avbryt
+Y  Inspect tile	Y  Undersøk rute
+START  Pause / menu	START  Pause / meny
+WASD  Move camera	WASD  Flytt kamera
+WHEEL  Zoom	HJUL  Zoom
+LEFT CLICK  Select	VENSTREKLIKK  Velg
+RIGHT CLICK  Inspect	HØYREKLIKK  Undersøk
+MIDDLE DRAG  Pan	MIDTDRAG  Panorer
+ENTER/ESC  Confirm/Back	ENTER/ESC  Bekreft/Tilbake
+SHIFT  x10 conversion	SHIFT  x10 omgjøring
+Right stick  Cursor   A  Select   B  Back	Høyre stikke  Markør   A  Velg   B  Tilbake
+ACHIEVEMENTS	PRESTASJONER
+ACHIEVEMENT UNLOCKED	PRESTASJON LÅST OPP
+UNLOCKED	LÅST OPP
+LOCKED	LÅST
+%d / %d UNLOCKED	%d / %d LÅST OPP
+GROWTH	VEKST
+WAR	KRIG
+MASTERY	MESTERSKAP
+ONLINE	PÅ NETT
+A Second Crown	En annen krone
+Found a new town.	Grunnlegg en ny by.
+Petty King	Småkonge
+Control five towns at once.	Kontroller fem byer samtidig.
+One Realm, One Crown	Ett rike, én krone
+Fuse two era 5 towns into a district.	Slå sammen to byer i æra 5 til et distrikt.
+Marked by History	Merket av historien
+Choose a reward at a town milestone.	Velg en belønning ved en bymilepæl.
+Crown Scholar	Kronelærd
+Unlock a Crown technology.	Lås opp en kroneteknologi.
+Five Pillars	Fem søyler
+Unlock a technology in every Crown branch.	Lås opp en teknologi i hver kronegren.
+Crown Complete	Kronen fullført
+Research every Crown technology.	Forskn alle kroneteknologier.
+Crown of Ages	Tidenes krone
+Lead a town to the final era.	Led en by til den siste æraen.
+Cry Havoc	Rop kaos
+Declare war on another realm.	Erklær krig mot et annet rike.
+A Quiet Crown	En stille krone
+Make peace with a rival realm.	Inngå fred med et rivaliserende rike.
+By Royal Decree	Ved kongelig dekret
+Fire an Order ability.	Bruk en ordreevne.
+Breaking Stone	Steinbryter
+Destroy an enemy building with a siege unit.	Ødelegg en fiendtlig bygning med en beleiringsenhet.
+Heads Will Roll	Hoder skal rulle
+Destroy an enemy town hall.	Ødelegg et fiendtlig rådhus.
+Compania Real	Compania Real
+Win a match.	Vinn et parti.
+Untouched Crown	Urørt krone
+Win a match without losing a town.	Vinn et parti uten å miste en by.
+Weather the Storm	Trosse stormen
+Survive a Cataclysm with your capital standing.	Overlev en katastrofe med hovedstaden intakt.
+A Hundred Hearths	Hundre arner
+Reach 100 citizens in one town.	Nå 100 borgere i én by.
+Two Crowns	To kroner
+Finish an online match.	Fullfør et parti på nett.
+Seat of Power	Maktens sete
+Host an online match.	Vær vert for et parti på nett.
+Player	Spiller
+Old %s	Gamle %s
+Ocean	Hav
+Lake	Innsjø
+River	Elv
+Ice	Is
+Marsh	Myr
+Sand	Sand
+Grassland	Gressland
+Plains	Sletter
+Forest	Skog
+Taiga	Taiga
+Steppe	Steppe
+Hill	Ås
+Mountain	Fjell
+Desert	Ørken
+Tundra	Tundra
+Ash	Aske
+Lava	Lava
+Scorched	Svidd
+Silted	Tilslammet
+Parched	Utørket
+Frozen	Frosset
+Volcanic	Vulkansk
+Fractured	Oppsprukket
+Ash where the forest stood. Green returns, but slowly, and not the same.	Aske der skogen sto. Det grønne vender tilbake, men langsomt, og ikke det samme.
+Silt left by the flood: the soil is richer, and stays so.	Slam etterlatt av flommen: jorden er rikere, og forblir slik.
+Thirst cracked the ground. The rain remembers how to heal it.	Tørsten sprakk jorden. Regnet husker hvordan den kan leges.
+The cold holds the land in glass until warmth loosens its grip.	Kulden holder landet i glass til varmen løsner grepet.
+New stone still glowing. It kills until it cools into ash.	Ny stein som fortsatt gløder. Den dreper til den avkjøles til aske.
+The tremor left a wound. In time its edges settle into hills.	Skjelvet etterlot et sår. Med tiden legger kantene seg til åser.
+Drawn to still water. They carry the river's memory back to thirsty streets.	Tiltrukket av stille vann. De bærer elvens minne tilbake til tørste gater.
+STEAM FRIENDS	STEAM-VENNER
+No online friends.	Ingen venner på nett.
+INVITE FRIENDS	INVITER VENNER
+Invitation sent.	Invitasjon sendt.
+Steam invite dialog opened.	Steam-invitasjonsdialogen er åpnet.
+Joining through Steam...	Blir med via Steam...
+IN GAME	I SPILL
+AWAY	BORTE
+BUSY	OPPTATT
+SNOOZE	INAKTIV
+TRADING	HANDLER
+LOOKING TO PLAY	ØNSKER Å SPILLE

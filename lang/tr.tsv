@@ -1,0 +1,647 @@
+#name=Türkçe
+COMPANIA REAL	COMPANIA REAL
+A living world of crowns, colonies and carnage.	Taçlar, koloniler ve katliamla dolu yaşayan bir dünya.
+SINGLEPLAYER	TEK OYUNCULU
+MULTIPLAYER	ÇOK OYUNCULU
+OPTIONS	SEÇENEKLER
+QUIT	ÇIKIŞ
+NEW GAME	YENİ OYUN
+LOAD GAME	OYUN YÜKLE
+BACK	GERİ
+HOST GAME	OYUN BARINDIR
+JOIN GAME	OYUNA KATIL
+GRAPHICS	GRAFİK
+AUDIO	SES
+LANGUAGE	DİL
+HOST	BARINDIR
+LOAD	YÜKLE
+FULLSCREEN	TAM EKRAN
+V-SYNC	DİKEY EŞİTLEME
+MASTER VOLUME	ANA SES
+INTERFACE SOUNDS	ARAYÜZ SESLERİ
+Changes apply immediately.	Değişiklikler hemen uygulanır.
+Graphics and audio settings.	Grafik ve ses ayarları.
+ON	AÇIK
+OFF	KAPALI
+SELECT LANGUAGE	DİL SEÇ
+Choose the language you want to play in.	Oynamak istediğiniz dili seçin.
+SELECTED	SEÇİLİ
+WORLD	DÜNYA
+GENERATION	OLUŞTURMA
+SEED	TOHUM
+NEW SEED	YENİ TOHUM
+COLOUR	RENK
+SPECTATE	İZLE
+PLAYERS	OYUNCULAR
+PLAYERS   %d/%d	OYUNCULAR   %d/%d
+PLAYER %d	OYUNCU %d
+YOU	SİZ
+LOCAL	YEREL
+REMOTE	UZAK
+AI	YAPAY ZEKA
+ADD PLAYER	OYUNCU EKLE
+START GAME	OYUNU BAŞLAT
+A match needs at least two realms.	Bir maç için en az iki krallık gerekir.
+Mark a seat REMOTE to host online.	Çevrimiçi barındırmak için bir koltuğu UZAK olarak işaretleyin.
+Spectating has no colour.	İzleyicinin rengi olmaz.
+CONTINENTS	KITALAR
+ARCHIPELAGO	TAKIMADALAR
+PANGAEA	PANGAEA
+SMALL	KÜÇÜK
+STANDARD	STANDART
+LARGE	BÜYÜK
+CUSTOM	ÖZEL
+SAVE GAME	OYUNU KAYDET
+SAVE	KAYDET
+OVERWRITE	ÜZERİNE YAZ
+DELETE	SİL
+CONFIRM?	EMİN MİSİNİZ?
+EMPTY	BOŞ
+DAMAGED	HASARLI
+NEWER VERSION	DAHA YENİ SÜRÜM
+INCOMPATIBLE	UYUMSUZ
+AUTO %d	OTO %d
+SAVE %d	KAYIT %d
+%s   DAY %d   %d REALMS	%s   GÜN %d   %d KRALLIK
+Autosave failed.	Otomatik kayıt başarısız.
+Autosaved.	Otomatik kaydedildi.
+Saved.	Kaydedildi.
+Save deleted.	Kayıt silindi.
+Could not save the game.	Oyun kaydedilemedi.
+Could not load that save.	Bu kayıt yüklenemedi.
+That save file is damaged.	Bu kayıt dosyası hasarlı.
+That save was made by a newer version of the game.	Bu kayıt oyunun daha yeni bir sürümüyle oluşturulmuş.
+That save is from an older, unsupported version.	Bu kayıt daha eski ve desteklenmeyen bir sürümden.
+That save is from an incompatible version.	Bu kayıt uyumsuz bir sürümden.
+Game loaded.	Oyun yüklendi.
+HOSTING MATCH	MAÇ BARINDIRILIYOR
+PAUSED	DURAKLATILDI
+The realm waits.	Krallık bekliyor.
+RESUME	DEVAM ET
+MAIN MENU	ANA MENÜ
+SPECTATING	İZLENİYOR
+The simulation continues without you.	Simülasyon siz olmadan devam ediyor.
+RESUME WATCHING	İZLEMEYE DEVAM ET
+MATCH MENU	MAÇ MENÜSÜ
+LEAVE MATCH	MAÇTAN AYRIL
+VICTORY	ZAFER
+DEFEAT	YENİLGİ
+A KINGDOM PREVAILS	BİR KRALLIK KAZANDI
+THE WAR ENDS	SAVAŞ SONA ERDİ
+The realm is yours.	Krallık sizin.
+Your kingdom has fallen.	Krallığınız düştü.
+%s rules what remains.	%s kalanlara hükmediyor.
+No kingdom remains	Hiçbir krallık kalmadı
+CONTINUE WATCHING	İZLEMEYE DEVAM ET
+Continue watching hands every kingdom	İzlemeye devam etmek her krallığı
+to the AI and reveals the map.	yapay zekâya bırakır ve haritayı açar.
+CONNECTION LOST	BAĞLANTI KOPTU
+RECONNECT	YENİDEN BAĞLAN
+Loaded match. Assign seats, then start.	Maç yüklendi. Koltukları atayıp sonra başlatın.
+Waiting for remote players...	Uzak oyuncular bekleniyor...
+SEATS	KOLTUKLAR
+Drag players onto seats or click a player to move them.	Oyuncuları koltuklara sürükleyin veya taşımak için bir oyuncuya tıklayın.
+Loaded match: colours are locked. Drag players or click to move them.	Yüklenen maç: renkler kilitli. Oyuncuları sürükleyin ya da taşımak için tıklayın.
+SEAT %d	KOLTUK %d
+%s  OPEN	%s  BOŞ
+No remote players yet.	Henüz uzak oyuncu yok.
+MOVE PLAYER	OYUNCUYU TAŞI
+CURRENT	MEVCUT
+SWAP	YER DEĞİŞTİR
+START MATCH	MAÇI BAŞLAT
+CANCEL	İPTAL
+At least one ready remote player is required.	En az bir hazır uzak oyuncu gerekli.
+WAITING FOR HOST	BARINDIRICI BEKLENİYOR
+CATCHING UP	YETİŞİLİYOR
+The match begins when the host starts it.	Maç, barındırıcı başlattığında başlar.
+Replaying the match history...	Maç geçmişi oynatılıyor...
+Waiting for remote players through the relay.	Aktarıcı üzerinden uzak oyuncular bekleniyor.
+REMOTE PLAYERS  %d / %d	UZAK OYUNCULAR  %d / %d
+Other players join from Join Game. AI runs on this host.	Diğer oyuncular Oyuna Katıl'dan katılır. Yapay zekâ bu barındırıcıda çalışır.
+HOSTED	BARINDIRILIYOR
+CONNECTING	BAĞLANIYOR
+Joining through the relay.	Aktarıcı üzerinden katılıyor.
+RELAY  %s	AKTARICI  %s
+MATCH #%d	MAÇ #%d
+Joining the match...	Maça katılınıyor...
+Preparing the world...	Dünya hazırlanıyor...
+Reaching the host...	Barındırıcıya ulaşılıyor...
+The match is full.	Maç dolu.
+Session config mismatch.	Oturum yapılandırması uyuşmuyor.
+Version mismatch or host unreachable.	Sürüm uyuşmuyor veya barındırıcıya ulaşılamıyor.
+The host rejected the session.	Barındırıcı oturumu reddetti.
+You were removed from the match.	Maçtan çıkarıldınız.
+Connection failed.	Bağlantı başarısız.
+The host disconnected.	Barındırıcı bağlantıyı kesti.
+Connection to the match was lost.	Maçla bağlantı koptu.
+Could not reconnect.	Yeniden bağlanılamadı.
+Reconnect failed.	Yeniden bağlanma başarısız.
+Reconnecting...	Yeniden bağlanılıyor...
+Could not resynchronize with the host.	Barındırıcıyla yeniden eşitlenemedi.
+Host migration failed.	Barındırıcı geçişi başarısız.
+You are now the host.	Artık barındırıcı sizsiniz.
+State resynchronized.	Durum yeniden eşitlendi.
+Desync detected; resynchronizing...	Eşitsizlik algılandı; yeniden eşitleniyor...
+Registering match with the master server...	Maç ana sunucuya kaydediliyor...
+Registering the match with the master server.	Maç ana sunucuya kaydediliyor.
+MASTER  %s	ANA SUNUCU  %s
+Master server unreachable.	Ana sunucuya ulaşılamıyor.
+Could not query the master server.	Ana sunucu sorgulanamadı.
+Could not reach the master server.	Ana sunucuya ulaşılamadı.
+Master and relay servers are required to host.	Barındırmak için ana sunucu ve aktarıcı sunucu gerekir.
+The master server rejected the match start; retrying...	Ana sunucu maç başlatmayı reddetti; yeniden deneniyor...
+The relay rejected this match.	Aktarıcı bu maçı reddetti.
+Relay connection failed.	Aktarıcı bağlantısı başarısız.
+Could not reach the relay server.	Aktarıcı sunucuya ulaşılamadı.
+Could not open the relay connection.	Aktarıcı bağlantısı açılamadı.
+Relay server is not configured.	Aktarıcı sunucu yapılandırılmamış.
+No master server configured.	Ana sunucu yapılandırılmamış.
+Could not match the host session config.	Barındırıcı oturum yapılandırması eşleştirilemedi.
+Starting match...	Maç başlatılıyor...
+Searching for open games...	Açık oyunlar aranıyor...
+No open games.	Açık oyun yok.
+No games match the filter.	Filtreye uyan oyun yok.
+JOIN	KATIL
+REFRESH	YENİLE
+FILTER	FİLTRE
+ALL	TÜMÜ
+HIDE FULL	DOLULARI GİZLE
+%s   %d/%d	%s   %d/%d
+%s founded	%s kuruldu
+%s lost	%s kaybedildi
+%s under attack	%s saldırı altında
+Enemy spotted: %s	Düşman görüldü: %s
+%s milestone ready	%s dönüm noktası hazır
+War declared on %s	%s krallığına savaş ilan edildi
+Peace with %s	%s ile barış
+Crown Insight +%d	Taç Öngörüsü +%d
+%s +%d villager	%s +%d köylü
+%s +%d villagers	%s +%d köylü
+%s fused into %s	%s, %s ile birleştirildi
+A new settlement has been founded. It will grow into a new source of workers, buildings and levies.	Yeni bir yerleşim kuruldu. Yeni bir işçi, bina ve asker kaynağına dönüşecek.
+One of your towns has fallen. Its districts and remaining population are lost.	Şehirlerinizden biri düştü. Bölgeleri ve kalan nüfusu kayboldu.
+Enemy forces are striking this town. Send soldiers to defend it or retaliate against their homeland.	Düşman kuvvetleri bu şehre saldırıyor. Savunmak için asker gönderin ya da onların anavatanına karşılık verin.
+Forces of a rival realm have been sighted. Track their movement and prepare your defences.	Rakip bir krallığın kuvvetleri görüldü. Hareketlerini izleyin ve savunmanızı hazırlayın.
+This town has earned a milestone. Open the town to choose one of two rewards.	Bu şehir bir dönüm noktasına ulaştı. İki ödülden birini seçmek için şehri açın.
+A realm has declared war. Its armies can now march on your towns and yours on theirs.	Bir krallık savaş ilan etti. Orduları artık şehirlerinize, sizinkiler de onların şehirlerine yürüyebilir.
+A peace treaty has ended hostilities with this realm.	Barış antlaşması bu krallıkla düşmanlığı sona erdirdi.
+A Crown Insight was gained. Spend it in the Crown panel to unlock a new technology.	Bir Taç Öngörüsü kazanıldı. Yeni bir teknoloji açmak için Taç panelinde harcayın.
+New villagers have arrived. They add to this town's workforce and tax base.	Yeni köylüler geldi. Bu şehrin iş gücüne ve vergi tabanına katkıda bulunurlar.
+Two town halls have been fused into one district, combining their land and population.	İki belediye binası tek bir bölgede birleştirildi; toprakları ve nüfusları birleşti.
+%s - %s. Weather damage is a share of each body's maximum health, so damaged buildings and residents recover with time.	%s - %s. Hava hasarı her birimin azami sağlığının bir oranıdır; bu nedenle hasarlı binalar ve sakinler zamanla iyileşir.
+Left click to focus, right click to dismiss.	Odaklanmak için sol tık, kapatmak için sağ tık.
+Spring	İlkbahar
+Summer	Yaz
+Autumn	Sonbahar
+Winter	Kış
+Night	Gece
+Wildfire	Orman yangını
+Flood	Sel
+Drought	Kuraklık
+Blizzard	Tipi
+Earthquake	Deprem
+Locusts	Çekirgeler
+Hurricane	Kasırga
+Eruption	Püskürme
+Minor	Hafif
+Moderate	Orta
+Major	Ağır
+Cataclysm	Felaket
+Unknown	Bilinmiyor
+Independent	Bağımsız
+Independent Hall	Bağımsız Salon
+District	Bölge
+District Hall	Bölge Salonu
+Town Hall	Belediye Binası
+Home	Ev
+Farmland	Tarım arazisi
+Wall	Duvar
+Bridge	Köprü
+Cannon	Top
+Watchtower	Gözetleme kulesi
+Archery Range	Okçuluk alanı
+Magic School	Sihir okulu
+Giant Pen	Dev ağılı
+Siege Workshop	Kuşatma atölyesi
+Turtle Pen	Kaplumbağa ağılı
+Thieves' Guild	Hırsızlar loncası
+Path	Patika
+Giant Mortar	Dev havan topu
+Harbor	Liman
+Granary	Tahıl ambarı
+Alchemist's Workshop	Simyacı atölyesi
+Fireworks Guild	Havai fişek loncası
+Starfall Spire	Yıldızdüşü Kulesi
+Villager	Köylü
+Builder	İnşaatçı
+Combat Builder	Savaş inşaatçısı
+Water Collector	Su toplayıcı
+Farmer	Çiftçi
+Knight	Şövalye
+Archer	Okçu
+Mage	Büyücü
+Giant	Dev
+Turtle	Kaplumbağa
+Catapult	Mancınık
+Rogue	Haydut
+Explorer	Kaşif
+Rangers	Korucular
+Mystics	Gizemciler
+Beasts	Canavarlar
+Tide	Dalga
+Surveyors	Ölçümcüler
+Wood	Ahşap
+Water	Su
+Water shortage	Su kıtlığı
+Water shortage: movement speed -30%.	Su kıtlığı: hareket hızı -%30.
+Food	Yiyecek
+Food shortage	Yiyecek kıtlığı
+Food shortage: the town cannot feed everyone.	Yiyecek kıtlığı: şehir herkesi doyuramıyor.
+Housing	Barınma
+No housing: health regenerates 4x slower.	Barınma yok: sağlık 4 kat daha yavaş yenilenir.
+Growth	Büyüme
+Health	Sağlık
+Citizens	Vatandaşlar
+Guards	Gardiyanlar
+Order	Düzen
+Orders	Emirler
+Task	Görev
+Ability	Yetenek
+Effects	Etkiler
+Trains	Eğitir
+Building	Bina
+Active	Etkin
+Ready	Hazır
+Idle	Boşta
+Working	Çalışıyor
+Resting	Dinleniyor
+Roaming	Geziniyor
+Travelling	Yolculuk ediyor
+Returning	Dönüyor
+Moving	Hareket ediyor
+Fighting	Savaşıyor
+Sheltering	Sığınıyor
+Going home	Eve dönüyor
+Escorting	Eşlik ediyor
+Halted	Durdu
+To site	Şantiyeye
+Retraining	Yeniden eğitiliyor
+Worn earth made by many feet. An army moves only as fast as its roads.	Pek çok ayağın açtığı yıpranmış toprak. Bir ordu ancak yolları kadar hızlı ilerler.
+Not unlocked	Kilidi açık değil
+No town selected	Şehir seçilmedi
+No towns yet.	Henüz şehir yok.
+YOUR TOWNS	ŞEHİRLERİNİZ
+DIPLOMACY	DİPLOMASİ
+CROWN	TAÇ
+CROWN TECHNOLOGY	TAÇ TEKNOLOJİSİ
+INDOOR OCCUPANT	İÇERİDEKİ SAKİN
+No one inside.	İçeride kimse yok.
+SLEEPING INSIDE	İÇERİDE UYUYOR
+SHELTERING INSIDE	İÇERİDE SIĞINIYOR
+AT WAR	SAVAŞTA
+Peace	Barış
+Make Peace	Barış Yap
+Declare War	Savaş İlan Et
+No kingdoms discovered.	Keşfedilen krallık yok.
+No standing orders.	Sürekli emir yok.
+No construction sites.	İnşaat alanı yok.
+STANDING ORDERS	SÜREKLİ EMİRLER
+CONSTRUCTION SITES	İNŞAAT ALANLARI
+FOUND	KUR
+FOUND TOWN	ŞEHİR KUR
+BUILD	İNŞA ET
+ATTACK	SALDIR
+DEFEND	SAVUN
+FUSE	BİRLEŞTİR
+ESC  PAUSE	ESC  DURAKLAT
+SURVEY ON	TOPOGRAFYA AÇIK
+SURVEY OFF	TOPOGRAFYA KAPALI
+CLOSE	KAPAT
+PREV	ÖNCEKİ
+NEXT	SONRAKİ
+TOWNS	ŞEHİRLER
+TOWN	ŞEHİR
+ERA %s	ÇAĞ %s
+MILESTONE %s	DÖNÜM NOKTASI %s
+SEED %d	TOHUM %d
+WARFARE	SAVAŞ
+PROVISIONING	İKMAL
+INDUSTRY	SANAYİ
+STATECRAFT	DEVLET YÖNETİMİ
+SEAFARING	DENİZCİLİK
+ERAS	ÇAĞLAR
+Fortification	Tahkimat
+Logistics	Lojistik
+Carpentry	Marangozluk
+Masonry	Duvarcılık
+Census	Nüfus sayımı
+Irrigation	Sulama
+Land Reclamation	Arazi ıslahı
+Roadworks	Yol yapımı
+Conquest	Fetih
+Dominion	Hükümranlık
+Metropolis	Metropol
+Bureaucracy	Bürokrasi
+Muster	Toplanma
+Drill	Talim
+Bridgeworks	Köprü yapımı
+High Council	Yüksek Konsey
+Coastal Boats	Kıyı tekneleri
+Fishing Flotillas	Balıkçı filoları
+Sea Power	Deniz gücü
+Harbors can close a rival coast and starve it into silence.	Limanlar rakip bir kıyıyı kapatabilir ve onu açlıktan susturabilir.
+A harbor opens the coast: wood, far sight and cheaper charters.	Bir liman kıyıyı açar: ahşap, uzak görüş ve daha ucuz navlun.
+A raft of masts and ledgers. It watches the coast, trades, and strangles rivals.	Direkler ve defterlerden bir sal. Kıyıyı gözetler, ticaret yapar ve rakipleri boğar.
+Patient nets return full: coastal food +20%, water +15%.	Sabırlı ağlar dolu döner: kıyı yiyeceği +%20, su +%15.
+War learns to swim; military units may cross water.	Savaş yüzmeyi öğrenir; askeri birimler sudan geçebilir.
+Civilians and explorers learn the water's road, and may cross open water.	Siviller ve kaşifler suyun yolunu öğrenir ve açık sudan geçebilir.
+A realm bound by road and span: bridges and paths give +10% speed.	Yol ve köprüyle bağlanan krallık: köprüler ve patikalar +%10 hız verir.
+Bridges rise 50% faster and stand with 50% more health.	Köprüler %50 daha hızlı yükselir ve %50 daha fazla sağlıkla ayakta kalır.
+The guild's old secrets: buildings cost 15% less and rise 20% faster.	Loncanın eski sırları: binalar %15 daha az maliyetli olur ve %20 daha hızlı yükselir.
+Quiet clerks win wars: the garrison demand falls from 10% to 5%.	Sessiz katipler savaş kazanır: garnizon talebi %10'dan %5'e düşer.
+Wise voices at the table: milestones grant 2 Crown Insight.	Masadaki bilge sesler: dönüm noktaları 2 Taç Öngörüsü verir.
+The field is taught to rest. Farmland yields +20%.	Tarlaya dinlenmesi öğretilir. Tarım arazisi verimi +%20.
+Old channels wake; water collectors bring home +20% more.	Eski kanallar canlanır; su toplayıcılar %20 daha fazla getirir.
+Stone and sand are made to bear seed: farmland on hills and desert.	Taş ve kum tohuma yatak olur: tepelerde ve çölde tarım arazisi.
+The town's first stone. Its bells bind neighbours into one stubborn will.	Şehrin ilk taşı. Çanları komşuları tek bir inatçı iradeye bağlar.
+A granary rises: +10% town growth and +10% food.	Bir tahıl ambarı yükselir: +%10 şehir büyümesi ve +%10 yiyecek.
+Grain kept dry against the lean months. A full silo pulls people home.	Kıt aylara karşı kuru tutulan tahıl. Dolu bir silo insanları eve çeker.
+Old rights, new towns: founding costs 20% less and one fewer settler.	Eski haklar, yeni şehirler: kuruluş %20 daha az maliyetli ve bir yerleşimci daha az.
+The town's reach grows by one, and its people multiply 10% faster.	Şehrin erişimi bir artar ve nüfusu %10 daha hızlı çoğalır.
+The land is measured and made legible; unlock the Survey overlay.	Arazi ölçülür ve anlaşılır hale gelir; Topografya katmanını aç.
+The realm's far sight. They walk into the untold dark and return carrying the map.	Krallığın uzak görüşü. Anlatılmamış karanlığa yürür ve haritayı taşıyarak dönerler.
+The mathematics of ruin: siege units deal +25% damage to buildings.	Yıkımın matematiği: kuşatma birimleri binalara +%25 hasar verir.
+Oil, iron and care: warriors gain +15% health and +10% damage.	Yağ, demir ve özen: savaşçılar +%15 sağlık ve +%10 hasar kazanır.
+Old as the hills and slow as winter. Each step is a sentence the ground obeys.	Tepeler kadar yaşlı ve kış kadar yavaş. Her adım, toprağın uyduğu bir cümledir.
+The same step, ten thousand times: warrior conversions 20% faster.	Aynı adım on bin kez: savaşçı dönüşümleri %20 daha hızlı.
+Straight grain, true joints: builders gather +20% wood.	Düz damar, sağlam eklem: inşaatçılar +%20 ahşap toplar.
+Sawdust, iron and patience. Here catapults are born; here Siege Tremors begin.	Talaş, demir ve sabır. Mancınıklar burada doğar; Kuşatma Sarsıntıları burada başlar.
+A patient beast of timber and rope. It argues with walls from a safe distance.	Ahşap ve halattan sabırlı bir canavar. Duvarlarla güvenli bir mesafeden tartışır.
+Miasma Barrage	Miazma Yaylımı
+Napalm Barrage	Napalm Yaylımı
+Meteor Shower	Meteor yağmuru
+Glacier Shell	Buzul Mermisi
+Siege Tremor	Kuşatma Sarsıntısı
+Starfall	Yıldız düşüşü
+Blockade	Abluka
+For ten breaths the sky falls, and the chosen ground is no longer ground.	On nefes boyunca gök düşer ve seçilen zemin artık zemin değildir.
+No sail, no grain, no water. A coastal town is slowly squeezed into silence.	Yelken yok, tahıl yok, su yok. Bir kıyı şehri yavaşça sessizliğe sıkıştırılır.
+The air turns to glass. For a while, everything beneath it belongs to winter.	Hava cama dönüşür. Bir süre altındaki her şey kışa aittir.
+The land remembers old fractures. Walls and towers forget why they stood.	Toprak eski kırıkları hatırlar. Duvarlar ve kuleler neden ayakta durduklarını unutur.
+A star is asked to come down. It does not stop to choose what it strikes.	Bir yıldızdan inmesi istenir. Neye çarptığını seçmek için durmaz.
+The river is lifted and dropped. Those who cannot swim are returned to it.	Nehir yükseltilir ve bırakılır. Yüzmeyi bilmeyenler ona geri döner.
+Overlaps another construction site	Başka bir inşaat alanıyla çakışıyor
+Overlaps a combat construction site	Bir savaş inşaat alanıyla çakışıyor
+Invalid or blocked terrain	Geçersiz veya engelli arazi
+Too close to another town	Başka bir şehre çok yakın
+Too far from your land	Toprağınızdan çok uzak
+Area not explored	Bölge keşfedilmedi
+Target must be explored	Hedef keşfedilmiş olmalı
+Town no longer exists	Şehir artık mevcut değil
+Not a combat building	Savaş binası değil
+Not enough wood for the fusion	Birleştirme için yeterli ahşap yok
+Only towns of the same kingdom can fuse	Yalnızca aynı krallığın şehirleri birleştirilebilir
+Both towns must be in era 5	Her iki şehir de 5. çağda olmalı
+Towns must share a frontier	Şehirler ortak bir sınırı paylaşmalı
+This town has reached its district limit	Bu şehir bölge sınırına ulaştı
+A town hall is already under construction	Zaten bir belediye binası inşa ediliyor
+A town hall is missing	Bir belediye binası eksik
+Finish active construction first	Önce sürmekte olan inşaatı bitirin
+Resolve milestone rewards first	Önce dönüm noktası ödüllerini çözün
+Too many conversion jobs to merge	Birleştirmek için çok fazla dönüşüm işi var
+Click a building of an enemy town  -  Esc to cancel	Düşman şehrinin bir binasına tıklayın  -  İptal için Esc
+Click a building of a non-enemy town  -  Esc to cancel	Düşman olmayan bir şehrin binasına tıklayın  -  İptal için Esc
+Choose a combat building  -  Esc to cancel	Bir savaş binası seçin  -  İptal için Esc
+Choose another town	Başka bir şehir seçin
+A reward is waiting.	Bir ödül bekliyor.
+%d orders  -  garrison %d%%	%d emir  -  garnizon %d%%
+%d sites	%d inşaat alanı
+%d villagers	%d köylü
+%s  -  %s  -  %d citizens  -  reward %d of %d	%s  -  %s  -  %d vatandaş  -  ödül %d / %d
+%s  -  active %.0fs	%s  -  etkin %.0fs
+%s  -  click a target  -  Esc to cancel	%s  -  bir hedefe tıklayın  -  İptal için Esc
+%s  -  impact in %.1fs	%s  -  etki %.1fs sonra
+%s  Day %d  %02dh	%s  Gün %d  %02dh
+%s reloading  -  wait for a ready source	%s yeniden yükleniyor  -  hazır bir kaynak bekleyin
+5 - complete	5 - tamamlandı
+A bargain with the river. It grants passage, but never forgets the current.	Nehirle bir anlaşma. Geçiş hakkı verir ama akıntıyı asla unutmaz.
+A buried giant of iron. At its keepers' word the sky falls on a chosen field.	Gömülü bir demir dev. Bekçilerinin sözüyle gök seçilen tarlaya düşer.
+A crouched iron throat. It speaks rarely, and the walls listen.	Çömelmiş bir demir boğaz. Nadiren konuşur ve duvarlar dinler.
+A green breath settles and stays. It does not care whose lungs it finds.	Yeşil bir nefes yerleşir ve kalır. Hangi ciğerlere denk geldiği umurunda değildir.
+A hall of borrowed fire. Its scholars train mages and call down a Glacier Shell.	Ödünç alınmış ateşten bir salon. Alimleri büyücüler eğitir ve Buzul Mermisi çağırır.
+A high-walled pen for the hills' oldest children. The ropes are a courtesy.	Tepelerin en yaşlı evlatları için yüksek duvarlı bir ağıl. Halatlar bir nezakettir.
+A living rampart. It crosses waters that would drown an army and shelters those behind.	Yaşayan bir sur. Bir orduyu boğacak sulardan geçer ve arkasındakilere barınak olur.
+A lonely eye above the treeline. It sees far, warns early and dies first.	Ağaç sınırının üzerinde yalnız bir göz. Uzağı görür, erken uyarır ve ilk ölür.
+A needle pointed at heaven, daring the dark to answer. It answers.	Göğe doğrultulmuş bir iğne; karanlığa cevap vermeye meydan okur. Cevap gelir.
+A roof, a hearth, a name. Without these a people is only a crowd.	Bir çatı, bir ocak, bir ad. Bunlar olmadan bir halk yalnızca kalabalıktır.
+A shadow with a knife. It takes what war forgets and is gone before the answer.	Bıçaklı bir gölge. Savaşın unuttuğunu alır ve cevaptan önce kaybolur.
+A shingle beach where the slow armoured ones are bred and bound to war.	Yavaş zırhlıların yetiştirilip savaşa bağlandığı çakıl taşlı bir plaj.
+AEGIS	KALKAN
+Active  -  %ds remaining	Etkin  -  %ds kaldı
+Active for %ds, then %ds cooldown.	%ds etkin, ardından %ds bekleme süresi.
+Armory	Cephanelik
+Attack  %s	Saldır  %s
+Bastion	Burç
+Blockades for 90s, then a 180s cooldown.	90s abluka uygular, ardından 180s bekleme süresi.
+Both paths	Her iki yol
+Brewers of green fog. Their poisons linger long after the battle forgets.	Yeşil sisin demleyicileri. Zehirleri, savaş unuttuktan çok sonra bile sürer.
+Bridge Project	Köprü projesi
+Building  %d%%	İnşa ediliyor  %d%%
+Building %s	İnşa ediliyor: %s
+CHOOSE A PATH	BİR YOL SEÇ
+CROWN %d	TAÇ %d
+Cancel	İptal
+Catapults, cannons and patient ruin.	Mancınıklar, toplar ve sabırlı yıkım.
+Charters	Navlun
+Chilled	Üşümüş
+Clearing ground  %d%%	Zemin temizleniyor  %d%%
+Click an adjacent era 5 town  -  %d wood  -  Esc to cancel	Bitişik 5. çağ şehrine tıklayın  -  %d ahşap  -  İptal için Esc
+Click land to found a town  -  %d wood  -  Esc to cancel	Şehir kurmak için toprağa tıklayın  -  %d ahşap  -  İptal için Esc
+Click to choose	Seçmek için tıklayın
+Cold stone raised between what is ours and what has not yet been claimed.	Bizim olanla henüz sahiplenilmemiş olan arasında yükselen soğuk taş.
+Cold: slowed and losing health while exposed.	Soğuk: maruz kaldığında yavaşlar ve sağlık kaybeder.
+Cooldown  %ds	Bekleme  %ds
+Cooldown %ds.	Bekleme %ds.
+Crop Rotation	Nöbetleşe ekim
+Crown Insight: %d	Taç Öngörüsü: %d
+Defend  %s	Savun  %s
+Era	Çağ
+Every hand called at once: CombatBuilder conversions 50% faster.	Tüm eller birden çağrılır: Savaş İnşaatçısı dönüşümleri %50 daha hızlı.
+Every name written twice: conversions complete 20% faster.	Her ad iki kez yazılır: dönüşümler %20 daha hızlı tamamlanır.
+Every path remembers the footfall: +10% speed, 30% faster paths.	Her patika ayak izini hatırlar: +%10 hız, %30 daha hızlı patikalar.
+Explorers, roads and bridges that bind realms.	Kaşifler, krallıkları bağlayan yollar ve köprüler.
+Eyes of the greenwood. Their arrows find seams in armour; their bodies are frail.	Yeşil ormanın gözleri. Okları zırh aralıklarını bulur; bedenleri kırılgandır.
+Fire in jars, sown from above. The earth keeps the heat long after.	Kavanozlardaki ateş, yukarıdan saçılır. Toprak sıcaklığı çok sonra da korur.
+Firing  %ds	Atış  %ds
+Fleeing enemies	Kaçan düşmanlar
+Food %.1f   Water %.1f	Yiyecek %.1f   Su %.1f
+Furrows cut in hope. The soil remembers every harvest and every hunger.	Umutla açılan karıklar. Toprak her hasadı ve her açlığı hatırlar.
+Fuse era 5 towns  -  costs %d wood  -  shared frontier required	5. çağ şehirlerini birleştir  -  %d ahşap maliyet  -  ortak sınır gerekli
+Greenwood archers, scouts and field builders.	Yeşil orman okçuları, izciler ve saha inşaatçıları.
+Guild masons who work beneath arrowfall, raising war-works where no road reaches.	Ok yağmuru altında çalışan lonca duvarcıları; yolun ulaşmadığı yerlerde savaş yapıları kurarlar.
+Heat stressed	Isı stresi
+Heat: slowed and losing health while exposed.	Sıcak: maruz kaldığında yavaşlar ve sağlık kaybeder.
+Hill-giant handlers and high watchtowers.	Tepe devi bakıcıları ve yüksek gözetleme kuleleri.
+Homeless	Evsiz
+INSIGHT	ÖNGÖRÜ
+Keepers of the burning word. They unmake the air where enemies stand.	Yanan sözün bekçileri. Düşmanların durduğu havayı bozarlar.
+Knights and catapults breaking the walls.	Duvarları kıran şövalyeler ve mancınıklar.
+Lorekeepers of fire, iron and older words.	Ateşin, demirin ve daha eski sözlerin bilge bekçileri.
+Mages and giants claiming the horizon.	Ufku sahiplenen büyücüler ve devler.
+Move x%.2f   Wood %.1f	Hareket x%.2f   Ahşap %.1f
+Needs %s	Gerekli: %s
+Next %d in %ds	Sonraki %d: %ds
+Next era	Sonraki çağ
+Next ready in %ds  -  %d built	Sonraki hazır %ds sonra  -  %d inşa edildi
+No sign above the door. Inside, knives learn manners and rogues learn silence.	Kapının üstünde tabela yok. İçeride bıçaklar görgü, haydutlar sessizlik öğrenir.
+None	Yok
+ORDER	DÜZEN
+ORDERS	EMİRLER
+Oath-bound riders in old iron. Their charge breaks lines and old certainties alike.	Eski demire sarılı, yemine bağlı süvariler. Hücumları safları da eski kesinlikleri de kırar.
+PLAYER	OYUNCU
+Place %s  -  right click to stop	%s yerleştir  -  durdurmak için sağ tık
+Poison: losing health and dealing less damage.	Zehir: sağlık kaybeder ve daha az hasar verir.
+Poisoned	Zehirlenmiş
+Pyromancers in festival masks. Their celebrations leave the field black.	Şenlik maskeli piromansörler. Kutlamaları tarlayı kapkara bırakır.
+Rain-soaked: slowed while exposed to the weather.	Yağmurda sırılsıklam: havaya maruz kaldığında yavaşlar.
+Reach %d citizens to unlock.	Açmak için %d vatandaşa ulaşın.
+Reach %d citizens.	%d vatandaşa ulaşın.
+Ready  -  %d of %d built	Hazır  -  %d / %d inşa edildi
+Ready to fuse	Birleştirmeye hazır
+Requires tech	Teknoloji gerektirir
+Rogues, hidden guilds and quiet towers.	Haydutlar, gizli loncalar ve sessiz kuleler.
+SPECTATOR	İZLEYİCİ
+Servants of the soil, coaxing grain from ground the seasons have not yet claimed.	Toprağın hizmetkârları; mevsimlerin henüz sahiplenmediği topraktan tahılı çağırırlar.
+Shadows	Gölgeler
+Siege	Kuşatma
+Siegecraft	Kuşatma sanatı
+Stone-singers of the guild. They raise walls and mend what fire and war undo.	Loncanın taş şarkıcıları. Duvarlar yükseltir ve ateşin, savaşın yıktığını onarırlar.
+Strike  %.1fs	Vuruş  %.1fs
+Strike in %ds	Vuruş %ds içinde
+The first hall of a swallowed town. Its district feeds the greater town that took it.	Yutulmuş bir şehrin ilk salonu. Bölgesi, onu alan büyük şehri besler.
+The realm's hands. They raise homes, carry water and keep the old hearths burning.	Krallığın elleri. Evler kurar, su taşır ve eski ocakları yanık tutarlar.
+Town Aegis absorbs up to %d%% of the strike.	Şehir Kalkanı vuruşun en fazla %d%% kadarını emer.
+Town Milestone	Şehir dönüm noktası
+Turtle-riders, salt pens and sea bridges.	Kaplumbağa binicileri, tuz ağılları ve deniz köprüleri.
+Uses the nearest ready source.	En yakın hazır kaynağı kullanır.
+Veteran masons who answer siege with stone.	Kuşatmaya taşla karşılık veren kıdemli duvarcılar.
+WORKS	İŞLER
+Walls learn patience: walls, towers and cannons gain +25% health.	Duvarlar sabrı öğrenir: duvarlar, kuleler ve toplar +%25 sağlık kazanır.
+Water Bomber	Su bombacısı
+Wet	Islak
+Where greenwood children learn to breathe, draw, and let the world go quiet.	Yeşil ormanın çocuklarının nefes almayı, yay çekmeyi ve dünyanın susmasına izin vermeyi öğrendiği yer.
+CONTROLS	KONTROLLER
+GAMEPAD	OYUN KUMANDASI
+CURSOR SPEED	İMLEÇ HIZI
+CAMERA SPEED	KAMERA HIZI
+STICK DEADZONE	ÇUBUK ÖLÜ BÖLGESİ
+Gamepad and control settings.	Oyun kumandası ve kontrol ayarları.
+Graphics, audio and control settings.	Grafik, ses ve kontrol ayarları.
+GAMEPAD CONTROLS	OYUN KUMANDASI KONTROLLERİ
+KEYBOARD & MOUSE	KLAVYE VE FARE
+LEFT STICK  Camera	SOL ÇUBUK  Kamera
+RIGHT STICK  Cursor	SAĞ ÇUBUK  İmleç
+TRIGGERS  Zoom	TETİKLER  Yakınlaştırma
+A  Select / confirm	A  Seç / onayla
+B  Back / cancel	B  Geri / iptal
+Y  Inspect tile	Y  Kareyi incele
+START  Pause / menu	START  Duraklat / menü
+WASD  Move camera	WASD  Kamerayı taşı
+WHEEL  Zoom	TEKERLEK  Yakınlaştırma
+LEFT CLICK  Select	SOL TIK  Seç
+RIGHT CLICK  Inspect	SAĞ TIK  İncele
+MIDDLE DRAG  Pan	ORTA SÜRÜKLE  Kaydır
+ENTER/ESC  Confirm/Back	ENTER/ESC  Onayla/Geri
+SHIFT  x10 conversion	SHIFT  x10 dönüşüm
+Right stick  Cursor   A  Select   B  Back	Sağ çubuk  İmleç   A  Seç   B  Geri
+ACHIEVEMENTS	BAŞARIMLAR
+ACHIEVEMENT UNLOCKED	BAŞARIM KAZANILDI
+UNLOCKED	KİLİDİ AÇIK
+LOCKED	KİLİTLİ
+%d / %d UNLOCKED	%d / %d KİLİDİ AÇIK
+GROWTH	BÜYÜME
+WAR	SAVAŞ
+MASTERY	USTALIK
+ONLINE	ÇEVRİMİÇİ
+A Second Crown	İkinci Bir Taç
+Found a new town.	Yeni bir şehir kur.
+Petty King	Küçük Kral
+Control five towns at once.	Aynı anda beş şehri kontrol et.
+One Realm, One Crown	Tek Krallık, Tek Taç
+Fuse two era 5 towns into a district.	İki 5. çağ şehrini bir bölgede birleştir.
+Marked by History	Tarihe Geçmiş
+Choose a reward at a town milestone.	Bir şehir dönüm noktasında ödül seç.
+Crown Scholar	Taç Alimi
+Unlock a Crown technology.	Bir Taç teknolojisinin kilidini aç.
+Five Pillars	Beş Sütun
+Unlock a technology in every Crown branch.	Taç'ın her dalında bir teknolojinin kilidini aç.
+Crown Complete	Taç Tamamlandı
+Research every Crown technology.	Taç'ın tüm teknolojilerini araştır.
+Crown of Ages	Çağların Tacı
+Lead a town to the final era.	Bir şehri son çağa ulaştır.
+Cry Havoc	Kıyamet Çağrısı
+Declare war on another realm.	Başka bir krallığa savaş ilan et.
+A Quiet Crown	Sessiz Bir Taç
+Make peace with a rival realm.	Rakip bir krallıkla barış yap.
+By Royal Decree	Kraliyet Fermanıyla
+Fire an Order ability.	Bir Düzen yeteneği kullan.
+Breaking Stone	Taş Kıran
+Destroy an enemy building with a siege unit.	Bir kuşatma birimiyle düşman binasını yık.
+Heads Will Roll	Kelleler Uçacak
+Destroy an enemy town hall.	Düşman belediye binasını yık.
+Compania Real	Compania Real
+Win a match.	Bir maç kazan.
+Untouched Crown	Dokunulmamış Taç
+Win a match without losing a town.	Hiçbir şehir kaybetmeden bir maç kazan.
+Weather the Storm	Fırtınayı Atlat
+Survive a Cataclysm with your capital standing.	Başkentin ayaktayken bir Felaketten sağ çık.
+A Hundred Hearths	Yüz Ocak
+Reach 100 citizens in one town.	Bir şehirde 100 vatandaşa ulaş.
+Two Crowns	İki Taç
+Finish an online match.	Çevrimiçi bir maç tamamla.
+Seat of Power	İktidar Koltuğu
+Host an online match.	Çevrimiçi bir maç barındır.
+Player	Oyuncu
+Old %s	Eski %s
+Ocean	Okyanus
+Lake	Göl
+River	Nehir
+Ice	Buz
+Marsh	Bataklık
+Sand	Kum
+Grassland	Otlak
+Plains	Ovalar
+Forest	Orman
+Taiga	Tayga
+Steppe	Bozkır
+Hill	Tepe
+Mountain	Dağ
+Desert	Çöl
+Tundra	Tundra
+Ash	Kül
+Lava	Lav
+Scorched	Kavrulmuş
+Silted	Alüvyonlu
+Parched	Kurumuş
+Frozen	Donmuş
+Volcanic	Volkanik
+Fractured	Çatlamış
+Ash where the forest stood. Green returns, but slowly, and not the same.	Ormanın olduğu yerde kül. Yeşil geri döner ama yavaşça ve aynı değil.
+Silt left by the flood: the soil is richer, and stays so.	Selin bıraktığı alüvyon: toprak daha verimli olur ve öyle kalır.
+Thirst cracked the ground. The rain remembers how to heal it.	Susuzluk toprağı çatlattı. Yağmur onu nasıl iyileştireceğini hatırlar.
+The cold holds the land in glass until warmth loosens its grip.	Soğuk, sıcaklık pençesini gevşetene dek toprağı camda tutar.
+New stone still glowing. It kills until it cools into ash.	Yeni taş hâlâ parlıyor. Küle dönene kadar öldürür.
+The tremor left a wound. In time its edges settle into hills.	Sarsıntı bir yara bıraktı. Zamanla kenarları tepelere dönüşür.
+Drawn to still water. They carry the river's memory back to thirsty streets.	Durgun suya çekilirler. Nehrin hafızasını susamış sokaklara geri taşırlar.
+STEAM FRIENDS	STEAM ARKADAŞLARI
+No online friends.	Çevrimiçi arkadaş yok.
+INVITE FRIENDS	ARKADAŞ DAVET ET
+Invitation sent.	Davet gönderildi.
+Steam invite dialog opened.	Steam davet penceresi açıldı.
+Joining through Steam...	Steam üzerinden katılıyor...
+IN GAME	OYUNDA
+AWAY	UZAKTA
+BUSY	MEŞGUL
+SNOOZE	RAHATSIZ ETME
+TRADING	TAKAS YAPIYOR
+LOOKING TO PLAY	OYNAMAK İSTİYOR

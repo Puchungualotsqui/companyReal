@@ -221,6 +221,7 @@ AppInit :: proc() -> App {
 	if len(selected) == 0 do state = .LanguageSelect
 	OptionsApplyGraphics(options)
 	AudioInit(options)
+	SteamInit()
 	app := App{
 		state = state,
 		options = options,
@@ -239,9 +240,16 @@ AppInit :: proc() -> App {
 	app.lobbyDragPeer = -1
 	app.lobbySeatPeer = -1
 	app.achievements = AchievementsLoad()
+	if SteamAchievementsMerge(&app.achievements) do _ = AchievementsSave(app.achievements)
 	AchievementIconsLoad()
 	when MULTIPLAYER {
 		app.masterUrl, app.relayUrl, app.advertiseAddress, app.tlsCaCertPath, app.displayName, app.joinSpectator = RestConfigFromArgs()
+		if app.displayName == "Player" {
+			if persona := SteamPersonaName(); len(persona) > 0 {
+				length := min(len(persona), PLAYER_NAME_MAX)
+				app.displayName = persona[:length]
+			}
+		}
 		TlsClientConfigure(app.tlsCaCertPath)
 		app.restWorker = new(RestWorker)
 		if !RestWorkerInit(app.restWorker) {
@@ -251,6 +259,7 @@ AppInit :: proc() -> App {
 		NetworkInit(&app.net)
 		app.net.localNameLen = u8(len(app.displayName))
 		copy(app.net.localName[:int(app.net.localNameLen)], app.displayName[:int(app.net.localNameLen)])
+		app.net.localSteamId = SteamLocalSteamID()
 		app.net.localSpectator = app.joinSpectator
 	}
 	if len(app.displayName) == 0 do app.displayName = "Player"
@@ -287,6 +296,7 @@ AppDeinit :: proc(app: ^App) {
 	AttractRelease(&app.attract)
 	AudioDeinit()
 	AchievementIconsUnload()
+	SteamDeinit()
 	when MULTIPLAYER {
 		if app.restWorker != nil {
 			RestWorkerDeinit(app.restWorker)
@@ -302,6 +312,7 @@ AppDeinit :: proc(app: ^App) {
 }
 
 AppEndGame :: proc(app: ^App) {
+	SteamClearLobbyConnect()
 	when MULTIPLAYER {
 		AppResyncJobCancel(app)
 		SnapshotRingDeinit(&app.snapshots)
@@ -396,6 +407,33 @@ AppCollectSeatNames :: proc(app: ^App) -> (
 		}
 	}
 	return
+}
+
+AppSyncSteamSeats :: proc(app: ^App) {
+	w := app.world
+	if w == nil do return
+	w.playerSteamIDs = {}
+	when MULTIPLAYER {
+		if w.networkActive {
+			if app.net.role == .Host {
+				for peer in app.net.peers {
+					if !peer.connected || !peer.assigned || peer.spectator do continue
+					if peer.kingdom < 0 || peer.kingdom >= KINGDOMS_CAPACITY do continue
+					if peer.steamId != 0 do w.playerSteamIDs[peer.kingdom] = peer.steamId
+				}
+			} else {
+				for index in 0..<app.net.rosterCount {
+					entry := app.net.roster[index]
+					if entry.kingdom < 0 || entry.kingdom >= KINGDOMS_CAPACITY do continue
+					if entry.steamId != 0 do w.playerSteamIDs[entry.kingdom] = entry.steamId
+				}
+			}
+		}
+	}
+	local := w.playerKingdom
+	if local >= 0 && local < KINGDOMS_CAPACITY {
+		w.playerSteamIDs[local] = SteamLocalSteamID()
+	}
 }
 
 AppStartGame :: proc(app: ^App) -> bool {
@@ -1021,6 +1059,7 @@ when MULTIPLAYER {
 		app.net.role = .Host
 		app.net.matchStarted = true
 		app.net.baseConfig = WorldSessionConfig(world)
+		app.net.baseConfig.steamId = app.net.localSteamId
 		app.net.remoteMask = world.humanKingdoms
 		if local >= 0 do app.net.remoteMask -= {local}
 		if app.net.migrationHostKeyLen == wsserver.RELAY_TOKEN_BYTES {
@@ -1084,6 +1123,35 @@ AppResultFromWorld :: proc(w: ^World) -> GameResult {
 }
 
 when MULTIPLAYER {
+	AppSteamJoinAllowed :: proc(state: AppState) -> bool {
+		switch state {
+		case .MainMenu, .Multiplayer, .JoinGame, .Singleplayer, .HostGame, .NewGame, .LoadGame,
+			.Achievements, .Options, .OptionsGraphics, .OptionsAudio, .OptionsControls, .OptionsLanguage:
+			return true
+		case .LanguageSelect, .HostStarting, .HostLobby, .Connecting, .Playing:
+			return false
+		}
+		return false
+	}
+
+	AppSteamJoinFromInvite :: proc(app: ^App, matchId: i64, relayUrl: string) {
+		if !AppSteamJoinAllowed(app.state) || len(relayUrl) == 0 do return
+		if NetworkClientStart(&app.net, matchId, relayUrl) {
+			MenuGo(app, .Connecting)
+			AppSetStatus(app, "Joining through Steam...")
+		} else {
+			AppSetStatus(app, "Could not open the relay connection.")
+		}
+	}
+
+	AppSyncSteamPresence :: proc(app: ^App) {
+		if app.net.role == .Host && app.matchId > 0 && app.state == .HostLobby {
+			SteamSetLobbyConnect(app.matchId, app.relayUrl)
+		} else {
+			SteamClearLobbyConnect()
+		}
+	}
+
 	AppPollRestWorker :: proc(app: ^App) {
 		if app.restWorker == nil do return
 		registerId: i64
@@ -1180,9 +1248,18 @@ when MULTIPLAYER {
 AppUpdate :: proc(app: ^App, deltaTime: f32) {
 	app.menuTime += deltaTime
 	AchievementToastUpdate(&app.achievementToast, deltaTime)
+	SteamUpdate()
+	if SteamTakeStatsReady() {
+		if SteamAchievementsMerge(&app.achievements) do _ = AchievementsSave(app.achievements)
+	}
 	when MULTIPLAYER {
 		AppPollRestWorker(app)
+		if matchId, relayUrl, ok := SteamTakeJoinRequest(); ok {
+			AppSteamJoinFromInvite(app, matchId, relayUrl)
+		}
+		AppSyncSteamPresence(app)
 	}
+	AppSyncSteamSeats(app)
 
 	switch app.state {
 	case .LanguageSelect, .MainMenu, .Singleplayer, .Multiplayer, .Achievements, .HostGame, .NewGame,
@@ -1483,7 +1560,7 @@ AppDraw :: proc(app: ^App) {
 				MenuOverlayDraw(
 					app,
 					"MATCH MENU",
-					"The war continues while this menu is open.",
+					"",
 					"RESUME",
 					"LEAVE MATCH",
 					app.world != nil,
@@ -1804,7 +1881,7 @@ when MULTIPLAYER {
 		screenWidth := f32(rl.GetScreenWidth())
 		screenHeight := f32(rl.GetScreenHeight())
 		width := min(920*s, screenWidth-40*s)
-		height := min(560*s, screenHeight-40*s)
+		height := min(560*s+SteamLobbyExtraHeight(s), screenHeight-40*s)
 		panel := rl.Rectangle{(screenWidth-width)*0.5, (screenHeight-height)*0.5, width, height}
 		pad := 36*s
 		rightWidth := 300*s
@@ -1836,6 +1913,26 @@ when MULTIPLAYER {
 			layout.rightWidth,
 			44*s,
 		}
+	}
+
+	AppLobbyFriendsTop :: proc(layout: LobbyLayout) -> f32 {
+		return layout.top+f32(NET_MAX_PLAYERS)*52*layout.scale+36*layout.scale
+	}
+
+	AppLobbyFriendRect :: proc(layout: LobbyLayout, ordinal: int) -> rl.Rectangle {
+		s := layout.scale
+		return rl.Rectangle{
+			layout.rightX,
+			AppLobbyFriendsTop(layout)+f32(ordinal)*38*s,
+			layout.rightWidth,
+			34*s,
+		}
+	}
+
+	AppLobbyInviteRect :: proc(layout: LobbyLayout) -> rl.Rectangle {
+		s := layout.scale
+		top := AppLobbyFriendsTop(layout)+f32(STEAM_LOBBY_FRIEND_ROWS)*38*s+4*s
+		return rl.Rectangle{layout.rightX, top, layout.rightWidth, 30*s}
 	}
 
 	AppLobbyStartRect :: proc(panel: rl.Rectangle) -> rl.Rectangle {
@@ -2115,6 +2212,27 @@ when MULTIPLAYER {
 					AudioPlayClick()
 					return
 				}
+			}
+		}
+
+		if SteamReady() {
+			friends := SteamOnlineFriends()
+			visible := min(len(friends), STEAM_LOBBY_FRIEND_ROWS)
+			for ordinal in 0..<visible {
+				if !AppMenuClicked(AppLobbyFriendRect(layout, ordinal), true) do continue
+				friend := friends[ordinal]
+				if SteamInviteFriend(friend.steamId) {
+					AudioPlayClick()
+					AppSetStatus(app, "Invitation sent.")
+				}
+				return
+			}
+			if AppMenuClicked(AppLobbyInviteRect(layout), true) {
+				AudioPlayClick()
+				if SteamInviteOverlay() {
+					AppSetStatus(app, "Steam invite dialog opened.")
+				}
+				return
 			}
 		}
 
@@ -2534,16 +2652,29 @@ when MULTIPLAYER {
 				rl.DrawRectangleRec(swatch, app.world.kingdomColors[kingdom])
 			}
 			rl.DrawRectangleLinesEx(swatch, 1, UI_COLOR_BORDER)
+			occupant := AppLobbyOccupantPeer(app, kingdom)
+			avatarSteamId: u64
+			if kingdom == hostKingdom {
+				avatarSteamId = app.net.localSteamId
+			} else if occupant >= 0 {
+				avatarSteamId = app.net.peers[occupant].steamId
+			}
+			avatarSize := 28*s
+			avatar := rl.Rectangle{row.x+46*s, row.y+(row.height-avatarSize)*0.5, avatarSize, avatarSize}
+			if avatarSteamId != 0 {
+				rl.DrawRectangleRec(avatar, UI_COLOR_BUTTON_OFF)
+				UIDrawTexture(SteamAvatarTexture(avatarSteamId), avatar, rl.WHITE)
+				rl.DrawRectangleLinesEx(avatar, 1, UI_COLOR_BORDER)
+			}
 			label := fmt.ctprintf("SEAT %d", kingdom+1)
 			UIDrawTextLocalized(
 				UITitleFont(),
 				label,
-				rl.Vector2{row.x+52*s, row.y+(row.height-20*s)*0.5-1*s},
+				rl.Vector2{row.x+84*s, row.y+(row.height-20*s)*0.5-1*s},
 				20*s,
 				1,
 				UI_COLOR_TEXT,
 			)
-			occupant := AppLobbyOccupantPeer(app, kingdom)
 			if kingdom == hostKingdom {
 				MenuTextRight(
 					"YOU",
@@ -2601,7 +2732,26 @@ when MULTIPLAYER {
 				rl.CheckCollisionPointRec(mouse, row)
 			MenuRowBackground(row, dragging || hovered)
 			name := fmt.ctprintf("%s", string(peer.name[:int(peer.nameLen)]))
-			MenuRowLabel(row, name, dragging || hovered ? UI_COLOR_GOLD : UI_COLOR_TEXT, 18*s)
+			playerAvatarSize := 28*s
+			playerAvatar := rl.Rectangle{
+				row.x+8*s,
+				row.y+(row.height-playerAvatarSize)*0.5,
+				playerAvatarSize,
+				playerAvatarSize,
+			}
+			if peer.steamId != 0 {
+				rl.DrawRectangleRec(playerAvatar, UI_COLOR_BUTTON_OFF)
+				UIDrawTexture(SteamAvatarTexture(peer.steamId), playerAvatar, rl.WHITE)
+				rl.DrawRectangleLinesEx(playerAvatar, 1, UI_COLOR_BORDER)
+			}
+			UIDrawTextLocalized(
+				UITitleFont(),
+				name,
+				rl.Vector2{row.x+44*s, row.y+(row.height-18*s)*0.5-1*s},
+				18*s,
+				1,
+				dragging || hovered ? UI_COLOR_GOLD : UI_COLOR_TEXT,
+			)
 			tag: cstring
 			if peer.spectator {
 				tag = "SPECTATOR"
@@ -2615,6 +2765,47 @@ when MULTIPLAYER {
 				16*s,
 				UI_COLOR_DIM,
 			)
+		}
+
+		if SteamReady() {
+			friendsTop := AppLobbyFriendsTop(layout)
+			MenuText("STEAM FRIENDS", layout.rightX, friendsTop-26*s, 18*s, UI_COLOR_GOLD)
+			friends := SteamOnlineFriends()
+			visible := min(len(friends), STEAM_LOBBY_FRIEND_ROWS)
+			if visible == 0 {
+				MenuText("No online friends.", layout.rightX, friendsTop+8*s, 16*s, UI_COLOR_DIM)
+			}
+			for ordinal in 0..<visible {
+				friend := friends[ordinal]
+				row := AppLobbyFriendRect(layout, ordinal)
+				hovered := rl.CheckCollisionPointRec(mouse, row)
+				MenuRowBackground(row, hovered)
+				friendAvatarSize := 26*s
+				avatar := rl.Rectangle{
+					row.x+6*s,
+					row.y+(row.height-friendAvatarSize)*0.5,
+					friendAvatarSize,
+					friendAvatarSize,
+				}
+				rl.DrawRectangleRec(avatar, UI_COLOR_BUTTON_OFF)
+				UIDrawTexture(SteamAvatarTexture(friend.steamId), avatar, rl.WHITE)
+				rl.DrawRectangleLinesEx(avatar, 1, UI_COLOR_BORDER)
+				MenuText(
+					cstring(&friend.name[0]),
+					row.x+friendAvatarSize+14*s,
+					row.y+(row.height-16*s)*0.5,
+					16*s,
+					hovered ? UI_COLOR_GOLD : UI_COLOR_TEXT,
+				)
+				MenuTextRight(
+					SteamFriendStatusLabel(friend.status),
+					row.x+row.width-10*s,
+					row.y+(row.height-14*s)*0.5,
+					14*s,
+					hovered ? UI_COLOR_GOLD : UI_COLOR_DIM,
+				)
+			}
+			MenuSmallButton(AppLobbyInviteRect(layout), "INVITE FRIENDS", false, true)
 		}
 
 		if app.lobbyDragPeer >= 0 && app.lobbyDragPeer < len(app.net.peers) &&

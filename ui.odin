@@ -211,13 +211,26 @@ UIFontCrisp :: proc(font: ^rl.Font) {
 
 @(private = "file")
 UIFontLoad :: proc(data: []u8, size: i32) -> rl.Font {
-	codepoints: [95+96+8]rune
+	codepoints: [95+96+128+96+2+8]rune
 	count := 0
 	for value in rune(32)..=126 {
 		codepoints[count] = value
 		count += 1
 	}
 	for value in rune(160)..=255 {
+		codepoints[count] = value
+		count += 1
+	}
+	for value in rune(0x100)..=0x17F {
+		codepoints[count] = value
+		count += 1
+	}
+	for value in rune(0x400)..=0x45F {
+		codepoints[count] = value
+		count += 1
+	}
+	cyrillicExtras := [2]rune{0x490, 0x491}
+	for value in cyrillicExtras {
 		codepoints[count] = value
 		count += 1
 	}
@@ -5205,6 +5218,8 @@ UI_HUD_PAD :: 12
 UI_HUD_GAP :: 20
 UI_HUD_BUTTON_H :: 28
 UI_HUD_BUTTON_PAD :: 14
+UI_HUD_AVATAR_SIZE :: 42
+UI_HUD_AVATAR_GAP :: 6
 UI_SIDE_PANEL_W :: 420
 UI_SIDE_ROW_H :: 30
 UI_SIDE_HEADER_H :: 36
@@ -5569,6 +5584,41 @@ UIHudCrownLabel :: proc(w: ^World) -> cstring {
 	return fmt.ctprintf("CROWN %d", insight)
 }
 
+UIHudAvatarCount :: proc(w: ^World) -> int {
+	count := 0
+	for kingdom in 0..<KINGDOMS_CAPACITY {
+		if !(kingdom in w.humanKingdoms) do continue
+		if !w.kingdomUsed[kingdom] do continue
+		if w.playerSteamIDs[kingdom] == 0 do continue
+		count += 1
+	}
+	return count
+}
+
+UIHudAvatarStripWidth :: proc(w: ^World) -> f32 {
+	count := UIHudAvatarCount(w)
+	if count == 0 do return 0
+	return f32(count)*UI_HUD_AVATAR_SIZE+f32(count-1)*UI_HUD_AVATAR_GAP+UI_HUD_AVATAR_GAP
+}
+
+UIDrawHudAvatars :: proc(w: ^World, hud: rl.Rectangle) -> f32 {
+	strip := UIHudAvatarStripWidth(w)
+	if strip <= 0 do return 0
+	x := hud.x+UI_HUD_PAD
+	y := hud.y+(hud.height-UI_HUD_AVATAR_SIZE)*0.5
+	for kingdom in 0..<KINGDOMS_CAPACITY {
+		if !(kingdom in w.humanKingdoms) do continue
+		if !w.kingdomUsed[kingdom] do continue
+		if w.playerSteamIDs[kingdom] == 0 do continue
+		rect := rl.Rectangle{x, y, UI_HUD_AVATAR_SIZE, UI_HUD_AVATAR_SIZE}
+		rl.DrawRectangleRec(rect, UI_COLOR_BUTTON_OFF)
+		UIDrawTexture(SteamAvatarTexture(w.playerSteamIDs[kingdom]), rect, rl.WHITE)
+		rl.DrawRectangleLinesEx(rect, 2, FactionColor(w, kingdom))
+		x += UI_HUD_AVATAR_SIZE+UI_HUD_AVATAR_GAP
+	}
+	return strip
+}
+
 UIHudRect :: proc(w: ^World) -> rl.Rectangle {
 	local := WorldLocalKingdom(w)
 	name := local >= 0 ? NameKingdomCString(w, local) : cstring("SPECTATOR")
@@ -5582,7 +5632,7 @@ UIHudRect :: proc(w: ^World) -> rl.Rectangle {
 	buttonsWidth := townsWidth+8+crownWidth+8+diplomacyWidth
 
 	height := max(UIHudLineHeight()*2, UI_HUD_BUTTON_H)+2*UI_HUD_PAD
-	width := UI_HUD_PAD*2+lineWidth+UI_HUD_GAP+buttonsWidth
+	width := UI_HUD_PAD*2+UIHudAvatarStripWidth(w)+lineWidth+UI_HUD_GAP+buttonsWidth
 	return rl.Rectangle{
 		max(UI_MARGIN, f32(rl.GetScreenWidth())-UI_MARGIN-width),
 		UI_MARGIN,
@@ -6033,15 +6083,16 @@ UIDrawHud :: proc(w: ^World, ui: ^UIState) {
 	if local < 0 {
 		rl.DrawRectangleRec(rl.Rectangle{hud.x+3, hud.y+3, 4, hud.height-6}, UI_COLOR_DIM)
 		lineHeight := UIHudLineHeight()
+		textX := hud.x+UI_HUD_PAD+UIDrawHudAvatars(w, hud)
 		titleY := hud.y+UI_HUD_PAD
 		detailY := titleY+lineHeight
-		UIText("SPECTATING", hud.x+UI_HUD_PAD, titleY, UI_COLOR_GOLD)
-		UIText("ESC  PAUSE", hud.x+UI_HUD_PAD, detailY, UI_COLOR_DIM)
+		UIText("SPECTATING", textX, titleY, UI_COLOR_GOLD)
+		UIText("ESC  PAUSE", textX, detailY, UI_COLOR_DIM)
 		winner := w.winnerKingdom
 		if winner >= 0 && w.kingdomUsed[winner] {
 			UIText(
 				NameKingdomCString(w, winner),
-				hud.x+UI_HUD_PAD+120,
+				textX+120,
 				detailY,
 				FactionColor(w, winner),
 			)
@@ -6055,7 +6106,7 @@ UIDrawHud :: proc(w: ^World, ui: ^UIState) {
 	)
 
 	lineHeight := UIHudLineHeight()
-	textX := hud.x+UI_HUD_PAD
+	textX := hud.x+UI_HUD_PAD+UIDrawHudAvatars(w, hud)
 	titleY := hud.y+UI_HUD_PAD
 	detailY := titleY+lineHeight
 

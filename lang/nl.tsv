@@ -1,0 +1,647 @@
+#name=Nederlands
+COMPANIA REAL	COMPANIA REAL
+A living world of crowns, colonies and carnage.	Een levende wereld van kronen, koloniën en bloedvergieten.
+SINGLEPLAYER	ÉÉN SPELER
+MULTIPLAYER	MEERDERE SPELERS
+OPTIONS	OPTIES
+QUIT	AFSLUITEN
+NEW GAME	NIEUW SPEL
+LOAD GAME	SPEL LADEN
+BACK	TERUG
+HOST GAME	SPEL HOSTEN
+JOIN GAME	SPEL JOINEN
+GRAPHICS	GRAFISCH
+AUDIO	AUDIO
+LANGUAGE	TAAL
+HOST	HOSTEN
+LOAD	LADEN
+FULLSCREEN	VOLLEDIG SCHERM
+V-SYNC	V-SYNC
+MASTER VOLUME	HOOFDVOLUME
+INTERFACE SOUNDS	INTERFACEGELUIDEN
+Changes apply immediately.	Wijzigingen worden direct toegepast.
+Graphics and audio settings.	Grafische en audio-instellingen.
+ON	AAN
+OFF	UIT
+SELECT LANGUAGE	TAAL KIEZEN
+Choose the language you want to play in.	Kies de taal waarin je wilt spelen.
+SELECTED	GESEELECTEERD
+WORLD	WERELD
+GENERATION	GENERATIE
+SEED	SEED
+NEW SEED	NIEUWE SEED
+COLOUR	KLEUR
+SPECTATE	TOESCHOUWER
+PLAYERS	SPELERS
+PLAYERS   %d/%d	SPELERS   %d/%d
+PLAYER %d	SPELER %d
+YOU	JIJ
+LOCAL	LOKAAL
+REMOTE	EXTERN
+AI	AI
+ADD PLAYER	SPELER TOEVOEGEN
+START GAME	SPEL STARTEN
+A match needs at least two realms.	Een partij heeft minstens twee rijken nodig.
+Mark a seat REMOTE to host online.	Markeer een stoel als EXTERN om online te hosten.
+Spectating has no colour.	Toeschouwen heeft geen kleur.
+CONTINENTS	CONTINENTEN
+ARCHIPELAGO	ARCHIPEL
+PANGAEA	PANGAEA
+SMALL	KLEIN
+STANDARD	STANDAARD
+LARGE	GROOT
+CUSTOM	AANGEPAST
+SAVE GAME	SPEL OPSLAAN
+SAVE	OPSLAAN
+OVERWRITE	OVERSCHRIJVEN
+DELETE	VERWIJDEREN
+CONFIRM?	BEVESTIGEN?
+EMPTY	LEEG
+DAMAGED	BESCHADIGD
+NEWER VERSION	NIEUWERE VERSIE
+INCOMPATIBLE	INCOMPATIBEL
+AUTO %d	AUTO %d
+SAVE %d	OPSLAAN %d
+%s   DAY %d   %d REALMS	%s   DAG %d   %d RIJKEN
+Autosave failed.	Automatisch opslaan mislukt.
+Autosaved.	Automatisch opgeslagen.
+Saved.	Opgeslagen.
+Save deleted.	Opslag verwijderd.
+Could not save the game.	Het spel kon niet worden opgeslagen.
+Could not load that save.	Die opslag kon niet worden geladen.
+That save file is damaged.	Dat opslagbestand is beschadigd.
+That save was made by a newer version of the game.	Die opslag is gemaakt met een nieuwere versie van het spel.
+That save is from an older, unsupported version.	Die opslag komt uit een oudere, niet-ondersteunde versie.
+That save is from an incompatible version.	Die opslag komt uit een incompatibele versie.
+Game loaded.	Spel geladen.
+HOSTING MATCH	PARTIJ HOSTEN
+PAUSED	GEPAUZEERD
+The realm waits.	Het rijk wacht.
+RESUME	HERVATTEN
+MAIN MENU	HOOFDMENU
+SPECTATING	TOESCHOUWEN
+The simulation continues without you.	De simulatie gaat door zonder jou.
+RESUME WATCHING	VERDER KIJKEN
+MATCH MENU	PARTIJMENU
+LEAVE MATCH	PARTIJ VERLATEN
+VICTORY	OVERWINNING
+DEFEAT	NEDERLAAG
+A KINGDOM PREVAILS	EEN KONINKRIJK ZEEGT
+THE WAR ENDS	DE OORLOG EINDIGT
+The realm is yours.	Het rijk is van jou.
+Your kingdom has fallen.	Je koninkrijk is gevallen.
+%s rules what remains.	%s heerst over wat overblijft.
+No kingdom remains	Geen koninkrijk over
+CONTINUE WATCHING	VERDER KIJKEN
+Continue watching hands every kingdom	Verder kijken geeft elk koninkrijk
+to the AI and reveals the map.	aan de AI en onthult de kaart.
+CONNECTION LOST	VERBINDING VERBROKEN
+RECONNECT	OPNIEUW VERBINDEN
+Loaded match. Assign seats, then start.	Partij geladen. Wijs stoelen toe en start dan.
+Waiting for remote players...	Wachten op externe spelers...
+SEATS	STOELEN
+Drag players onto seats or click a player to move them.	Sleep spelers naar stoelen of klik op een speler om die te verplaatsen.
+Loaded match: colours are locked. Drag players or click to move them.	Geladen partij: kleuren zijn vergrendeld. Sleep spelers of klik om ze te verplaatsen.
+SEAT %d	STOEL %d
+%s  OPEN	%s  VRIJ
+No remote players yet.	Nog geen externe spelers.
+MOVE PLAYER	SPELER VERPLAATSEN
+CURRENT	HUIDIG
+SWAP	WISSELEN
+START MATCH	PARTIJ STARTEN
+CANCEL	ANNULEREN
+At least one ready remote player is required.	Minstens één externe speler die klaar is, is vereist.
+WAITING FOR HOST	WACHTEN OP HOST
+CATCHING UP	INHALEN
+The match begins when the host starts it.	De partij begint wanneer de host deze start.
+Replaying the match history...	Partijgeschiedenis wordt afgespeeld...
+Waiting for remote players through the relay.	Wachten op externe spelers via de relay.
+REMOTE PLAYERS  %d / %d	EXTERNE SPELERS  %d / %d
+Other players join from Join Game. AI runs on this host.	Andere spelers sluiten aan via Spel joinen. AI draait op deze host.
+HOSTED	GEHOST
+CONNECTING	VERBINDEN
+Joining through the relay.	Verbinden via de relay.
+RELAY  %s	RELAY  %s
+MATCH #%d	PARTIJ #%d
+Joining the match...	Deelnemen aan de partij...
+Preparing the world...	De wereld voorbereiden...
+Reaching the host...	Verbinden met de host...
+The match is full.	De partij is vol.
+Session config mismatch.	Sessieconfiguratie komt niet overeen.
+Version mismatch or host unreachable.	Versie komt niet overeen of host is onbereikbaar.
+The host rejected the session.	De host heeft de sessie geweigerd.
+You were removed from the match.	Je bent uit de partij verwijderd.
+Connection failed.	Verbinden mislukt.
+The host disconnected.	De host heeft de verbinding verbroken.
+Connection to the match was lost.	Verbinding met de partij verbroken.
+Could not reconnect.	Kon niet opnieuw verbinden.
+Reconnect failed.	Opnieuw verbinden mislukt.
+Reconnecting...	Opnieuw verbinden...
+Could not resynchronize with the host.	Kon niet opnieuw synchroniseren met de host.
+Host migration failed.	Hostmigratie mislukt.
+You are now the host.	Je bent nu de host.
+State resynchronized.	Status opnieuw gesynchroniseerd.
+Desync detected; resynchronizing...	Desynchronisatie gedetecteerd; opnieuw synchroniseren...
+Registering match with the master server...	Partij registreren bij de masterserver...
+Registering the match with the master server.	De partij bij de masterserver registreren.
+MASTER  %s	MASTER  %s
+Master server unreachable.	Masterserver onbereikbaar.
+Could not query the master server.	Kon de masterserver niet raadplegen.
+Could not reach the master server.	Kon de masterserver niet bereiken.
+Master and relay servers are required to host.	Masterserver en relayserver zijn vereist om te hosten.
+The master server rejected the match start; retrying...	De masterserver weigerde de partijstart; opnieuw proberen...
+The relay rejected this match.	De relay heeft deze partij geweigerd.
+Relay connection failed.	Relay-verbinding mislukt.
+Could not reach the relay server.	Kon de relayserver niet bereiken.
+Could not open the relay connection.	Kon de relayverbinding niet openen.
+Relay server is not configured.	Relayserver is niet geconfigureerd.
+No master server configured.	Geen masterserver geconfigureerd.
+Could not match the host session config.	Kon de sessieconfiguratie van de host niet evenaren.
+Starting match...	Partij starten...
+Searching for open games...	Zoeken naar open spellen...
+No open games.	Geen open spellen.
+No games match the filter.	Geen spellen komen overeen met het filter.
+JOIN	JOINEN
+REFRESH	VERNIEUWEN
+FILTER	FILTER
+ALL	ALLE
+HIDE FULL	VOLLE VERBERGEN
+%s   %d/%d	%s   %d/%d
+%s founded	%s gesticht
+%s lost	%s verloren
+%s under attack	%s aangevallen
+Enemy spotted: %s	Vijand gespot: %s
+%s milestone ready	%s mijlpaal gereed
+War declared on %s	Oorlog verklaard aan %s
+Peace with %s	Vrede met %s
+Crown Insight +%d	Krooninzicht +%d
+%s +%d villager	%s +%d dorpeling
+%s +%d villagers	%s +%d dorpelingen
+%s fused into %s	%s samengevoegd tot %s
+A new settlement has been founded. It will grow into a new source of workers, buildings and levies.	Een nieuwe nederzetting is gesticht. Die groeit uit tot een nieuwe bron van arbeiders, gebouwen en dienstplichtigen.
+One of your towns has fallen. Its districts and remaining population are lost.	Een van je steden is gevallen. De districten en de overgebleven bevolking zijn verloren.
+Enemy forces are striking this town. Send soldiers to defend it or retaliate against their homeland.	Vijandelijke troepen vallen deze stad aan. Stuur soldaten om haar te verdedigen of neem wraak op hun thuisland.
+Forces of a rival realm have been sighted. Track their movement and prepare your defences.	Troepen van een rivaliserend rijk zijn gesignaleerd. Volg hun bewegingen en bereid je verdediging voor.
+This town has earned a milestone. Open the town to choose one of two rewards.	Deze stad heeft een mijlpaal bereikt. Open de stad om een van de twee beloningen te kiezen.
+A realm has declared war. Its armies can now march on your towns and yours on theirs.	Een rijk heeft de oorlog verklaard. Zijn legers kunnen nu naar je steden marcheren en de jouwe naar de zijne.
+A peace treaty has ended hostilities with this realm.	Een vredesverdrag heeft de vijandelijkheden met dit rijk beëindigd.
+A Crown Insight was gained. Spend it in the Crown panel to unlock a new technology.	Er is een Krooninzicht verdiend. Besteed het in het Kroon-paneel om een nieuwe technologie te ontgrendelen.
+New villagers have arrived. They add to this town's workforce and tax base.	Nieuwe dorpelingen zijn gearriveerd. Ze dragen bij aan de beroepsbevolking en belastingbasis van deze stad.
+Two town halls have been fused into one district, combining their land and population.	Twee stadhuizen zijn samengevoegd tot één district en bundelen nu hun grond en bevolking.
+%s - %s. Weather damage is a share of each body's maximum health, so damaged buildings and residents recover with time.	%s - %s. Weerschade is een deel van de maximale gezondheid van elk lichaam, dus beschadigde gebouwen en inwoners herstellen na verloop van tijd.
+Left click to focus, right click to dismiss.	Linksklik om te focussen, rechtsklik om te sluiten.
+Spring	Lente
+Summer	Zomer
+Autumn	Herfst
+Winter	Winter
+Night	Nacht
+Wildfire	Bosbrand
+Flood	Overstroming
+Drought	Droogte
+Blizzard	Sneeuwstorm
+Earthquake	Aardbeving
+Locusts	Sprinkhanen
+Hurricane	Orkaan
+Eruption	Uitbarsting
+Minor	Licht
+Moderate	Matig
+Major	Zwaar
+Cataclysm	Catastrofe
+Unknown	Onbekend
+Independent	Onafhankelijk
+Independent Hall	Onafhankelijk stadhuis
+District	District
+District Hall	Districtsstadhuis
+Town Hall	Stadhuis
+Home	Huis
+Farmland	Akkerland
+Wall	Muur
+Bridge	Brug
+Cannon	Kanon
+Watchtower	Uitkijktoren
+Archery Range	Boogschietbaan
+Magic School	Magieschool
+Giant Pen	Reuzenkraal
+Siege Workshop	Belegeringswerkplaats
+Turtle Pen	Schildpaddenkraal
+Thieves' Guild	Dievengilde
+Path	Pad
+Giant Mortar	Reuzenmortier
+Harbor	Haven
+Granary	Korenschuur
+Alchemist's Workshop	Alchemistenwerkplaats
+Fireworks Guild	Vuurwerkgilde
+Starfall Spire	Sterrenvaltoren
+Villager	Dorpeling
+Builder	Bouwer
+Combat Builder	Gevechtsbouwer
+Water Collector	Waterverzamelaar
+Farmer	Boer
+Knight	Ridder
+Archer	Boogschutter
+Mage	Magiër
+Giant	Reus
+Turtle	Schildpad
+Catapult	Katapult
+Rogue	Schurk
+Explorer	Verkenner
+Rangers	Woudlopers
+Mystics	Mystici
+Beasts	Beesten
+Tide	Getijde
+Surveyors	Landmeters
+Wood	Hout
+Water	Water
+Water shortage	Watertekort
+Water shortage: movement speed -30%.	Watertekort: bewegingssnelheid -30%.
+Food	Voedsel
+Food shortage	Voedseltekort
+Food shortage: the town cannot feed everyone.	Voedseltekort: de stad kan niet iedereen voeden.
+Housing	Huisvesting
+No housing: health regenerates 4x slower.	Geen huisvesting: gezondheid herstelt 4x langzamer.
+Growth	Groei
+Health	Gezondheid
+Citizens	Inwoners
+Guards	Wachters
+Order	Orde
+Orders	Orden
+Task	Taak
+Ability	Vaardigheid
+Effects	Effecten
+Trains	Traint
+Building	Gebouw
+Active	Actief
+Ready	Gereed
+Idle	Inactief
+Working	Aan het werk
+Resting	Rustend
+Roaming	Rondzwervend
+Travelling	Reizend
+Returning	Terugkerend
+Moving	Bewegend
+Fighting	Vechtend
+Sheltering	Schuilend
+Going home	Naar huis
+Escorting	Escorterend
+Halted	Gestopt
+To site	Naar bouwplaats
+Retraining	Omscholing
+Worn earth made by many feet. An army moves only as fast as its roads.	Versleten aarde door vele voeten. Een leger beweegt zich alleen zo snel als zijn wegen.
+Not unlocked	Nog niet ontgrendeld
+No town selected	Geen stad geselecteerd
+No towns yet.	Nog geen steden.
+YOUR TOWNS	JOUW STEDEN
+DIPLOMACY	DIPLOMATIE
+CROWN	KROON
+CROWN TECHNOLOGY	KROONTECHNOLOGIE
+INDOOR OCCUPANT	BINNENBEWONER
+No one inside.	Niemand binnen.
+SLEEPING INSIDE	SLAPEND BINNEN
+SHELTERING INSIDE	SCHUILEND BINNEN
+AT WAR	IN OORLOG
+Peace	Vrede
+Make Peace	Vrede sluiten
+Declare War	Oorlog verklaren
+No kingdoms discovered.	Geen koninkrijken ontdekt.
+No standing orders.	Geen vaste opdrachten.
+No construction sites.	Geen bouwplaatsen.
+STANDING ORDERS	VASTE OPDRACHTEN
+CONSTRUCTION SITES	BOUWPLAATSEN
+FOUND	STICHTEN
+FOUND TOWN	STAD STICHTEN
+BUILD	BOUWEN
+ATTACK	AANVALLEN
+DEFEND	VERDEDIGEN
+FUSE	SAMENVOEGEN
+ESC  PAUSE	ESC  PAUZE
+SURVEY ON	LANDMETING AAN
+SURVEY OFF	LANDMETING UIT
+CLOSE	SLUITEN
+PREV	VORIGE
+NEXT	VOLGENDE
+TOWNS	STEDEN
+TOWN	STAD
+ERA %s	TIJDPERK %s
+MILESTONE %s	MIJLPAAL %s
+SEED %d	SEED %d
+WARFARE	OORLOGVOERING
+PROVISIONING	BEVOORRADING
+INDUSTRY	INDUSTRIE
+STATECRAFT	STAATSMANSKUNST
+SEAFARING	ZEEVAART
+ERAS	TIJDPERKEN
+Fortification	Versterking
+Logistics	Logistiek
+Carpentry	Timmerwerk
+Masonry	Metselwerk
+Census	Volkstelling
+Irrigation	Irrigatie
+Land Reclamation	Landaanwinning
+Roadworks	Wegenbouw
+Conquest	Verovering
+Dominion	Heerschappij
+Metropolis	Metropool
+Bureaucracy	Bureaucratie
+Muster	Lichting
+Drill	Dril
+Bridgeworks	Bruggenbouw
+High Council	Hoge Raad
+Coastal Boats	Kustboten
+Fishing Flotillas	Vissersvloot
+Sea Power	Zeemacht
+Harbors can close a rival coast and starve it into silence.	Havens kunnen een rivaliserende kust afsluiten en uithongeren tot stilte.
+A harbor opens the coast: wood, far sight and cheaper charters.	Een haven opent de kust: hout, vergezicht en goedkopere vrachten.
+A raft of masts and ledgers. It watches the coast, trades, and strangles rivals.	Een vlot van masten en grootboeken. Het bewaakt de kust, handelt en wurgt rivalen.
+Patient nets return full: coastal food +20%, water +15%.	Geduldige netten komen vol terug: kustvoedsel +20%, water +15%.
+War learns to swim; military units may cross water.	Oorlog leert zwemmen; militaire eenheden kunnen water oversteken.
+Civilians and explorers learn the water's road, and may cross open water.	Burgers en verkenners leren de weg van het water en kunnen open zee oversteken.
+A realm bound by road and span: bridges and paths give +10% speed.	Een rijk verbonden door weg en overspanning: bruggen en paden geven +10% snelheid.
+Bridges rise 50% faster and stand with 50% more health.	Bruggen worden 50% sneller gebouwd en hebben 50% meer gezondheid.
+The guild's old secrets: buildings cost 15% less and rise 20% faster.	De oude geheimen van het gilde: gebouwen kosten 15% minder en worden 20% sneller gebouwd.
+Quiet clerks win wars: the garrison demand falls from 10% to 5%.	Stille klerken winnen oorlogen: de garnizoensbehoefte daalt van 10% naar 5%.
+Wise voices at the table: milestones grant 2 Crown Insight.	Wijze stemmen aan tafel: mijlpalen geven 2 Krooninzicht.
+The field is taught to rest. Farmland yields +20%.	Het veld leert rusten. Akkerland levert +20% op.
+Old channels wake; water collectors bring home +20% more.	Oude kanalen ontwaken; waterverzamelaars brengen 20% meer binnen.
+Stone and sand are made to bear seed: farmland on hills and desert.	Steen en zand worden vruchtbaar: akkerland op heuvels en woestijn.
+The town's first stone. Its bells bind neighbours into one stubborn will.	De eerste steen van de stad. De klokken smeden buren aaneen tot één koppige wil.
+A granary rises: +10% town growth and +10% food.	Een korenschuur verrijst: +10% stadsgroei en +10% voedsel.
+Grain kept dry against the lean months. A full silo pulls people home.	Graan droog bewaard voor de schrale maanden. Een volle silo trekt mensen naar huis.
+Old rights, new towns: founding costs 20% less and one fewer settler.	Oude rechten, nieuwe steden: stichten kost 20% minder en één kolonist minder.
+The town's reach grows by one, and its people multiply 10% faster.	Het bereik van de stad groeit met één en de bevolking vermenigvuldigt 10% sneller.
+The land is measured and made legible; unlock the Survey overlay.	Het land wordt gemeten en leesbaar gemaakt; ontgrendel de laag Landmeting.
+The realm's far sight. They walk into the untold dark and return carrying the map.	De vergezichten van het rijk. Ze lopen de onbekende duisternis in en keren terug met de kaart.
+The mathematics of ruin: siege units deal +25% damage to buildings.	De wiskunde van de verwoesting: belegeringseenheden richten 25% meer schade aan gebouwen toe.
+Oil, iron and care: warriors gain +15% health and +10% damage.	Olie, ijzer en zorg: krijgers krijgen +15% gezondheid en +10% schade.
+Old as the hills and slow as winter. Each step is a sentence the ground obeys.	Zo oud als de heuvels en zo langzaam als de winter. Elke stap is een bevel dat de grond gehoorzaamt.
+The same step, ten thousand times: warrior conversions 20% faster.	Dezelfde stap, tienduizend keer: omzettingen naar krijgers 20% sneller.
+Straight grain, true joints: builders gather +20% wood.	Recht hout, zuivere verbindingen: bouwers verzamelen +20% hout.
+Sawdust, iron and patience. Here catapults are born; here Siege Tremors begin.	Zaagsel, ijzer en geduld. Hier worden katapulten geboren; hier beginnen Belegeringstrillingen.
+A patient beast of timber and rope. It argues with walls from a safe distance.	Een geduldig beest van hout en touw. Het twist met muren van een veilige afstand.
+Miasma Barrage	Miassasalvo
+Napalm Barrage	Napalmsalvo
+Meteor Shower	Meteorenregen
+Glacier Shell	Gletsjergranaat
+Siege Tremor	Belegeringstrilling
+Starfall	Sterrenval
+Blockade	Blokkade
+For ten breaths the sky falls, and the chosen ground is no longer ground.	Tien ademteugen lang valt de hemel en is de gekozen grond geen grond meer.
+No sail, no grain, no water. A coastal town is slowly squeezed into silence.	Geen zeil, geen graan, geen water. Een kuststad wordt langzaam tot stilte gewrongen.
+The air turns to glass. For a while, everything beneath it belongs to winter.	De lucht wordt glas. Even behoort alles eronder toe aan de winter.
+The land remembers old fractures. Walls and towers forget why they stood.	De grond herinnert zich oude breuken. Muren en torens vergeten waarom ze stonden.
+A star is asked to come down. It does not stop to choose what it strikes.	Een ster wordt gevraagd neer te dalen. Ze stopt niet om te kiezen wat ze raakt.
+The river is lifted and dropped. Those who cannot swim are returned to it.	De rivier wordt opgetild en neergegooid. Wie niet kan zwemmen, keert erin terug.
+Overlaps another construction site	Overlapt een andere bouwplaats
+Overlaps a combat construction site	Overlapt een gevechtsbouwplaats
+Invalid or blocked terrain	Ongeldig of geblokkeerd terrein
+Too close to another town	Te dicht bij een andere stad
+Too far from your land	Te ver van je land
+Area not explored	Gebied niet verkend
+Target must be explored	Doel moet verkend zijn
+Town no longer exists	Stad bestaat niet meer
+Not a combat building	Geen gevechtsgebouw
+Not enough wood for the fusion	Niet genoeg hout voor de fusie
+Only towns of the same kingdom can fuse	Alleen steden van hetzelfde koninkrijk kunnen worden samengevoegd
+Both towns must be in era 5	Beide steden moeten in tijdperk 5 zijn
+Towns must share a frontier	Steden moeten een grens delen
+This town has reached its district limit	Deze stad heeft haar districtslimiet bereikt
+A town hall is already under construction	Er is al een stadhuis in aanbouw
+A town hall is missing	Er ontbreekt een stadhuis
+Finish active construction first	Voltooi eerst de lopende bouw
+Resolve milestone rewards first	Los eerst de mijlpaalbeloningen op
+Too many conversion jobs to merge	Te veel omzettingstaken om samen te voegen
+Click a building of an enemy town  -  Esc to cancel	Klik op een gebouw van een vijandige stad  -  Esc om te annuleren
+Click a building of a non-enemy town  -  Esc to cancel	Klik op een gebouw van een niet-vijandige stad  -  Esc om te annuleren
+Choose a combat building  -  Esc to cancel	Kies een gevechtsgebouw  -  Esc om te annuleren
+Choose another town	Kies een andere stad
+A reward is waiting.	Er wacht een beloning.
+%d orders  -  garrison %d%%	%d opdrachten  -  garnizoen %d%%
+%d sites	%d bouwplaatsen
+%d villagers	%d dorpelingen
+%s  -  %s  -  %d citizens  -  reward %d of %d	%s  -  %s  -  %d inwoners  -  beloning %d van %d
+%s  -  active %.0fs	%s  -  actief %.0fs
+%s  -  click a target  -  Esc to cancel	%s  -  klik op een doel  -  Esc om te annuleren
+%s  -  impact in %.1fs	%s  -  inslag over %.1fs
+%s  Day %d  %02dh	%s  Dag %d  %02dh
+%s reloading  -  wait for a ready source	%s herlaadt  -  wacht op een beschikbare bron
+5 - complete	5 - voltooid
+A bargain with the river. It grants passage, but never forgets the current.	Een pact met de rivier. Het verleent doorgang, maar vergeet de stroming nooit.
+A buried giant of iron. At its keepers' word the sky falls on a chosen field.	Een begraven reus van ijzer. Op het woord van zijn bewaarders valt de hemel op een gekozen veld.
+A crouched iron throat. It speaks rarely, and the walls listen.	Een ineengedoken ijzeren keel. Hij spreekt zelden, en de muren luisteren.
+A green breath settles and stays. It does not care whose lungs it finds.	Een groene adem daalt neer en blijft. Het maakt niet uit wiens longen hij vindt.
+A hall of borrowed fire. Its scholars train mages and call down a Glacier Shell.	Een hal van geleend vuur. De geleerden leiden magiërs op en roepen een Gletsjergranaat neer.
+A high-walled pen for the hills' oldest children. The ropes are a courtesy.	Een hoog ommuurde kraal voor de oudste kinderen van de heuvels. De touwen zijn een beleefdheid.
+A living rampart. It crosses waters that would drown an army and shelters those behind.	Een levende wal. Hij steekt wateren over die een leger zouden verdrinken en biedt degenen erachter beschutting.
+A lonely eye above the treeline. It sees far, warns early and dies first.	Een eenzaam oog boven de boomgrens. Het ziet ver, waarschuwt vroeg en sterft als eerste.
+A needle pointed at heaven, daring the dark to answer. It answers.	Een naald gericht op de hemel, die de duisternis uitdaagt te antwoorden. Ze antwoordt.
+A roof, a hearth, a name. Without these a people is only a crowd.	Een dak, een haard, een naam. Zonder deze is een volk slechts een menigte.
+A shadow with a knife. It takes what war forgets and is gone before the answer.	Een schaduw met een mes. Hij neemt wat de oorlog vergeet en is weg vóór het antwoord.
+A shingle beach where the slow armoured ones are bred and bound to war.	Een kiezelstrand waar de langzame gepantserde wezens worden gekweekt en aan de oorlog gebonden.
+AEGIS	AEGIS
+Active  -  %ds remaining	Actief  -  nog %ds
+Active for %ds, then %ds cooldown.	Actief voor %ds, daarna %ds afkoeltijd.
+Armory	Wapenkamer
+Attack  %s	Aanvallen  %s
+Bastion	Bolwerk
+Blockades for 90s, then a 180s cooldown.	Blokkeert 90s, daarna 180s afkoeltijd.
+Both paths	Beide paden
+Brewers of green fog. Their poisons linger long after the battle forgets.	Brouwers van groene mist. Hun gif blijft hangen lang nadat de strijd het vergeet.
+Bridge Project	Brugproject
+Building  %d%%	Bouwen  %d%%
+Building %s	Bouwt %s
+CHOOSE A PATH	KIES EEN PAD
+CROWN %d	KROON %d
+Cancel	Annuleren
+Catapults, cannons and patient ruin.	Katapulten, kanonnen en geduldige verwoesting.
+Charters	Vrachten
+Chilled	Koud
+Clearing ground  %d%%	Terrein vrijmaken  %d%%
+Click an adjacent era 5 town  -  %d wood  -  Esc to cancel	Klik op een aangrenzende stad uit tijdperk 5  -  %d hout  -  Esc om te annuleren
+Click land to found a town  -  %d wood  -  Esc to cancel	Klik op land om een stad te stichten  -  %d hout  -  Esc om te annuleren
+Click to choose	Klik om te kiezen
+Cold stone raised between what is ours and what has not yet been claimed.	Koude steen opgetrokken tussen wat van ons is en wat nog niet is opgeëist.
+Cold: slowed and losing health while exposed.	Koud: vertraagd en verliest gezondheid zolang blootgesteld.
+Cooldown  %ds	Afkoeltijd  %ds
+Cooldown %ds.	Afkoeltijd %ds.
+Crop Rotation	Vruchtwisseling
+Crown Insight: %d	Krooninzicht: %d
+Defend  %s	Verdedigen  %s
+Era	Tijdperk
+Every hand called at once: CombatBuilder conversions 50% faster.	Elke hand tegelijk opgeroepen: omzettingen naar Gevechtsbouwer 50% sneller.
+Every name written twice: conversions complete 20% faster.	Elke naam twee keer geschreven: omzettingen voltooien 20% sneller.
+Every path remembers the footfall: +10% speed, 30% faster paths.	Elk pad herinnert zich de voetstap: +10% snelheid, paden 30% sneller.
+Explorers, roads and bridges that bind realms.	Verkenners, wegen en bruggen die rijken verbinden.
+Eyes of the greenwood. Their arrows find seams in armour; their bodies are frail.	Ogen van het woud. Hun pijlen vinden naden in harnassen; hun lichamen zijn kwetsbaar.
+Fire in jars, sown from above. The earth keeps the heat long after.	Vuur in kruiken, van bovenaf gezaaid. De aarde houdt de hitte nog lang vast.
+Firing  %ds	Vuren  %ds
+Fleeing enemies	Vluchtende vijanden
+Food %.1f   Water %.1f	Voedsel %.1f   Water %.1f
+Furrows cut in hope. The soil remembers every harvest and every hunger.	Voren getrokken in hoop. De bodem herinnert zich elke oogst en elke honger.
+Fuse era 5 towns  -  costs %d wood  -  shared frontier required	Steden uit tijdperk 5 samenvoegen  -  kost %d hout  -  gedeelde grens vereist
+Greenwood archers, scouts and field builders.	Woudboogschutters, verkenners en veldbouwers.
+Guild masons who work beneath arrowfall, raising war-works where no road reaches.	Gildemetselaars die onder pijlenregen werken en oorlogswerken bouwen waar geen weg komt.
+Heat stressed	Hittestress
+Heat: slowed and losing health while exposed.	Hitte: vertraagd en verliest gezondheid zolang blootgesteld.
+Hill-giant handlers and high watchtowers.	Temmers van heuvelreuzen en hoge uitkijktorens.
+Homeless	Dakloos
+INSIGHT	INZICHT
+Keepers of the burning word. They unmake the air where enemies stand.	Bewaarders van het brandende woord. Ze ontbinden de lucht waar vijanden staan.
+Knights and catapults breaking the walls.	Ridders en katapulten die de muren breken.
+Lorekeepers of fire, iron and older words.	Bewaarders van de leer van vuur, ijzer en oudere woorden.
+Mages and giants claiming the horizon.	Magiërs en reuzen die de horizon opeisen.
+Move x%.2f   Wood %.1f	Beweging x%.2f   Hout %.1f
+Needs %s	Heeft %s nodig
+Next %d in %ds	Volgende %d over %ds
+Next era	Volgend tijdperk
+Next ready in %ds  -  %d built	Volgende gereed over %ds  -  %d gebouwd
+No sign above the door. Inside, knives learn manners and rogues learn silence.	Geen bord boven de deur. Binnen leren messen manieren en schurken stilte.
+None	Geen
+ORDER	ORDE
+ORDERS	OPDRACHTEN
+Oath-bound riders in old iron. Their charge breaks lines and old certainties alike.	Eedgebonden ruiters in oud ijzer. Hun charge breekt linies en oude zekerheden tegelijk.
+PLAYER	SPELER
+Place %s  -  right click to stop	%s plaatsen  -  rechtsklik om te stoppen
+Poison: losing health and dealing less damage.	Gif: verliest gezondheid en richt minder schade aan.
+Poisoned	Vergiftigd
+Pyromancers in festival masks. Their celebrations leave the field black.	Vuurmagiërs in feestmaskers. Hun vieringen laten het veld zwart achter.
+Rain-soaked: slowed while exposed to the weather.	Doorweekt: vertraagd zolang blootgesteld aan het weer.
+Reach %d citizens to unlock.	Bereik %d inwoners om te ontgrendelen.
+Reach %d citizens.	Bereik %d inwoners.
+Ready  -  %d of %d built	Gereed  -  %d van %d gebouwd
+Ready to fuse	Gereed om samen te voegen
+Requires tech	Vereist technologie
+Rogues, hidden guilds and quiet towers.	Schurken, verborgen gildes en stille torens.
+SPECTATOR	TOESCHOUWER
+Servants of the soil, coaxing grain from ground the seasons have not yet claimed.	Dienaren van de bodem, die graan lokken uit grond die de seizoenen nog niet hebben opgeëist.
+Shadows	Schaduwen
+Siege	Belegering
+Siegecraft	Belegeringskunst
+Stone-singers of the guild. They raise walls and mend what fire and war undo.	Steenzangers van het gilde. Ze trekken muren op en herstellen wat vuur en oorlog ongedaan maken.
+Strike  %.1fs	Inslag  %.1fs
+Strike in %ds	Inslag over %ds
+The first hall of a swallowed town. Its district feeds the greater town that took it.	De eerste hal van een opgeslokte stad. Het district voedt de grotere stad die haar innam.
+The realm's hands. They raise homes, carry water and keep the old hearths burning.	De handen van het rijk. Ze bouwen huizen, dragen water en houden de oude haarden brandend.
+Town Aegis absorbs up to %d%% of the strike.	De Aegis van de stad absorbeert tot %d%% van de inslag.
+Town Milestone	Stadsmijlpaal
+Turtle-riders, salt pens and sea bridges.	Schildpaddenruiters, zoutkralen en zeebruggen.
+Uses the nearest ready source.	Gebruikt de dichtstbijzijnde beschikbare bron.
+Veteran masons who answer siege with stone.	Veteraanmetselaars die belegering met steen beantwoorden.
+WORKS	WERKEN
+Walls learn patience: walls, towers and cannons gain +25% health.	Muren leren geduld: muren, torens en kanonnen krijgen +25% gezondheid.
+Water Bomber	Waterbommenwerper
+Wet	Nat
+Where greenwood children learn to breathe, draw, and let the world go quiet.	Waar de kinderen van het woud leren ademen, schieten en de wereld stil laten worden.
+CONTROLS	BEDIENING
+GAMEPAD	GAMEPAD
+CURSOR SPEED	CURSORSNELHEID
+CAMERA SPEED	CAMERASNELHEID
+STICK DEADZONE	STICK-DEADZONE
+Gamepad and control settings.	Gamepad- en bedieningsinstellingen.
+Graphics, audio and control settings.	Grafische, audio- en bedieningsinstellingen.
+GAMEPAD CONTROLS	GAMEPAD-BEDIENING
+KEYBOARD & MOUSE	TOETSENBORD & MUIS
+LEFT STICK  Camera	LINKERSTICK  Camera
+RIGHT STICK  Cursor	RECHTERSTICK  Cursor
+TRIGGERS  Zoom	TRIGGERS  Zoom
+A  Select / confirm	A  Selecteren / bevestigen
+B  Back / cancel	B  Terug / annuleren
+Y  Inspect tile	Y  Tegel inspecteren
+START  Pause / menu	START  Pauze / menu
+WASD  Move camera	WASD  Camera verplaatsen
+WHEEL  Zoom	WIEL  Zoom
+LEFT CLICK  Select	LINKERKLIK  Selecteren
+RIGHT CLICK  Inspect	RECHTERKLIK  Inspecteren
+MIDDLE DRAG  Pan	MIDDELKNOP SLEPEN  Pannen
+ENTER/ESC  Confirm/Back	ENTER/ESC  Bevestigen/Terug
+SHIFT  x10 conversion	SHIFT  x10 omzetting
+Right stick  Cursor   A  Select   B  Back	Rechterstick  Cursor   A  Selecteren   B  Terug
+ACHIEVEMENTS	PRESTATIES
+ACHIEVEMENT UNLOCKED	PRESTATIE ONTGRENDELD
+UNLOCKED	ONTGRENDELD
+LOCKED	VERGRENDELD
+%d / %d UNLOCKED	%d / %d ONTGRENDELD
+GROWTH	GROEI
+WAR	OORLOG
+MASTERY	MEESTERSCHAP
+ONLINE	ONLINE
+A Second Crown	Een tweede kroon
+Found a new town.	Sticht een nieuwe stad.
+Petty King	Kleine koning
+Control five towns at once.	Beheer vijf steden tegelijk.
+One Realm, One Crown	Eén rijk, één kroon
+Fuse two era 5 towns into a district.	Voeg twee steden uit tijdperk 5 samen tot een district.
+Marked by History	Getekend door de geschiedenis
+Choose a reward at a town milestone.	Kies een beloning bij een stadsmijlpaal.
+Crown Scholar	Kroongeleerde
+Unlock a Crown technology.	Ontgrendel een Kroontechnologie.
+Five Pillars	Vijf pijlers
+Unlock a technology in every Crown branch.	Ontgrendel een technologie in elke Kroontak.
+Crown Complete	Kroon voltooid
+Research every Crown technology.	Onderzoek elke Kroontechnologie.
+Crown of Ages	Kroon der tijdperken
+Lead a town to the final era.	Leid een stad naar het laatste tijdperk.
+Cry Havoc	Roep chaos uit
+Declare war on another realm.	Verklaar de oorlog aan een ander rijk.
+A Quiet Crown	Een stille kroon
+Make peace with a rival realm.	Sluit vrede met een rivaliserend rijk.
+By Royal Decree	Bij koninklijk besluit
+Fire an Order ability.	Activeer een Orde-vaardigheid.
+Breaking Stone	Steenbreker
+Destroy an enemy building with a siege unit.	Vernietig een vijandig gebouw met een belegeringseenheid.
+Heads Will Roll	Hoofden zullen rollen
+Destroy an enemy town hall.	Vernietig een vijandig stadhuis.
+Compania Real	Compania Real
+Win a match.	Win een partij.
+Untouched Crown	Onaangetaste kroon
+Win a match without losing a town.	Win een partij zonder een stad te verliezen.
+Weather the Storm	Doorsta de storm
+Survive a Cataclysm with your capital standing.	Overleef een catastrofe met je hoofdstad overeind.
+A Hundred Hearths	Honderd haarden
+Reach 100 citizens in one town.	Bereik 100 inwoners in één stad.
+Two Crowns	Twee kronen
+Finish an online match.	Voltooi een online partij.
+Seat of Power	Zetel van de macht
+Host an online match.	Host een online partij.
+Player	Speler
+Old %s	Oud %s
+Ocean	Oceaan
+Lake	Meer
+River	Rivier
+Ice	IJs
+Marsh	Moeras
+Sand	Zand
+Grassland	Grasland
+Plains	Vlakte
+Forest	Bos
+Taiga	Taiga
+Steppe	Steppe
+Hill	Heuvel
+Mountain	Berg
+Desert	Woestijn
+Tundra	Toendra
+Ash	As
+Lava	Lava
+Scorched	Verschroeid
+Silted	Dichtgeslibd
+Parched	Uitgedroogd
+Frozen	Bevroren
+Volcanic	Vulkanisch
+Fractured	Gebarsten
+Ash where the forest stood. Green returns, but slowly, and not the same.	As waar het bos stond. Groen keert terug, maar langzaam, en niet hetzelfde.
+Silt left by the flood: the soil is richer, and stays so.	Slib achtergelaten door de overstroming: de bodem is rijker en blijft dat.
+Thirst cracked the ground. The rain remembers how to heal it.	Dorst deed de grond barsten. De regen herinnert zich hoe hij die geneest.
+The cold holds the land in glass until warmth loosens its grip.	De kou houdt het land in glas gevangen tot warmte zijn greep losser maakt.
+New stone still glowing. It kills until it cools into ash.	Nieuwe steen gloeit nog. Hij doodt tot hij afkoelt tot as.
+The tremor left a wound. In time its edges settle into hills.	De trilling liet een wond achter. Uiteindelijk worden de randen heuvels.
+Drawn to still water. They carry the river's memory back to thirsty streets.	Aangetrokken tot stilstaand water. Ze dragen de herinnering van de rivier terug naar dorstige straten.
+STEAM FRIENDS	STEAM-VRIENDEN
+No online friends.	Geen online vrienden.
+INVITE FRIENDS	VRIENDEN UITNODIGEN
+Invitation sent.	Uitnodiging verzonden.
+Steam invite dialog opened.	Steam-uitnodigingsvenster geopend.
+Joining through Steam...	Deelnemen via Steam...
+IN GAME	IN SPEL
+AWAY	AFWEZIG
+BUSY	BEZET
+SNOOZE	SLUIMEREN
+TRADING	HANDELEN
+LOOKING TO PLAY	WIL SPELEN

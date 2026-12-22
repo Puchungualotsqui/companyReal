@@ -6,7 +6,7 @@ import rl "vendor:raylib"
 
 // Session protocol and command wire format. The protocol version is exchanged
 // with the seed so peers reject incompatible builds before simulating.
-SESSION_PROTOCOL_VERSION :: u32(8)
+SESSION_PROTOCOL_VERSION :: u32(9)
 // Commands from peers arrive a couple of ticks ahead of the tick they affect.
 SESSION_INPUT_DELAY_TICKS :: u64(2)
 
@@ -33,6 +33,7 @@ SessionConfig :: struct {
 	spectator:       bool,
 	displayName:     PlayerName, // Local identity, never hashed or compared
 	displayNameLen:  u8,
+	steamId:         u64, // Local identity, never hashed or compared
 }
 
 WorldSessionConfig :: proc(w: ^World) -> SessionConfig {
@@ -473,6 +474,7 @@ when MULTIPLAYER {
 		nameLen := min(int(config.displayNameLen), PLAYER_NAME_MAX)
 		WirePutU8(&writer, u8(nameLen))
 		for index in 0 ..< nameLen do WirePutU8(&writer, config.displayName[index])
+		WirePutU64(&writer, config.steamId)
 		return writer.pos, writer.ok
 	}
 
@@ -505,6 +507,7 @@ when MULTIPLAYER {
 		flags:   u8,
 		nameLen: u8,
 		name:    PlayerName,
+		steamId: u64, // Local identity, never hashed or compared
 	}
 
 	SessionEncodeConfigPacket :: proc(buf: []u8, config: SessionConfig) -> (used: int, ok: bool) {
@@ -666,7 +669,7 @@ when MULTIPLAYER {
 	SessionEncodeRosterPacket :: proc(buf: []u8, entries: []RosterEntry) -> (used: int, ok: bool) {
 		if len(entries) > 255 do return 0, false
 		payloadLength := 1
-		for entry in entries do payloadLength += 6+int(min(int(entry.nameLen), PLAYER_NAME_MAX))
+		for entry in entries do payloadLength += 14+int(min(int(entry.nameLen), PLAYER_NAME_MAX))
 		if len(buf) < SESSION_PACKET_HEADER_BYTES+payloadLength do return 0, false
 		writer := WireWrite{buf = buf, ok = true}
 		WirePutU8(&writer, u8(SessionPacketKind.Roster))
@@ -679,6 +682,7 @@ when MULTIPLAYER {
 			WirePutU8(&writer, entry.flags)
 			WirePutU8(&writer, u8(nameLen))
 			for index in 0 ..< nameLen do WirePutU8(&writer, entry.name[index])
+			WirePutU64(&writer, entry.steamId)
 		}
 		return writer.pos, writer.ok
 	}
@@ -697,6 +701,7 @@ when MULTIPLAYER {
 			}
 			entry := RosterEntry{kingdom = i8(kingdom), flags = flags, nameLen = u8(nameLen)}
 			for charIndex in 0 ..< nameLen do entry.name[charIndex] = WireGetU8(&reader)
+			entry.steamId = WireGetU64(&reader)
 			entries[index] = entry
 		}
 		return count, reader.ok
@@ -730,6 +735,7 @@ when MULTIPLAYER {
 		if !reader.ok || nameLen > PLAYER_NAME_MAX do return config, reader.pos, false
 		config.displayNameLen = u8(nameLen)
 		for index in 0 ..< nameLen do config.displayName[index] = WireGetU8(&reader)
+		config.steamId = WireGetU64(&reader)
 		return config, reader.pos, reader.ok
 	}
 }
