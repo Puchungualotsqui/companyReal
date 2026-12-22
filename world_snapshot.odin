@@ -830,6 +830,8 @@ WorldDeserialize :: proc(w: ^World, data: []u8) -> bool {
 
 	unitSlots: u32
 	if !SnapshotGet(&sr, &unitSlots) do return false
+	// Derived scan bound: rebuild it from the loaded unit slots.
+	w.unitHighWater = 0
 	for _ in 0 ..< unitSlots {
 		slot32: u32
 		if !SnapshotGet(&sr, &slot32) do return false
@@ -842,6 +844,7 @@ WorldDeserialize :: proc(w: ^World, data: []u8) -> bool {
 		unit.path = path
 		w.units[slot] = unit
 		w.unitUsed[slot] = true
+		if slot+1 > w.unitHighWater do w.unitHighWater = slot+1
 	}
 
 	buildingSlots: u32
