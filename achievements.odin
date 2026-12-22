@@ -805,6 +805,17 @@ MenuUpdateAchievements :: proc(app: ^App) {
 		}
 	}
 
+	if count > 0 {
+		manualFocusRow := app.menu.focus/ACHIEVEMENT_MENU_COLUMNS
+		if manualFocusRow < app.menu.achievementScrollRow ||
+			manualFocusRow >= app.menu.achievementScrollRow+ACHIEVEMENT_MENU_VISIBLE_ROWS {
+			app.menu.focus = min(
+				app.menu.achievementScrollRow*ACHIEVEMENT_MENU_COLUMNS,
+				count-1,
+			)
+		}
+	}
+
 	oldFocus := app.menu.focus
 	if InputKeyPressed(.LEFT) {
 		if app.menu.focus%ACHIEVEMENT_MENU_COLUMNS != 0 do app.menu.focus -= 1
