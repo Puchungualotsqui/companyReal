@@ -46,6 +46,29 @@ RLAction :: enum {
 	DefendTown,
 	CancelDefend,
 	FuseTown,
+	// Every remaining player tool, so policy, scripted AI and player share one
+	// feature set: recalls for advanced units, each buildable combat work kind,
+	// and each ability order kind.
+	RecallCombatBuilder,
+	RecallArcher,
+	RecallMage,
+	RecallGiant,
+	RecallTurtle,
+	RecallCatapult,
+	RecallRogue,
+	BuildWatchtower,
+	BuildCannon,
+	BuildGiantMortar,
+	BuildFireworksGuild,
+	BuildStarfallSpire,
+	FireGiantMortarOrder,
+	FireBlockadeOrder,
+	FireGlacierOrder,
+	FireSiegeTremorOrder,
+	FireStarfallOrder,
+	FireWaterBomberOrder,
+	FireMiasmaOrder,
+	FireNapalmOrder,
 	// No Count member: the enum names the actions this build implements, and the
 	// slot budget below is what the policy's output layer is sized from.
 }
@@ -57,7 +80,14 @@ RLAction :: enum {
 // in the mask loop, not a silently mis-sized model.
 RL_ACTION_SLOTS :: 64
 RL_ACTION_COUNT :: RL_ACTION_SLOTS
+#assert(int(RLAction.FireNapalmOrder) < RL_ACTION_COUNT)
 RL_DECISION_TICKS :: 16
+// The Elapsed feature is normalized by a fixed horizon shared by training,
+// evaluation, benchmarks and the in-game controller. Tying it to --max-ticks
+// created a deployment mismatch: a policy trained with 12000 ticks saw
+// Elapsed=tick/12000 in the gate, while LearnedBrain saw tick/4096 in a real
+// match. Keep this independent of a run's truncation horizon.
+RL_OBSERVATION_HORIZON_TICKS :: 4096
 // A learned kingdom commits to a war for this long before it may offer peace,
 // mirroring the scripted AI's truce timer. Without it the policy declares war,
 // attacks, and immediately sues for peace, and KingdomMakePeace cancels the
@@ -158,7 +188,10 @@ RL_PROFILES :: [?]RLProfile{
 		population = 0.25, military = 0.10, food = 0.05, water = 0.05,
 		hall = 0.05, milestones = 0.05, opponent = 0.5, towns = 0.05, war = 0, attack = 0,
 		winSpeed = 0.5, truncation = 0.5, stepCost = 0.0005,
-		gamma = 0.99, lambda = 0.95, learningRate = 0.001, entropy = 0.01,
+		// A real undeveloped match runs ~500-750 decisions; gamma 0.99 made the
+		// terminal win invisible there while developed episodes (100-150 steps)
+		// learned quickly. 0.998 keeps the terminal reward in range for a full match.
+		gamma = 0.998, lambda = 0.97, learningRate = 0.001, entropy = 0.01,
 	},
 	{
 		name = "aggressive",
@@ -172,14 +205,14 @@ RL_PROFILES :: [?]RLProfile{
 		population = 0.35, military = 0.05, food = 0.12, water = 0.12,
 		hall = 0.03, milestones = 0.10, opponent = 0.60, towns = 0.20, war = 0, attack = 0,
 		winSpeed = 0.5, truncation = 0.5, stepCost = 0.0005,
-		gamma = 0.995, lambda = 0.97, learningRate = 0.001, entropy = 0.01,
+		gamma = 0.998, lambda = 0.97, learningRate = 0.001, entropy = 0.01,
 	},
 	{
 		name = "defensive",
 		population = 0.20, military = 0.15, food = 0.10, water = 0.10,
 		hall = 0.15, milestones = 0.05, opponent = 1.0, towns = 0.10, war = -0.02, attack = 0,
 		winSpeed = 0.5, truncation = 0.75, stepCost = 0.0005,
-		gamma = 0.99, lambda = 0.95, learningRate = 0.001, entropy = 0.01,
+		gamma = 0.998, lambda = 0.97, learningRate = 0.001, entropy = 0.01,
 	},
 }
 
@@ -287,7 +320,7 @@ RLConversion :: struct {
 	from, to: UnitKind,
 }
 
-RL_CONVERSIONS := [17]RLConversion{
+RL_CONVERSIONS := [24]RLConversion{
 	{.TrainBuilder, .Villager, .Builder},
 	{.TrainFarmer, .Villager, .Farmer},
 	{.TrainWaterCollector, .Villager, .WaterCollector},
@@ -305,6 +338,42 @@ RL_CONVERSIONS := [17]RLConversion{
 	{.RecallWaterCollector, .WaterCollector, .Villager},
 	{.RecallKnight, .Knight, .Villager},
 	{.RecallExplorer, .Explorer, .Villager},
+	{.RecallCombatBuilder, .CombatBuilder, .Villager},
+	{.RecallArcher, .Archer, .Villager},
+	{.RecallMage, .Mage, .Villager},
+	{.RecallGiant, .Giant, .Villager},
+	{.RecallTurtle, .Turtle, .Villager},
+	{.RecallCatapult, .Catapult, .Villager},
+	{.RecallRogue, .Rogue, .Villager},
+}
+
+RLWorkAction :: struct {
+	action: RLAction,
+	kind:   BuildingKind,
+}
+
+RL_WORK_ACTIONS := [5]RLWorkAction{
+	{.BuildWatchtower, .Watchtower},
+	{.BuildCannon, .Cannon},
+	{.BuildGiantMortar, .GiantMortar},
+	{.BuildFireworksGuild, .FireworksGuild},
+	{.BuildStarfallSpire, .StarfallSpire},
+}
+
+RLOrderAction :: struct {
+	action: RLAction,
+	kind:   OrderKind,
+}
+
+RL_ORDER_ACTIONS := [8]RLOrderAction{
+	{.FireGiantMortarOrder, .GiantMortar},
+	{.FireBlockadeOrder, .Blockade},
+	{.FireGlacierOrder, .GlacierShell},
+	{.FireSiegeTremorOrder, .SiegeTremor},
+	{.FireStarfallOrder, .Starfall},
+	{.FireWaterBomberOrder, .WaterBomber},
+	{.FireMiasmaOrder, .MiasmaBarrage},
+	{.FireNapalmOrder, .NapalmBarrage},
 }
 
 RLTechAction :: struct {
@@ -318,6 +387,24 @@ RL_TECH_ACTIONS := [5]RLTechAction{
 	{.AdvanceTechIndustry, .Industry},
 	{.AdvanceTechStatecraft, .Statecraft},
 	{.AdvanceTechWarfare, .Warfare},
+}
+
+// Coverage checks: every player tool kind must have an RL mapping. If a unit,
+// combat work, order or tech branch is added, these fail at compile time until
+// the RL contract is extended too.
+#assert(len(RL_CONVERSIONS) == (len(ALL_UNIT_KINDS)-1)*2)
+#assert(len(RL_WORK_ACTIONS) == len(AI_COMBAT_WORK_KINDS))
+#assert(len(RL_ORDER_ACTIONS) == len(ALL_ORDER_KINDS))
+#assert(len(RL_TECH_ACTIONS) == len(CROWN_BRANCH_TECHS))
+
+RLConversionPending :: proc(w: ^World, kingdom, town: int, from, to: UnitKind) -> int {
+	if !WorldTownExists(w, kingdom, town) do return 0
+	t := &w.kingdoms[kingdom].towns[town]
+	for index in 0..<t.conversionCount {
+		job := t.conversions[index]
+		if job.from == from && job.to == to do return job.remaining
+	}
+	return 0
 }
 
 RLCanConvert :: proc(w: ^World, kingdom: int, snapshot: ^RLSnapshot, from, to: UnitKind) -> bool {
@@ -388,6 +475,8 @@ RLCandidateCache :: struct {
 	workKind: BuildingKind,
 	workX,    workY: int,
 	workOk:   bool,
+	kindWorkX, kindWorkY: [5]int,
+	kindWorkOk: [5]bool,
 	foundTown, foundX, foundY: int,
 	foundOk: bool,
 }
@@ -407,6 +496,10 @@ RLCandidateCacheFill :: proc(cache: ^RLCandidateCache, w: ^World, kingdom, town:
 			cache.workKind = kind
 			cache.workX, cache.workY, cache.workOk = AICombatWorkSite(w, kingdom, town, kind)
 		}
+		for kind, index in AI_COMBAT_WORK_KINDS {
+			cache.kindWorkX[index], cache.kindWorkY[index], cache.kindWorkOk[index] =
+				AICombatWorkSite(w, kingdom, town, kind)
+		}
 	}
 }
 
@@ -419,8 +512,17 @@ RLCandidates :: proc(w: ^World, kingdom, opponentKingdom: int, snapshot: ^RLSnap
 	if w == nil || snapshot == nil || snapshot.capital < 0 do return
 	capital := snapshot.capital
 	for conversion in RL_CONVERSIONS {
-		if !RLCanConvert(w, kingdom, snapshot, conversion.from, conversion.to) do continue
 		index := int(conversion.action)
+		// Mirror the player's plus/minus toggle: if the opposite job is queued,
+		// the action cancels it; otherwise it queues a conversion.
+		if RLConversionPending(w, kingdom, capital, conversion.to, conversion.from) > 0 {
+			legal[index] = true
+			commands[index] = CommandRemoveConversion{
+				town = capital, from = conversion.to, to = conversion.from, count = 1,
+			}
+			continue
+		}
+		if !RLCanConvert(w, kingdom, snapshot, conversion.from, conversion.to) do continue
 		legal[index] = true
 		commands[index] = CommandQueueConversion{
 			town = capital, from = conversion.from, to = conversion.to, count = 1,
@@ -498,6 +600,13 @@ RLCandidates :: proc(w: ^World, kingdom, opponentKingdom: int, snapshot: ^RLSnap
 				town = capital, kind = cache.workKind, x = cache.workX, y = cache.workY,
 			}
 		}
+		for entry, index in RL_WORK_ACTIONS {
+			if !cache.kindWorkOk[index] do continue
+			legal[int(entry.action)] = true
+			commands[int(entry.action)] = CommandBuildCombat{
+				town = capital, kind = entry.kind, x = cache.kindWorkX[index], y = cache.kindWorkY[index],
+			}
+		}
 	}
 	// Research: one action per branch. Spending is never mistimed, so the action
 	// is legal whenever a point can be spent somewhere in that branch.
@@ -522,6 +631,14 @@ RLCandidates :: proc(w: ^World, kingdom, opponentKingdom: int, snapshot: ^RLSnap
 			}
 		}
 	}
+	// Every exact ability-order kind is a separate action, not only the two
+	// families above. The helper still picks the target, as with placement.
+	for entry in RL_ORDER_ACTIONS {
+		if orderX, orderY, orderOk := AIOrderTarget(w, kingdom, entry.kind); orderOk {
+			legal[int(entry.action)] = true
+			commands[int(entry.action)] = CommandUseOrder{kind = entry.kind, x = orderX, y = orderY}
+		}
+	}
 	// Defend another own town, or call the guards back.
 	if defendTarget := AIDefendTarget(w, kingdom, capital); defendTarget >= 0 {
 		legal[int(RLAction.DefendTown)] = true
@@ -535,16 +652,21 @@ RLCandidates :: proc(w: ^World, kingdom, opponentKingdom: int, snapshot: ^RLSnap
 			town = capital, targetKingdom = kingdom, targetTown = defendTarget,
 		}
 	}
-	// Fuse with a neighbouring town of the same realm, which is how a player turns
-	// two halls into a district.
-	for otherTown in 0..<TOWN_CAPACITY {
-		if !w.kingdoms[kingdom].townUsed[otherTown] || otherTown == capital do continue
-		if TownFusionFailure(w, kingdom, capital, kingdom, otherTown) != .None do continue
-		legal[int(RLAction.FuseTown)] = true
-		commands[int(RLAction.FuseTown)] = CommandFuseTown{
-			town = capital, targetKingdom = kingdom, targetTown = otherTown,
+	// Fuse any neighbouring pair of own halls, not only the capital's pair.
+	fuseFound := false
+	for host in 0..<TOWN_CAPACITY {
+		if !w.kingdoms[kingdom].townUsed[host] do continue
+		for guest in 0..<TOWN_CAPACITY {
+			if guest == host || !w.kingdoms[kingdom].townUsed[guest] do continue
+			if TownFusionFailure(w, kingdom, host, kingdom, guest) != .None do continue
+			legal[int(RLAction.FuseTown)] = true
+			commands[int(RLAction.FuseTown)] = CommandFuseTown{
+				town = host, targetKingdom = kingdom, targetTown = guest,
+			}
+			fuseFound = true
+			break
 		}
-		break
+		if fuseFound do break
 	}
 	return
 }
@@ -557,11 +679,10 @@ RLFlag :: proc(value: bool) -> f32 {
 	return value ? 1 : 0
 }
 
-RLEncode :: proc(w: ^World, snapshot: ^RLSnapshot, observation: ^[RL_OBSERVATION_WIDTH]f32, maxTicks: int) {
+RLEncode :: proc(w: ^World, snapshot: ^RLSnapshot, observation: ^[RL_OBSERVATION_WIDTH]f32) {
 	observation^ = {}
 	if w == nil do return
-	horizon := max(maxTicks, 1)
-	observation[int(RLFeature.Elapsed)] = RLScale(f32(WorldCurrentTick(w)), f32(horizon))
+	observation[int(RLFeature.Elapsed)] = RLScale(f32(WorldCurrentTick(w)), f32(RL_OBSERVATION_HORIZON_TICKS))
 	if snapshot.capital < 0 do return
 	capital := snapshot.capital
 	town := &w.kingdoms[snapshot.kingdom].towns[capital]
@@ -649,12 +770,12 @@ RLEncode :: proc(w: ^World, snapshot: ^RLSnapshot, observation: ^[RL_OBSERVATION
 	observation[int(RLFeature.TechWarfare)] = RLFlag(KingdomHasTech(w, snapshot.kingdom, .Drill))
 }
 
-RLObserve :: proc(w: ^World, kingdom, opponentKingdom: int, observation: ^[RL_OBSERVATION_WIDTH]f32, maxTicks: int) {
+RLObserve :: proc(w: ^World, kingdom, opponentKingdom: int, observation: ^[RL_OBSERVATION_WIDTH]f32) {
 	if observation == nil do return
 	observation^ = {}
 	if w == nil do return
 	snapshot := RLCollect(w, kingdom, opponentKingdom)
-	RLEncode(w, &snapshot, observation, maxTicks)
+	RLEncode(w, &snapshot, observation)
 }
 
 RLLegalActions :: proc(w: ^World, kingdom, opponentKingdom: int, legal: ^[RL_ACTION_COUNT]bool) {

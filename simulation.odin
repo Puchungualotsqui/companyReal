@@ -440,6 +440,7 @@ WorldWeatherUpdate :: proc(w: ^World, deltaTime: f32) {
 			w.units.x[unitSlot],
 			w.units.y[unitSlot],
 			.Weather,
+			DamageOrigin{kind = .Weather},
 		)
 	}
 }
@@ -1384,7 +1385,8 @@ EnvironmentDamageArea :: proc(
 					)
 					if validDistance && distanceSquared <= radiusSquaredRaw {
 						damage := d32.Mul(UnitMaxHealth(w, slot), unitDamageRatio)
-						UnitApplyDamage(w, slot, damage, centerPositionX, centerPositionY, damageKind)
+						UnitApplyDamage(w, slot, damage, centerPositionX, centerPositionY, damageKind,
+							DamageOrigin{kind = .Environment})
 					}
 				}
 				slot = next
@@ -1799,7 +1801,7 @@ PendingDamageMerge :: proc(w: ^World, queue: ^PendingDamageQueue) {
 	defer if hasOverflow do delete(hits)
 	slices.sort_by(hits, PendingDamageLess)
 	for hit in hits {
-		UnitApplyDamageNow(w, hit.victim, hit.damage, hit.sourceX, hit.sourceY, hit.kind)
+		UnitApplyDamageNow(w, hit.victim, hit.damage, hit.sourceX, hit.sourceY, hit.kind, hit.origin)
 	}
 }
 

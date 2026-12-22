@@ -762,6 +762,7 @@ OrderTremorPulse :: proc(w: ^World, slot, sequence: int) {
 		d32.Mul(ORDER_TREMOR_UNIT_DAMAGE, scale),
 		d32.Mul(ORDER_TREMOR_BUILDING_DAMAGE, scale),
 		OrderEventSeed(w, slot, sequence, 0x7E00),
+		.SiegeTremor,
 	)
 	effectX := PositionToF32(x)
 	effectY := PositionToF32(y)
@@ -818,6 +819,7 @@ OrderStarfallImpact :: proc(w: ^World, slot: int) {
 		d32.Mul(ORDER_STARFALL_UNIT_DAMAGE, scale),
 		d32.Mul(ORDER_STARFALL_BUILDING_DAMAGE, scale),
 		OrderEventSeed(w, slot, 0, 0x57A2),
+		.Starfall,
 	)
 	effectX := PositionToF32(x)
 	effectY := PositionToF32(y)
@@ -869,6 +871,7 @@ OrderMortarFireShell :: proc(w: ^World, slot, sequence: int) {
 		d32.Mul(ORDER_MORTAR_UNIT_DAMAGE, scale),
 		d32.Mul(ORDER_MORTAR_BUILDING_DAMAGE, scale),
 		seed,
+		.GiantMortar,
 	)
 }
 
@@ -916,6 +919,7 @@ OrderAreaDamage :: proc(
 	radius: d32.Value,
 	unitDamage, buildingDamage: d32.Value,
 	eventSeed: u64,
+	orderKind: OrderKind,
 ) {
 	chunkSize := w.spatial.chunkSize
 	if chunkSize <= 0 do return
@@ -952,7 +956,8 @@ OrderAreaDamage :: proc(
 						worldHeightRaw,
 					)
 					if validDistance && distanceSquared <= radiusSquaredRaw {
-						UnitApplyDamage(w, slot, unitDamage, centerPositionX, centerPositionY, .Area)
+						UnitApplyDamage(w, slot, unitDamage, centerPositionX, centerPositionY, .Area,
+							DamageOrigin{kind = .Order, kingdom = attackerKingdom, order = orderKind})
 					}
 				}
 				slot = next

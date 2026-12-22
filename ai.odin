@@ -800,10 +800,11 @@ AIChooseMilestoneOption :: proc(
 	return prefer
 }
 
+AI_COMBAT_WORK_KINDS := [5]BuildingKind{.Watchtower, .Cannon, .GiantMortar, .FireworksGuild, .StarfallSpire}
+
 AICombatBuildingChoice :: proc(w: ^World, kingdom, townSlot: int) -> (BuildingKind, bool) {
 	town := &w.kingdoms[kingdom].towns[townSlot]
-	kinds := [5]BuildingKind{.Watchtower, .Cannon, .GiantMortar, .FireworksGuild, .StarfallSpire}
-	for kind in kinds {
+	for kind in AI_COMBAT_WORK_KINDS {
 		if !(kind in town.unlockedBuildings) do continue
 		if town.buildingCounts[kind] > 0 do continue
 		if AICombatSitePending(w, kingdom, townSlot, kind) do continue

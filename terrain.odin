@@ -916,6 +916,7 @@ WorldHazardUpdate :: proc(w: ^World, deltaTime: f32) {
 				w.units.x[unitSlot],
 				w.units.y[unitSlot],
 				.Drowning,
+				DamageOrigin{kind = .Environment},
 			)
 		}
 	}
@@ -1540,6 +1541,7 @@ WorldTerrainLavaUpdate :: proc(w: ^World, deltaTime: f32) {
 			TileCenterPosition(tileX),
 			TileCenterPosition(tileY),
 			.Fire,
+			DamageOrigin{kind = .Environment},
 		)
 	}
 }

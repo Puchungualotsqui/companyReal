@@ -1071,21 +1071,34 @@ TownRemoveConversion :: proc(w: ^World, kingdomSlot, townSlot: int, from, to: Un
 		if job.from != from || job.to != to do continue
 		removed := min(count, max(0, job.remaining-job.assigned))
 		job.remaining -= removed
-		for unitSlot in 0..<w.unitHighWater {
-			if removed >= count do break
-			if !w.unitUsed[unitSlot] do continue
-			unit := &w.units[unitSlot]
-			if unit.kingdome != kingdomSlot || unit.town != townSlot do continue
-			if UnitKindOf(unit.type) != from do continue
-			state, converting := unit.state.(StateConverting)
-			if !converting || state.to != to do continue
-			// The cancel already removes the worker from the job's size.
-			UnitConversionCancel(w, unitSlot)
-			removed += 1
+		if removed < count {
+			for unitSlot in 0..<w.unitHighWater {
+				if removed >= count do break
+				if !w.unitUsed[unitSlot] do continue
+				unit := &w.units[unitSlot]
+				if unit.kingdome != kingdomSlot || unit.town != townSlot do continue
+				if UnitKindOf(unit.type) != from do continue
+				state, converting := unit.state.(StateConverting)
+				if !converting || state.to != to do continue
+				// UnitConversionCancel decrements the job's remaining/assigned and may
+				// remove the job (shifting conversionCount) itself. Do not touch the
+				// old `job` pointer after this call: re-find it below.
+				UnitConversionCancel(w, unitSlot)
+				removed += 1
+			}
 		}
-		if job.remaining <= 0 {
-			for i in jobIndex..<town.conversionCount-1 {
-				town.conversions[i] = town.conversions[i+1]
+		// The job may already have been removed by UnitConversionCancel; only remove
+		// a surviving job whose remaining count reached zero.
+		found := -1
+		for index in 0..<town.conversionCount {
+			if town.conversions[index].from == from && town.conversions[index].to == to {
+				found = index
+				break
+			}
+		}
+		if found >= 0 && town.conversions[found].remaining <= 0 {
+			for index in found..<town.conversionCount-1 {
+				town.conversions[index] = town.conversions[index+1]
 			}
 			town.conversionCount -= 1
 		}

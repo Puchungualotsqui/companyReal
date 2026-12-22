@@ -182,6 +182,7 @@ BuildingUpdateCannon :: proc(w: ^World, buildingSlot: int, deltaTime: f32) {
 		centerX,
 		centerY,
 		.Projectile,
+		DamageOrigin{kind = .Building, kingdom = w.buildings.kingdom[buildingSlot], building = .Cannon},
 	)
 	w.buildings.cooldown[buildingSlot] = d32.FromInt(CANNON_COOLDOWN)
 }
@@ -219,6 +220,7 @@ BuildingUpdateWatchtower :: proc(w: ^World, buildingSlot: int, deltaTime: f32) {
 		centerX,
 		centerY,
 		.Projectile,
+		DamageOrigin{kind = .Building, kingdom = w.buildings.kingdom[buildingSlot], building = .Watchtower},
 	)
 	w.buildings.cooldown[buildingSlot] = d32.FromInt(WATCHTOWER_COOLDOWN)
 }

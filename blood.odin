@@ -109,6 +109,27 @@ DamageKind :: enum {
 	Weather,
 }
 
+// Who or what caused a hit, for balance attribution. Pure telemetry: the
+// simulation never reads it. Environmental damage leaves kingdom at -1.
+DamageOriginKind :: enum {
+	Unknown,
+	Unit,
+	Building,
+	Order,
+	Fire,
+	Poison,
+	Weather,
+	Environment,
+}
+
+DamageOrigin :: struct {
+	kind:     DamageOriginKind,
+	kingdom:  int,
+	unit:     UnitKind,
+	building: BuildingKind,
+	order:    OrderKind,
+}
+
 BloodInit :: proc(w: ^World) -> bool {
 	count := int(w.maxX)*int(w.maxY)
 	if count <= 0 do return false
@@ -689,6 +710,7 @@ UnitApplyDamage :: proc(
 	damage: d32.Value,
 	sourceX, sourceY: d32.Value,
 	kind: DamageKind,
+	origin := DamageOrigin{},
 ) -> bool {
 	if victimSlot < 0 || victimSlot >= UNIT_CAPACITY || !w.unitUsed[victimSlot] do return false
 	if damage <= d32.ZERO do return false
@@ -700,10 +722,11 @@ UnitApplyDamage :: proc(
 			sourceX = sourceX,
 			sourceY = sourceY,
 			kind    = kind,
+			origin  = origin,
 		})
 		return false // Death is resolved in the serial pass
 	}
-	return UnitApplyDamageNow(w, victimSlot, damage, sourceX, sourceY, kind)
+	return UnitApplyDamageNow(w, victimSlot, damage, sourceX, sourceY, kind, origin)
 }
 
 // Applies one hit immediately. Shared state is locked and deaths are deferred
@@ -714,6 +737,7 @@ UnitApplyDamageNow :: proc(
 	damage: d32.Value,
 	sourceX, sourceY: d32.Value,
 	kind: DamageKind,
+	origin := DamageOrigin{},
 ) -> bool {
 	RecursiveLockGuard(&w.unitMutex)
 	if w.units.health[victimSlot] <= d32.ZERO do return false
@@ -725,6 +749,27 @@ UnitApplyDamageNow :: proc(
 
 	w.units.health[victimSlot] = d32.Sub(w.units.health[victimSlot], damage)
 	dead := w.units.health[victimSlot] <= d32.ZERO
+	if faction >= 0 && faction < KINGDOMS_CAPACITY {
+		raw := u64(d32.Raw(damage))
+		w.unitDamageTaken[faction][kind] += raw
+		if origin.kingdom >= 0 && origin.kingdom < KINGDOMS_CAPACITY {
+			switch origin.kind {
+			case .Unit:
+				w.damageByUnit[origin.kingdom][origin.unit] += raw
+				if dead do w.killsByUnit[origin.kingdom][origin.unit] += 1
+			case .Building:
+				w.damageByBuilding[origin.kingdom][origin.building] += raw
+				if dead do w.killsByBuilding[origin.kingdom][origin.building] += 1
+			case .Order:
+				w.damageByOrder[origin.kingdom][origin.order] += raw
+				if dead do w.killsByOrder[origin.kingdom][origin.order] += 1
+			case .Unknown, .Fire, .Poison, .Weather, .Environment:
+			}
+			if dead && (origin.kind == .Unit || origin.kind == .Building || origin.kind == .Order) {
+				w.killsByAttacker[faction][origin.kingdom] += 1
+			}
+		}
+	}
 	// A hit unit may be LOD-dormant and must react immediately.
 	if !dead do UnitWake(w, victimSlot)
 

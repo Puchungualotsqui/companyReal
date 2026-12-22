@@ -150,11 +150,20 @@ World :: struct {
 	// Balance instrumentation. These are pure read-outs for cmd/balance:
 	// nothing in the simulation reads them, and they are not hashed, so they
 	// cannot influence a match or a replay.
-	commandTally:   [KINGDOMS_CAPACITY]KingdomTally,
-	unitDeaths:     [KINGDOMS_CAPACITY][DamageKind]u64,
-	unitRemovals:   [KINGDOMS_CAPACITY]u64,
-	warsStarted:    u64,
-	warsEnded:      u64,
+	commandTally:     [KINGDOMS_CAPACITY]KingdomTally,
+	unitDeaths:       [KINGDOMS_CAPACITY][DamageKind]u64,
+	unitRemovals:     [KINGDOMS_CAPACITY]u64,
+	unitDamageTaken:  [KINGDOMS_CAPACITY][DamageKind]u64,
+	damageByUnit:     [KINGDOMS_CAPACITY][UnitKind]u64,
+	killsByUnit:      [KINGDOMS_CAPACITY][UnitKind]u64,
+	damageByBuilding: [KINGDOMS_CAPACITY][BuildingKind]u64,
+	killsByBuilding:  [KINGDOMS_CAPACITY][BuildingKind]u64,
+	damageByOrder:    [KINGDOMS_CAPACITY][OrderKind]u64,
+	killsByOrder:     [KINGDOMS_CAPACITY][OrderKind]u64,
+	// [victim kingdom][attacker kingdom] unit kills, for who-killed-whom.
+	killsByAttacker:  [KINGDOMS_CAPACITY][KINGDOMS_CAPACITY]u64,
+	warsStarted:      u64,
+	warsEnded:        u64,
 }
 
 WorldInit :: proc(w: ^World, maxX, maxY, kingdoms: uint, settings: WorldGenerationSettings) -> bool {
@@ -175,6 +184,14 @@ WorldInit :: proc(w: ^World, maxX, maxY, kingdoms: uint, settings: WorldGenerati
 	w.commandTally = {}
 	w.unitDeaths = {}
 	w.unitRemovals = {}
+	w.unitDamageTaken = {}
+	w.damageByUnit = {}
+	w.killsByUnit = {}
+	w.damageByBuilding = {}
+	w.killsByBuilding = {}
+	w.damageByOrder = {}
+	w.killsByOrder = {}
+	w.killsByAttacker = {}
 	w.warsStarted = 0
 	w.warsEnded = 0
 	w.pendingDespawns = make([dynamic]int, 0, UNIT_CAPACITY)

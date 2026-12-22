@@ -671,6 +671,14 @@ WorldSerialize :: proc(w: ^World, out: ^[dynamic]u8) -> bool {
 	SnapshotPutRaw(&sw, &w.commandTally, size_of(w.commandTally))
 	SnapshotPutRaw(&sw, &w.unitDeaths, size_of(w.unitDeaths))
 	SnapshotPutRaw(&sw, &w.unitRemovals, size_of(w.unitRemovals))
+	SnapshotPutRaw(&sw, &w.unitDamageTaken, size_of(w.unitDamageTaken))
+	SnapshotPutRaw(&sw, &w.damageByUnit, size_of(w.damageByUnit))
+	SnapshotPutRaw(&sw, &w.killsByUnit, size_of(w.killsByUnit))
+	SnapshotPutRaw(&sw, &w.damageByBuilding, size_of(w.damageByBuilding))
+	SnapshotPutRaw(&sw, &w.killsByBuilding, size_of(w.killsByBuilding))
+	SnapshotPutRaw(&sw, &w.damageByOrder, size_of(w.damageByOrder))
+	SnapshotPutRaw(&sw, &w.killsByOrder, size_of(w.killsByOrder))
+	SnapshotPutRaw(&sw, &w.killsByAttacker, size_of(w.killsByAttacker))
 	SnapshotPut(&sw, w.warsStarted)
 	SnapshotPut(&sw, w.warsEnded)
 	return true
@@ -1045,6 +1053,14 @@ WorldDeserialize :: proc(w: ^World, data: []u8) -> bool {
 	if !SnapshotGetRaw(&sr, &w.commandTally, size_of(w.commandTally)) ||
 		!SnapshotGetRaw(&sr, &w.unitDeaths, size_of(w.unitDeaths)) ||
 		!SnapshotGetRaw(&sr, &w.unitRemovals, size_of(w.unitRemovals)) ||
+		!SnapshotGetRaw(&sr, &w.unitDamageTaken, size_of(w.unitDamageTaken)) ||
+		!SnapshotGetRaw(&sr, &w.damageByUnit, size_of(w.damageByUnit)) ||
+		!SnapshotGetRaw(&sr, &w.killsByUnit, size_of(w.killsByUnit)) ||
+		!SnapshotGetRaw(&sr, &w.damageByBuilding, size_of(w.damageByBuilding)) ||
+		!SnapshotGetRaw(&sr, &w.killsByBuilding, size_of(w.killsByBuilding)) ||
+		!SnapshotGetRaw(&sr, &w.damageByOrder, size_of(w.damageByOrder)) ||
+		!SnapshotGetRaw(&sr, &w.killsByOrder, size_of(w.killsByOrder)) ||
+		!SnapshotGetRaw(&sr, &w.killsByAttacker, size_of(w.killsByAttacker)) ||
 		!SnapshotGet(&sr, &w.warsStarted) ||
 		!SnapshotGet(&sr, &w.warsEnded) {
 		return false

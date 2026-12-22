@@ -458,6 +458,7 @@ FireDamageBurningUnits :: proc(w: ^World, deltaTime: f32) {
 			w.units.x[unitSlot],
 			w.units.y[unitSlot],
 			.Fire,
+			DamageOrigin{kind = .Fire},
 		) {
 			continue
 		}
@@ -590,6 +591,7 @@ WorldGasCloudUpdate :: proc(w: ^World, deltaTime: f32) {
 		)
 		w.units.effects[unitSlot][.Poisoned] = true
 		damage := d32.Mul(UnitMaxHealth(w, unitSlot), d32.Mul(POISON_DAMAGE_RATIO_PER_SECOND, step))
-		UnitApplyDamage(w, unitSlot, damage, w.units.x[unitSlot], w.units.y[unitSlot], .Poison)
+		UnitApplyDamage(w, unitSlot, damage, w.units.x[unitSlot], w.units.y[unitSlot], .Poison,
+			DamageOrigin{kind = .Poison})
 	}
 }

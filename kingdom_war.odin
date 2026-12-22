@@ -889,7 +889,8 @@ WarriorSwing :: proc(w: ^World, unitSlot: int, state: ^StateWarrior) {
 				hitKind = .Ranged
 			case .Villager, .Builder, .CombatBuilder, .WaterCollector, .Farmer, .Knight, .Mage, .Giant, .Catapult, .Rogue, .Explorer:
 			}
-			UnitApplyDamage(w, target.slot, damage, unit.x, unit.y, hitKind)
+			UnitApplyDamage(w, target.slot, damage, unit.x, unit.y, hitKind,
+				DamageOrigin{kind = .Unit, kingdom = unit.kingdome, unit = UnitKindOf(unit.type)})
 		}
 	case TargetBuilding:
 		if target.slot < 0 || target.slot >= BUILDING_CAPACITY || !w.buildingUsed[target.slot] {
@@ -949,6 +950,8 @@ WarriorSwing :: proc(w: ^World, unitSlot: int, state: ^StateWarrior) {
 WarriorAreaUnitDamage :: proc(w: ^World, attackerSlot: int, state: ^StateWarrior, x, y: d32.Value, radius: d32.Value, damage: d32.Value) {
 	if radius <= d32.ZERO do return
 	chunkSize := w.spatial.chunkSize
+	attacker := &w.units[attackerSlot]
+	origin := DamageOrigin{kind = .Unit, kingdom = attacker.kingdome, unit = UnitKindOf(attacker.type)}
 	if chunkSize <= 0 do return
 	worldWidthRaw := i64(w.maxX)*d32.SCALE
 	worldHeightRaw := i64(w.maxY)*d32.SCALE
@@ -978,7 +981,7 @@ WarriorAreaUnitDamage :: proc(w: ^World, attackerSlot: int, state: ^StateWarrior
 						worldHeightRaw,
 					)
 					if valid && distanceSquared <= radiusSquared {
-						UnitApplyDamage(w, slot, damage, centerPositionX, centerPositionY, .Area)
+						UnitApplyDamage(w, slot, damage, centerPositionX, centerPositionY, .Area, origin)
 					}
 				}
 				slot = next

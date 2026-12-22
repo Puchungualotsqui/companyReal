@@ -173,6 +173,15 @@ KingdomTally :: struct {
 	wars:        u64,
 	peaces:      u64,
 	orders:      u64,
+	// Per-kind breakdowns for strategy and balance analysis. Counts are of
+	// accepted commands, like the totals above.
+	trainTargets:    [UnitKind]u64,
+	recallSources:   [UnitKind]u64,
+	removalsFrom:    [UnitKind]u64,
+	removalsTo:      [UnitKind]u64,
+	buildsByKind:    [BuildingKind]u64,
+	ordersByKind:    [OrderKind]u64,
+	researchBranches: [CrownBranch]u64,
 }
 
 QueuedCommand :: struct {
@@ -437,20 +446,35 @@ CommandLogAppend :: proc(
 	if accepted && kingdom >= 0 && kingdom < KINGDOMS_CAPACITY {
 		tally := &w.commandTally[kingdom]
 		switch cmd in command {
-		case CommandQueueConversion:     tally.conversions += 1
-		case CommandRemoveConversion:    tally.removals += 1
+		case CommandQueueConversion:
+			tally.conversions += 1
+			if cmd.from == .Villager {
+				tally.trainTargets[cmd.to] += 1
+			} else if cmd.to == .Villager {
+				tally.recallSources[cmd.from] += 1
+			}
+		case CommandRemoveConversion:
+			tally.removals += 1
+			tally.removalsFrom[cmd.from] += 1
+			tally.removalsTo[cmd.to] += 1
 		case CommandChooseMilestone:     tally.milestones += 1
 		case CommandFoundTown:           tally.founded += 1
 		case CommandFuseTown:            tally.fused += 1
-		case CommandBuildCombat:         tally.builds += 1
-		case CommandAdvanceTech:         tally.research += 1
+		case CommandBuildCombat:
+			tally.builds += 1
+			tally.buildsByKind[cmd.kind] += 1
+		case CommandAdvanceTech:
+			tally.research += 1
+			tally.researchBranches[cmd.branch] += 1
 		case CommandAttackTown:          tally.attacks += 1
 		case CommandDefendTown:          tally.defends += 1
 		case CommandStopAttack:          tally.stopAttacks += 1
 		case CommandStopDefend:          tally.stopDefends += 1
 		case CommandDeclareWar:          tally.wars += 1
 		case CommandMakePeace:           tally.peaces += 1
-		case CommandUseOrder:            tally.orders += 1
+		case CommandUseOrder:
+			tally.orders += 1
+			tally.ordersByKind[cmd.kind] += 1
 		}
 	}
 	if profiler.file == nil do return

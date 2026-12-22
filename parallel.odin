@@ -208,6 +208,7 @@ PendingDamage :: struct {
 	damage: d32.Value,
 	sourceX, sourceY: d32.Value,
 	kind: DamageKind,
+	origin: DamageOrigin,
 }
 
 PENDING_DAMAGE_INLINE_CAPACITY :: 256

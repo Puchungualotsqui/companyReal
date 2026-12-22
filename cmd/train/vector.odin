@@ -125,7 +125,7 @@ TrainerVectorPrepare :: proc(pool: ^TrainerVectorPool) -> bool {
 			env.resetNeeded = false
 			opponent := TrainingPrimaryOpponent(&env.environment, TRAIN_KINGDOM)
 			game.RLObserve(env.environment.world, TRAIN_KINGDOM, opponent,
-				&env.observation, env.environment.maxTicks)
+				&env.observation)
 			game.RLLegalActions(env.environment.world, TRAIN_KINGDOM, opponent, &env.legal)
 		} else {
 			env.observation = env.nextObservation
@@ -172,7 +172,7 @@ TrainerVectorStep :: proc(pool: ^TrainerVectorPool, index: int) {
 	}
 	w := env.environment.world
 	opponent := TrainingPrimaryOpponent(&env.environment, TRAIN_KINGDOM)
-	game.RLObserve(w, TRAIN_KINGDOM, opponent, &env.nextObservation, env.environment.maxTicks)
+	game.RLObserve(w, TRAIN_KINGDOM, opponent, &env.nextObservation)
 	game.RLLegalActions(w, TRAIN_KINGDOM, opponent, &env.nextLegal)
 }
 
@@ -327,7 +327,7 @@ TrainerVectorCollect :: proc(config: TrainerConfig, agent: ^TrainerAgent) -> (st
 		}
 		opponent := TrainingPrimaryOpponent(&env.environment, TRAIN_KINGDOM)
 		game.RLObserve(env.environment.world, TRAIN_KINGDOM, opponent,
-			&env.observation, env.environment.maxTicks)
+			&env.observation)
 		game.RLLegalActions(env.environment.world, TRAIN_KINGDOM, opponent, &env.legal)
 		// The first prepare consumes the "next" slot; seed it with the initial state.
 		env.nextObservation = env.observation

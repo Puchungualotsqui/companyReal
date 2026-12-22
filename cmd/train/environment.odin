@@ -185,7 +185,7 @@ TrainingLeagueAct :: proc(env: ^TrainingEnvironment) {
 	game.LearnedAssistDecision(
 		w, TRAIN_OPPONENT, &env.assistOpponent, before.capital, &before.counts)
 	observation: [game.RL_OBSERVATION_WIDTH]f32
-	game.RLEncode(w, &before, &observation, env.maxTicks)
+	game.RLEncode(w, &before, &observation)
 	legal, commands := game.RLCandidates(
 		w, TRAIN_OPPONENT, TrainingPrimaryOpponent(env, TRAIN_OPPONENT), &before)
 	action, _, actionError := nn.PolicyRuntimeAction(
@@ -285,7 +285,7 @@ TrainingRivalPotential :: proc(env: ^TrainingEnvironment, kingdom: int) -> f32 {
 		if other == kingdom || !w.kingdomUsed[other] do continue
 		snapshot := game.RLCollect(w, other, kingdom)
 		observation: [game.RL_OBSERVATION_WIDTH]f32
-		game.RLEncode(w, &snapshot, &observation, env.maxTicks)
+		game.RLEncode(w, &snapshot, &observation)
 		total += game.RLPotential(&observation, env.profile)
 		count += 1
 	}
@@ -334,7 +334,7 @@ TrainingScriptedStep :: proc(env: ^TrainingEnvironment) -> (reward: f32, termina
 	potentialBefore := TrainingRivalPotential(env, TRAIN_KINGDOM)
 	ownBefore := game.RLCollect(w, TRAIN_KINGDOM, TrainingPrimaryOpponent(env, TRAIN_KINGDOM))
 	ownObservation: [game.RL_OBSERVATION_WIDTH]f32
-	game.RLEncode(w, &ownBefore, &ownObservation, env.maxTicks)
+	game.RLEncode(w, &ownBefore, &ownObservation)
 	ownPotentialBefore := game.RLPotential(&ownObservation, env.profile)
 	for _ in 0..<TRAIN_DECISION_TICKS {
 		if game.WorldCurrentTick(w) >= u64(env.maxTicks) do break
@@ -350,7 +350,7 @@ TrainingScriptedStep :: proc(env: ^TrainingEnvironment) -> (reward: f32, termina
 	if env.truncated do reward -= env.profile.truncation
 	potentialAfter := TrainingRivalPotential(env, TRAIN_KINGDOM)
 	ownAfter := game.RLCollect(w, TRAIN_KINGDOM, TrainingPrimaryOpponent(env, TRAIN_KINGDOM))
-	game.RLEncode(w, &ownAfter, &ownObservation, env.maxTicks)
+	game.RLEncode(w, &ownAfter, &ownObservation)
 	reward += game.RLPotential(&ownObservation, env.profile)-ownPotentialBefore
 	reward += env.profile.opponent*(potentialBefore-potentialAfter)
 	return reward, env.terminated, env.truncated
@@ -365,7 +365,7 @@ TrainingStep :: proc(env: ^TrainingEnvironment, action, kingdom: int) -> (reward
 	game.LearnedAssistOrders(w, kingdom, &env.assist, TRAIN_DECISION_SECONDS)
 	game.LearnedAssistDecision(w, kingdom, &env.assist, before.capital, &before.counts)
 	observation: [game.RL_OBSERVATION_WIDTH]f32
-	game.RLEncode(w, &before, &observation, env.maxTicks)
+	game.RLEncode(w, &before, &observation)
 	potentialBefore := game.RLPotential(&observation, env.profile)
 	rivalPotentialBefore := TrainingRivalPotential(env, kingdom)
 	legal, commands := game.RLCandidates(w, kingdom, opponentKingdom, &before)
@@ -409,7 +409,7 @@ TrainingStep :: proc(env: ^TrainingEnvironment, action, kingdom: int) -> (reward
 		}
 	}
 	after := game.RLCollect(w, kingdom, TrainingPrimaryOpponent(env, kingdom))
-	game.RLEncode(w, &after, &observation, env.maxTicks)
+	game.RLEncode(w, &after, &observation)
 	rivalPotentialAfter := TrainingRivalPotential(env, kingdom)
 	reward += game.RLPotential(&observation, env.profile)-potentialBefore
 	reward += env.profile.opponent*(rivalPotentialBefore-rivalPotentialAfter)

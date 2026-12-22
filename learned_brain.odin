@@ -9,8 +9,6 @@ import nn "poseidon/nn"
 RL_POLICY_DIR :: "models"
 RL_POLICY_SUFFIX :: ".policy"
 RL_POLICY_FILE_LIMIT :: 64 * 1024 * 1024
-// Keep the training episode horizon aligned with this for the Elapsed feature.
-RL_DEPLOY_MAX_TICKS :: 4096
 
 LearnedBrain :: struct {
 	runtime: nn.PolicyRuntime(RL_MODEL_LAYERS, RL_MODEL_WIDTH, RL_MODEL_BATCH_CAPACITY),
@@ -156,6 +154,19 @@ LearnedManageOtherTowns :: proc(w: ^World, kingdom, capital: int, brain: ^AIBrai
 		}
 		AITownEconomy(w, kingdom, townSlot, &counts[townSlot], brain)
 		AITryCombatBuilding(w, kingdom, townSlot, &counts[townSlot], brain)
+		// The policy commands the capital's attack orders. Non-capital towns keep
+		// their economy and construction moving, and during a war they also send
+		// their share toward the nearest enemy town instead of sitting in garrison.
+		for other in 0..<KINGDOMS_CAPACITY {
+			if other == kingdom || other == NEUTRAL_KINGDOM do continue
+			if !KingdomAtWar(w, kingdom, other) do continue
+			targetTown := AINearestTownOf(w, other, kingdom)
+			if targetTown < 0 do continue
+			if town.attackOrders[other][targetTown] || town.orderCount >= 3 do continue
+			_ = KingdomIssueCommand(w, kingdom, CommandAttackTown{
+				town = townSlot, targetKingdom = other, targetTown = targetTown,
+			})
+		}
 	}
 }
 
@@ -196,7 +207,7 @@ LearnedControllerUpdate :: proc(w: ^World, kingdom: int, deltaTime: f32, learned
 	if snapshot.capital < 0 do return
 	LearnedAssistDecision(w, kingdom, &learned.brain, snapshot.capital, &snapshot.counts)
 	observation: [RL_OBSERVATION_WIDTH]f32
-	RLEncode(w, &snapshot, &observation, RL_DEPLOY_MAX_TICKS)
+	RLEncode(w, &snapshot, &observation)
 	legal, commands := RLCandidates(w, kingdom, opponent, &snapshot)
 	action, _, actionError := nn.PolicyRuntimeAction(&learned.runtime, observation[:], legal[:learned.actionCount], .Greedy)
 	if actionError != .None do return

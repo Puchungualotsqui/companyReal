@@ -39,8 +39,8 @@ TrainingDuelStep :: proc(env: ^TrainingEnvironment, action0, action1: int) -> (
 	game.LearnedAssistDecision(w, TRAIN_KINGDOM, &env.assist, before0.capital, &before0.counts)
 	game.LearnedAssistDecision(w, TRAIN_OPPONENT, &env.assistOpponent, before1.capital, &before1.counts)
 	observation0, observation1: [TRAIN_OBSERVATION_WIDTH]f32
-	game.RLEncode(w, &before0, &observation0, env.maxTicks)
-	game.RLEncode(w, &before1, &observation1, env.maxTicks)
+	game.RLEncode(w, &before0, &observation0)
+	game.RLEncode(w, &before1, &observation1)
 	potential0Before := game.RLPotential(&observation0, env.profile)
 	potential1Before := game.RLPotential(&observation1, env.profile)
 	legal0, commands0 := game.RLCandidates(w, TRAIN_KINGDOM, TRAIN_OPPONENT, &before0)
@@ -85,8 +85,8 @@ TrainingDuelStep :: proc(env: ^TrainingEnvironment, action0, action1: int) -> (
 
 	after0 := game.RLCollect(w, TRAIN_KINGDOM, TRAIN_OPPONENT)
 	after1 := game.RLCollect(w, TRAIN_OPPONENT, TRAIN_KINGDOM)
-	game.RLEncode(w, &after0, &observation0, env.maxTicks)
-	game.RLEncode(w, &after1, &observation1, env.maxTicks)
+	game.RLEncode(w, &after0, &observation0)
+	game.RLEncode(w, &after1, &observation1)
 	potential0After := game.RLPotential(&observation0, env.profile)
 	potential1After := game.RLPotential(&observation1, env.profile)
 	reward0 += (potential0After-potential0Before)+env.profile.opponent*(potential1Before-potential1After)
@@ -169,9 +169,9 @@ TrainerDuel :: proc(config: TrainerConfig) -> (status: int) {
 		for !terminated && !truncated {
 			observation0, observation1: [TRAIN_OBSERVATION_WIDTH]f32
 			legal0, legal1: [TRAIN_ACTION_COUNT]bool
-			game.RLObserve(environment.world, TRAIN_KINGDOM, TRAIN_OPPONENT, &observation0, environment.maxTicks)
+			game.RLObserve(environment.world, TRAIN_KINGDOM, TRAIN_OPPONENT, &observation0)
 			game.RLLegalActions(environment.world, TRAIN_KINGDOM, TRAIN_OPPONENT, &legal0)
-			game.RLObserve(environment.world, TRAIN_OPPONENT, TRAIN_KINGDOM, &observation1, environment.maxTicks)
+			game.RLObserve(environment.world, TRAIN_OPPONENT, TRAIN_KINGDOM, &observation1)
 			game.RLLegalActions(environment.world, TRAIN_OPPONENT, TRAIN_KINGDOM, &legal1)
 			action0, _, actionError0 := nn.PolicyRuntimeAction(&runtime0, observation0[:], legal0[:], .Greedy)
 			if actionError0 != .None {

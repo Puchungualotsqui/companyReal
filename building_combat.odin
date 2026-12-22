@@ -415,7 +415,8 @@ CombatBuilderDefend :: proc(w: ^World, unitSlot: int, deltaTime: f32) -> bool {
 
 	unit.cooldown = UnitDefaultCooldown(unit.type)
 	UnitAttackBurst(w, unitSlot, UnitX(w, target), UnitY(w, target))
-	UnitApplyDamage(w, target, UnitDefaultDamage(unit.type), unit.x, unit.y, .Melee)
+	UnitApplyDamage(w, target, UnitDefaultDamage(unit.type), unit.x, unit.y, .Melee,
+		DamageOrigin{kind = .Unit, kingdom = unit.kingdome, unit = UnitKindOf(unit.type)})
 	return true
 }
 

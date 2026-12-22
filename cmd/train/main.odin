@@ -553,7 +553,7 @@ TrainerEvaluateEpisodes :: proc(config: TrainerConfig, environment: ^TrainingEnv
 			observation: [TRAIN_OBSERVATION_WIDTH]f32
 			legal: [TRAIN_ACTION_COUNT]bool
 			opponent := TrainingPrimaryOpponent(environment, TRAIN_KINGDOM)
-			game.RLObserve(environment.world, TRAIN_KINGDOM, opponent, &observation, environment.maxTicks)
+			game.RLObserve(environment.world, TRAIN_KINGDOM, opponent, &observation)
 			game.RLLegalActions(environment.world, TRAIN_KINGDOM, opponent, &legal)
 			action, _, actionError := nn.PolicyRuntimeAction(runtime, observation[:], legal[:], .Greedy)
 			if actionError != .None {
@@ -777,7 +777,7 @@ TrainerRun :: proc(config: TrainerConfig) -> (status: int) {
 			observation: [TRAIN_OBSERVATION_WIDTH]f32
 			legal: [TRAIN_ACTION_COUNT]bool
 			opponent := TrainingPrimaryOpponent(&environment, TRAIN_KINGDOM)
-			game.RLObserve(environment.world, TRAIN_KINGDOM, opponent, &observation, environment.maxTicks)
+			game.RLObserve(environment.world, TRAIN_KINGDOM, opponent, &observation)
 			game.RLLegalActions(environment.world, TRAIN_KINGDOM, opponent, &legal)
 			action := nn.PPOAgentAct(&agent, observation[:], legal[:], .Stochastic)
 			if action.error != .None {
@@ -788,7 +788,7 @@ TrainerRun :: proc(config: TrainerConfig) -> (status: int) {
 			nextObservation: [TRAIN_OBSERVATION_WIDTH]f32
 			next: []f32
 			if !terminated {
-				game.RLObserve(environment.world, TRAIN_KINGDOM, opponent, &nextObservation, environment.maxTicks)
+				game.RLObserve(environment.world, TRAIN_KINGDOM, opponent, &nextObservation)
 				next = nextObservation[:]
 			}
 			observeError := nn.PPOAgentObserve(&agent, reward, terminated, truncated, next)
