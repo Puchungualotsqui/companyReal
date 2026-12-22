@@ -560,7 +560,14 @@ TerrainSpeckles :: proc(art: ^Art, variant: int, seed: u64, light, dark: rl.Colo
 // Ice and flood live outside the ground grid so the original biome is restored
 // when the effect ends. hazardTile maps a tile to its cell for O(1) lookups.
 HAZARD_CAPACITY :: 4096
-FLOOD_DROWN_DAMAGE_PER_SECOND :: d32.Value(8*d32.SCALE)
+// Drowning follows the same rule as every other environmental hit: a share of
+// the body's own maximum health. It used to be an absolute 8 hit points per
+// second, which killed a 15-hit-point villager in under two seconds while a
+// giant needed twelve, so a single flood centred on a town deleted its
+// labour force and spared its army. At six percent per second every body has
+// the same sixteen seconds to leave the water, and a flood that lasts longer
+// than that is the flood that kills.
+FLOOD_DROWN_DAMAGE_PERCENT_PER_SECOND :: 6
 
 IceStage :: enum {
 	Solid,
@@ -878,7 +885,7 @@ WorldHazardUpdate :: proc(w: ^World, deltaTime: f32) {
 		w.pathRevision += 1
 	}
 
-	for unitSlot in 0..<UNIT_CAPACITY {
+	for unitSlot in 0..<w.unitHighWater {
 		if !w.unitUsed[unitSlot] || w.units.type[unitSlot] == nil do continue
 		if UnitHiddenInside(w, unitSlot) do continue
 		unitType := w.units.type[unitSlot]
@@ -899,7 +906,13 @@ WorldHazardUpdate :: proc(w: ^World, deltaTime: f32) {
 			UnitApplyDamage(
 				w,
 				unitSlot,
-				d32.Mul(FLOOD_DROWN_DAMAGE_PER_SECOND, step),
+				d32.Mul(
+					d32.Mul(
+						UnitMaxHealth(w, unitSlot),
+						d32.FromRatio(FLOOD_DROWN_DAMAGE_PERCENT_PER_SECOND, 100),
+					),
+					step,
+				),
 				w.units.x[unitSlot],
 				w.units.y[unitSlot],
 				.Drowning,
@@ -1514,7 +1527,7 @@ WorldTerrainLavaUpdate :: proc(w: ^World, deltaTime: f32) {
 	worldWidth := int(w.maxX)
 	worldHeight := int(w.maxY)
 	if worldWidth <= 0 || worldHeight <= 0 do return
-	for unitSlot in 0..<UNIT_CAPACITY {
+	for unitSlot in 0..<w.unitHighWater {
 		if !w.unitUsed[unitSlot] || w.units.type[unitSlot] == nil do continue
 		if UnitHiddenInside(w, unitSlot) do continue
 		tileX := UnitTileX(w, unitSlot)

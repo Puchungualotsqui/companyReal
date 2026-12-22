@@ -349,9 +349,20 @@ TownBuilderConstruct :: proc(w: ^World, kingdomSlot, townSlot: int, canGrow: boo
 
 		pendingFarmlands := TownConstructionKindCount(w, kingdomSlot, townSlot, .Farmland)
 		if town.farmlands+pendingFarmlands < town.farmers {
-			if TownBuilderStartBuilding(w, kingdomSlot, townSlot, Farmland{}) {
-				startedAny = true
-				continue
+			// A charter outranks the last field. While the realm is saving for a
+			// second hall, new farmland waits unless the town is actually short
+			// of food. Farmland used to be placeable only on rich soil, so a
+			// forest town never reached this queue and kept its planks; now that
+			// any soil is arable the field queue would spend the charter forever
+			// and no realm would ever grow past one town.
+			charterSaving := KingdomFreeTownSlot(w, kingdomSlot) >= 0 &&
+				town.citizens >= TOWN_FOUNDING_MIN_CITIZENS+TOWN_FOUNDING_SETTLERS &&
+				town.wood < TownFoundingWoodCost(w, kingdomSlot)
+			if !charterSaving || town.foodShortage > d32.FromRatio(25, 100) {
+				if TownBuilderStartBuilding(w, kingdomSlot, townSlot, Farmland{}) {
+					startedAny = true
+					continue
+				}
 			}
 		}
 
@@ -1059,7 +1070,8 @@ BuildingValidTileTypeForKingdom :: proc(w: ^World, kingdom: int, bType: Building
 	if KingdomHasTech(w, kingdom, .LandReclamation) {
 		switch _ in bType {
 		case Farmland:
-			if tType == .Hill || tType == .Desert do return true
+			// Stone and sand made to bear seed, exactly as the technology says.
+			if tType == .Hill || tType == .Desert || tType == .Sand || tType == .Ash do return true
 		case TownHall, Home, Wall, Bridge, Cannon, Watchtower, ArcheryRange, MagicSchool, GiantPen, SiegeWorkshop, TurtlePen, ThievesGuild, Path, DistrictHall, BuildingOrder, Granary:
 		}
 	}

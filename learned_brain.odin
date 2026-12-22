@@ -140,7 +140,7 @@ WorldInstallLearnedBrains :: proc(w: ^World) {
 
 LearnedManageOtherTowns :: proc(w: ^World, kingdom, capital: int, brain: ^AIBrain) {
 	counts: [TOWN_CAPACITY][UnitKind]int
-	for unitSlot in 0..<UNIT_CAPACITY {
+	for unitSlot in 0..<w.unitHighWater {
 		if !w.unitUsed[unitSlot] || w.units.type[unitSlot] == nil do continue
 		if w.units.kingdome[unitSlot] != kingdom do continue
 		townSlot := w.units.town[unitSlot]

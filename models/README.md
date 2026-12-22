@@ -24,6 +24,15 @@ first batch trained on the current contract). `next/` is staging only — a
 candidate benchmarked against the current pool is either promoted into the flat
 directory or dropped.
 
+Current pool, from stage 10 (`tools/logs/stage10/RESULTS.md`): `balanced` and
+`defensive` only. Both cleared Recommendation 3 and neither is a finished
+opponent: they beat the scripted AI from a developed start (0.75 and 0.69 against
+0.44) but are at parity at 8 000 ticks and behind at 16 000 from the real start,
+because that batch trained on a 4 096-tick horizon where 88 % of episodes
+truncate. `economic` did not pass and has no incumbent. The pool is therefore a
+floor for the next gate's duels, not a release: stage 11 retrains at 12 000 ticks
+so a policy is asked to run a whole match before it is asked to win one.
+
 ## How the pool is used in game
 
 `LearnedModelPaths` sorts the scanned policies and prepends the scripted AI, so
@@ -70,9 +79,13 @@ every other kingdom is scripted. `--envs` steps several worlds in parallel;
 ## Keeping the best chunk
 
 Long runs are chunked and each chunk writes its own `next/<profile>-c<N>.policy`
-and checkpoint. Benchmark the whole `next/` directory afterwards: a later chunk
-can regress, and only the measured best chunk should be promoted, never simply
-the last one.
+and checkpoint. A later chunk can regress, so promote the measured best chunk,
+never simply the last one. `tools/gate.sh` does both steps automatically after a
+batch: it benchmarks every chunk of every profile on the real and the developed
+start, picks the best real-start chunk that does not regress the curriculum,
+duels it against the incumbent in both seat orders, reruns the scripted control,
+and only then copies a passing candidate into this directory. The verdict is
+written to `tools/logs/gate/GATE_REPORT.md`.
 
 ## Comparing candidates
 

@@ -15,7 +15,8 @@
 //
 // The row is wide on purpose: one row per match, per-kingdom 0..3 columns in a
 // fixed order, match totals afterwards, so `tools/balance_report.py` can
-// aggregate runs without guessing a schema.
+// aggregate runs without guessing a schema. Columns are written through `Row`
+// rather than a printf list so adding one cannot silently shift the rest.
 package balance
 
 import game "../.."
@@ -24,6 +25,7 @@ import "core:os"
 import "core:strconv"
 
 WORLD_WIDE :: -1
+KINGDOM_COLUMNS :: 23
 
 Options :: struct {
 	mapSize:   int,
@@ -35,6 +37,68 @@ Options :: struct {
 	sample:    int,
 	label:     string,
 	quiet:     bool,
+}
+
+// A CSV line under construction. Every value gets exactly one comma before it
+// except the first, which is why the row cannot drift out of alignment when a
+// column is added.
+Row :: struct {
+	buf:   [dynamic]u8,
+	first: bool,
+}
+
+row_init :: proc(row: ^Row) {
+	row.first = true
+}
+
+row_separator :: proc(row: ^Row) {
+	if row.first {
+		row.first = false
+		return
+	}
+	append(&row.buf, ',')
+}
+
+row_int :: proc(row: ^Row, value: int) {
+	row_separator(row)
+	buffer: [32]u8
+	text := fmt.bprintf(buffer[:], "%d", value)
+	append(&row.buf, text)
+}
+
+row_uint :: proc(row: ^Row, value: u64) {
+	row_separator(row)
+	buffer: [32]u8
+	text := fmt.bprintf(buffer[:], "%d", value)
+	append(&row.buf, text)
+}
+
+row_text :: proc(row: ^Row, text: string) {
+	row_separator(row)
+	append(&row.buf, text)
+}
+
+row_float :: proc(row: ^Row, value: f64, digits: int) {
+	row_separator(row)
+	buffer: [32]u8
+	text :=
+		digits == 1 ? fmt.bprintf(buffer[:], "%.1f", value) : fmt.bprintf(buffer[:], "%.2f", value)
+	append(&row.buf, text)
+}
+
+row_bool :: proc(row: ^Row, value: bool) {
+	row_text(row, value ? "true" : "false")
+}
+
+row_empty :: proc(row: ^Row, count: int) {
+	for _ in 0 ..< count do row_separator(row)
+}
+
+row_flush :: proc(row: ^Row) {
+	append(&row.buf, '\n')
+	fmt.print(string(row.buf[:]))
+	clear(&row.buf)
+	row.first = true
 }
 
 main :: proc() {
@@ -92,49 +156,93 @@ main :: proc() {
 	}
 
 	if !options.quiet do print_header()
-	for index in 0..<options.seeds {
+	for index in 0 ..< options.seeds {
 		seed := options.seedStart+u64(index)
 		run_match(options, seed)
 	}
 }
 
 print_header :: proc() {
-	fmt.print("label,seed,map,kingdoms,tick_limit,end_tick,game_over,winner,eliminations,")
-	fmt.print("contact_tick,wars_declared,peaces,orders_fired,max_era,")
-	fmt.print("deaths_damage,deaths_melee,deaths_projectile,deaths_area,deaths_fire,deaths_weather,deaths_drown,deaths_poison,removals_other")
-	for kingdom in 0 ..< game.KINGDOMS_CAPACITY {
-		fmt.printf(
-			",k%d_alive,k%d_elim_tick,k%d_towns_peak,k%d_towns_final,k%d_pop_peak,k%d_pop_final,k%d_era,k%d_food_peak,k%d_walls,k%d_bridges,k%d_works,k%d_sites,k%d_orders,k%d_techs,k%d_war_decl,k%d_founded,k%d_builds,k%d_units_final,k%d_wars_active",
-			kingdom,
-			kingdom,
-			kingdom,
-			kingdom,
-			kingdom,
-			kingdom,
-			kingdom,
-			kingdom,
-			kingdom,
-			kingdom,
-			kingdom,
-			kingdom,
-			kingdom,
-			kingdom,
-			kingdom,
-			kingdom,
-			kingdom,
-			kingdom,
-			kingdom,
-		)
+	row: Row
+	defer delete(row.buf)
+	row_init(&row)
+	for name in ([]string {
+		"label",
+		"seed",
+		"map",
+		"kingdoms",
+		"tick_limit",
+		"end_tick",
+		"game_over",
+		"winner",
+		"eliminations",
+		"contact_tick",
+		"wars_declared",
+		"peaces",
+		"orders_fired",
+		"max_era",
+		"deaths_damage",
+		"deaths_melee",
+		"deaths_ranged",
+		"deaths_projectile",
+		"deaths_area",
+		"deaths_fire",
+		"deaths_weather",
+		"deaths_drown",
+		"deaths_poison",
+		"removals_other",
+	}) {
+		row_text(&row, name)
 	}
-	fmt.println()
+	kingdom_names := []string {
+		"alive",
+		"elim_tick",
+		"towns_peak",
+		"towns_final",
+		"pop_peak",
+		"pop_final",
+		"era",
+		"food_peak",
+		"walls",
+		"bridges",
+		"works",
+		"sites",
+		"orders",
+		"techs",
+		"war_decl",
+		"founded",
+		"builds",
+		"units_final",
+		"hall_worst",
+		"wars_active",
+		"food_mean",
+		"food_starved",
+		"deaths",
+	}
+	for kingdom in 0 ..< game.KINGDOMS_CAPACITY {
+		for name in kingdom_names {
+			buffer: [32]u8
+			row_text(&row, fmt.bprintf(buffer[:], "k%d_%s", kingdom, name))
+		}
+	}
+	row_flush(&row)
 }
 
 KingdomPeak :: struct {
-	elimTick:   int,
-	townsPeak:  int,
-	popPeak:    int,
-	eraPeak:    int,
-	foodPeak:   f32,
+	elimTick:    int,
+	townsPeak:   int,
+	popPeak:     int,
+	eraPeak:     int,
+	foodPeak:    f32,
+	// Exposure, not just the peak: a realm that touches 100 % shortage for one
+	// sample at the founding is not the same as one that starves for a third of
+	// the match, and the peak alone cannot tell them apart.
+	foodSum:     f64,
+	foodSamples: int,
+	foodStarved: int,
+	// Lowest town-hall health fraction seen in any sample. 1 means no siege
+	// ever landed on a hall; the fraction says how close a war came.
+	hallWorst:   f32,
 }
 
 run_match :: proc(options: Options, seed: u64) {
@@ -162,6 +270,7 @@ run_match :: proc(options: Options, seed: u64) {
 	alive: [game.KINGDOMS_CAPACITY]bool
 	for kingdom in 0 ..< game.KINGDOMS_CAPACITY {
 		peak[kingdom].eraPeak = -1
+		peak[kingdom].hallWorst = 1
 		alive[kingdom] = w.kingdomUsed[kingdom]
 	}
 	contactTick := -1
@@ -181,7 +290,6 @@ run_match :: proc(options: Options, seed: u64) {
 	eliminations := 0
 	for kingdom in 0 ..< options.kingdoms {
 		if alive[kingdom] && !w.kingdomUsed[kingdom] do eliminations += 1
-		// A kingdom that lost its last town between samples still counts.
 		if !w.kingdomUsed[kingdom] && peak[kingdom].elimTick < 0 do peak[kingdom].elimTick = endTick
 	}
 
@@ -202,35 +310,37 @@ run_match :: proc(options: Options, seed: u64) {
 		maxEra = max(maxEra, peak[kingdom].eraPeak)
 	}
 
-	fmt.printf(
-		"%s,%d,%d,%d,%d,%d,%v,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d",
-		options.label,
-		seed,
-		options.mapSize,
-		options.kingdoms,
-		options.ticks,
-		endTick,
-		w.gameOver,
-		w.winnerKingdom,
-		eliminations,
-		contactTick,
-		w.warsStarted,
-		w.warsEnded,
-		ordersFired,
-		maxEra,
-		damageTotal,
-		deaths[.Melee],
-		deaths[.Projectile],
-		deaths[.Area],
-		deaths[.Fire],
-		deaths[.Weather],
-		deaths[.Drowning],
-		deaths[.Poison],
-		removalsOther,
-	)
+	row: Row
+	defer delete(row.buf)
+	row_init(&row)
+	row_text(&row, options.label)
+	row_uint(&row, seed)
+	row_int(&row, options.mapSize)
+	row_int(&row, options.kingdoms)
+	row_int(&row, options.ticks)
+	row_int(&row, endTick)
+	row_bool(&row, w.gameOver)
+	row_int(&row, w.winnerKingdom)
+	row_int(&row, eliminations)
+	row_int(&row, contactTick)
+	row_uint(&row, w.warsStarted)
+	row_uint(&row, w.warsEnded)
+	row_uint(&row, ordersFired)
+	row_int(&row, maxEra)
+	row_uint(&row, damageTotal)
+	row_uint(&row, deaths[.Melee])
+	row_uint(&row, deaths[.Ranged])
+	row_uint(&row, deaths[.Projectile])
+	row_uint(&row, deaths[.Area])
+	row_uint(&row, deaths[.Fire])
+	row_uint(&row, deaths[.Weather])
+	row_uint(&row, deaths[.Drowning])
+	row_uint(&row, deaths[.Poison])
+	row_uint(&row, removalsOther)
+
 	for kingdom in 0 ..< game.KINGDOMS_CAPACITY {
 		if kingdom >= options.kingdoms {
-			fmt.print(",,,,,,,,,,,,,,,,,,,")
+			row_empty(&row, KINGDOM_COLUMNS)
 			continue
 		}
 		townsFinal, popFinal, walls, bridges, works, sites := final_state(w, kingdom)
@@ -241,30 +351,32 @@ run_match :: proc(options: Options, seed: u64) {
 		// "eliminated at tick zero".
 		elimTick := -1
 		if aliveFlag == 0 do elimTick = peak[kingdom].elimTick
-		fmt.printf(
-			",%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d",
-			aliveFlag,
-			elimTick,
-			peak[kingdom].townsPeak,
-			townsFinal,
-			peak[kingdom].popPeak,
-			popFinal,
-			peak[kingdom].eraPeak,
-			int(peak[kingdom].foodPeak*100),
-			walls,
-			bridges,
-			works,
-			sites,
-			tally.orders,
-			card(w.kingdoms[kingdom].techs),
-			tally.wars,
-			tally.founded,
-			tally.builds,
-			final_units(w, kingdom),
-			active_wars(w, kingdom, options.kingdoms),
-		)
+		samples := max(peak[kingdom].foodSamples, 1)
+		row_int(&row, aliveFlag)
+		row_int(&row, elimTick)
+		row_int(&row, peak[kingdom].townsPeak)
+		row_int(&row, townsFinal)
+		row_int(&row, peak[kingdom].popPeak)
+		row_int(&row, popFinal)
+		row_int(&row, peak[kingdom].eraPeak)
+		row_int(&row, int(peak[kingdom].foodPeak*100))
+		row_int(&row, walls)
+		row_int(&row, bridges)
+		row_int(&row, works)
+		row_int(&row, sites)
+		row_uint(&row, tally.orders)
+		row_int(&row, card(w.kingdoms[kingdom].techs))
+		row_uint(&row, tally.wars)
+		row_uint(&row, tally.founded)
+		row_uint(&row, tally.builds)
+		row_int(&row, final_units(w, kingdom))
+		row_int(&row, int(peak[kingdom].hallWorst*100))
+		row_int(&row, active_wars(w, kingdom, options.kingdoms))
+		row_float(&row, peak[kingdom].foodSum/f64(samples), 1)
+		row_float(&row, 100*f64(peak[kingdom].foodStarved)/f64(samples), 1)
+		row_int(&row, kingdom_deaths(w, kingdom))
 	}
-	fmt.println()
+	row_flush(&row)
 }
 
 first_contact :: proc(w: ^game.World, kingdoms: int) -> bool {
@@ -300,10 +412,21 @@ sample_world :: proc(
 			era := game.TownEra(w, kingdom, townSlot)
 			peak[kingdom].eraPeak = max(peak[kingdom].eraPeak, era)
 			food = max(food, game.PositionToF32(town.foodShortage))
+			hallSlot := town.hallSlot
+			if hallSlot >= 0 && hallSlot < game.BUILDING_CAPACITY && w.buildingUsed[hallSlot] {
+				maximum := game.BuildingMaxHealth(w, hallSlot)
+				if maximum > 0 {
+					share := f32(w.buildings.health[hallSlot])/f32(maximum)
+					peak[kingdom].hallWorst = min(peak[kingdom].hallWorst, share)
+				}
+			}
 		}
 		peak[kingdom].townsPeak = max(peak[kingdom].townsPeak, towns)
 		peak[kingdom].popPeak = max(peak[kingdom].popPeak, population)
 		peak[kingdom].foodPeak = max(peak[kingdom].foodPeak, food)
+		peak[kingdom].foodSum += f64(food)
+		peak[kingdom].foodSamples += 1
+		if food >= 0.9 do peak[kingdom].foodStarved += 1
 	}
 }
 
@@ -326,6 +449,13 @@ final_state :: proc(w: ^game.World, kingdom: int) -> (towns, population, walls, 
 		if w.combatSiteUsed[siteSlot] && w.combatSites.kingdom[siteSlot] == kingdom do sites += 1
 	}
 	return
+}
+
+// Killed units, by kingdom, summed over the damage kinds.
+kingdom_deaths :: proc(w: ^game.World, kingdom: int) -> int {
+	total := 0
+	for kind in game.DamageKind do total += int(w.unitDeaths[kingdom][kind])
+	return total
 }
 
 // Wars standing at the final tick. The command tally only sees declarations

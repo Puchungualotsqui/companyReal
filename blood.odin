@@ -99,6 +99,10 @@ DamageKind :: enum {
 	Melee,
 	Projectile,
 	Area,
+	// A single-target hit from a ranged unit (bow, sling). Kept apart from
+	// Melee so a balance pass can see what archery is actually doing; before
+	// this every arrow was counted as a sword.
+	Ranged,
 	Fire,
 	Drowning,
 	Poison,
@@ -770,7 +774,7 @@ UnitApplyDamageNow :: proc(
 				tint = rl.Color{255, 255, 255, 255},
 			})
 		}
-	case .Melee, .Projectile, .Area:
+	case .Melee, .Projectile, .Area, .Ranged:
 		// Effects still animate in f32; health stays exact in Q16.16.
 		damageF := PositionToF32(damage)
 		BloodHit(w, x, y, dirX, dirY, damageF, type)

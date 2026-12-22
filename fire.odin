@@ -446,7 +446,7 @@ FireIgniteUnits :: proc(w: ^World, fireSlot: int, deltaTime: f32) {
 FireDamageBurningUnits :: proc(w: ^World, deltaTime: f32) {
 	if w.unitsBurning == 0 do return
 	step := PositionFromF32(deltaTime)
-	for unitSlot in 0 ..< UNIT_CAPACITY {
+	for unitSlot in 0 ..< w.unitHighWater {
 		if !w.unitUsed[unitSlot] do continue
 		if w.units.burning[unitSlot] <= d32.ZERO do continue
 		w.units.burning[unitSlot] = max(d32.Sub(w.units.burning[unitSlot], step), d32.ZERO)
@@ -536,7 +536,7 @@ WorldGasCloudUpdate :: proc(w: ^World, deltaTime: f32) {
 		radiusRaw := i64(d32.Raw(radius))
 		radiusSquared := u64(radiusRaw*radiusRaw)
 
-		for unitSlot in 0..<UNIT_CAPACITY {
+		for unitSlot in 0..<w.unitHighWater {
 			if !w.unitUsed[unitSlot] || w.units.type[unitSlot] == nil do continue
 			if UnitHiddenInside(w, unitSlot) do continue
 			distanceSquared, valid := d32.WrappedDistanceSquared(
@@ -578,7 +578,7 @@ WorldGasCloudUpdate :: proc(w: ^World, deltaTime: f32) {
 		}
 	}
 
-	for unitSlot in 0..<UNIT_CAPACITY {
+	for unitSlot in 0..<w.unitHighWater {
 		if !w.unitUsed[unitSlot] || w.units.type[unitSlot] == nil do continue
 		if w.units.poisonRemaining[unitSlot] <= d32.ZERO {
 			w.units.effects[unitSlot][.Poisoned] = false

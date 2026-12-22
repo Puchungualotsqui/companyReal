@@ -412,7 +412,7 @@ IndependentTownDefeat :: proc(w: ^World, townSlot, destroyer: int) {
 	town := &w.kingdoms[NEUTRAL_KINGDOM].towns[townSlot]
 	townX, townY := town.x, town.y
 
-	for unitSlot in 0..<UNIT_CAPACITY {
+	for unitSlot in 0..<w.unitHighWater {
 		if !w.unitUsed[unitSlot] do continue
 		if w.units[unitSlot].kingdome != NEUTRAL_KINGDOM ||
 			w.units[unitSlot].town != townSlot {
@@ -1011,7 +1011,7 @@ TownUnitUnlocked :: proc(w: ^World, kingdomSlot, townSlot: int, kind: UnitKind) 
 TownUnitCount :: proc(w: ^World, kingdomSlot, townSlot: int, kind: UnitKind) -> int {
 	if !WorldTownExists(w, kingdomSlot, townSlot) do return 0
 	count := 0
-	for unitSlot in 0..<UNIT_CAPACITY {
+	for unitSlot in 0..<w.unitHighWater {
 		if !w.unitUsed[unitSlot] do continue
 		if w.units[unitSlot].kingdome != kingdomSlot || w.units[unitSlot].town != townSlot {
 			continue
@@ -1026,7 +1026,7 @@ TownUnitCount :: proc(w: ^World, kingdomSlot, townSlot: int, kind: UnitKind) -> 
 TownTakeVillagers :: proc(w: ^World, kingdomSlot, townSlot, count: int) -> int {
 	taken := 0
 	for pass in 0..<2 {
-		for unitSlot in 0..<UNIT_CAPACITY {
+		for unitSlot in 0..<w.unitHighWater {
 			if taken >= count do return taken
 			if !w.unitUsed[unitSlot] do continue
 			unit := &w.units[unitSlot]
@@ -1071,7 +1071,7 @@ TownRemoveConversion :: proc(w: ^World, kingdomSlot, townSlot: int, from, to: Un
 		if job.from != from || job.to != to do continue
 		removed := min(count, max(0, job.remaining-job.assigned))
 		job.remaining -= removed
-		for unitSlot in 0..<UNIT_CAPACITY {
+		for unitSlot in 0..<w.unitHighWater {
 			if removed >= count do break
 			if !w.unitUsed[unitSlot] do continue
 			unit := &w.units[unitSlot]
@@ -1269,7 +1269,7 @@ TownFuse :: proc(
 		}
 	}
 
-	for unitSlot in 0..<UNIT_CAPACITY {
+	for unitSlot in 0..<w.unitHighWater {
 		if !w.unitUsed[unitSlot] do continue
 		if w.units[unitSlot].kingdome != kingdomSlot || w.units[unitSlot].town != guestSlot {
 			continue
@@ -1852,7 +1852,7 @@ KingdomAbsorb :: proc(w: ^World, defeated, destroyer, capitalTown, capitalBuildi
 		w.kingdoms[destroyer].townUsed[newSlot] = true
 	}
 
-	for unitSlot in 0..<UNIT_CAPACITY {
+	for unitSlot in 0..<w.unitHighWater {
 		if !w.unitUsed[unitSlot] || w.units[unitSlot].kingdome != defeated do continue
 		oldTown := w.units[unitSlot].town
 		UnitResetState(w, unitSlot)

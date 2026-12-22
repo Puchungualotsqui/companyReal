@@ -428,7 +428,12 @@ BuildingValidTileType :: proc(bType: BuildingType, tType: TileType) -> bool {
 		return TileIsWater(tType)
 
 	case Farmland:
-		return TILE_DEFS[tType].food >= d32.HALF
+		// A field needs soil, not a lawn. Forest, steppe and marsh are arable
+		// ground; the old half-food gate left them out, so a capital ringed by
+		// forest could not place a single farmland and starved at 100 % for the
+		// whole match. Output still scales with fertility, so plains and
+		// grassland remain the best farmland in the game.
+		return TILE_DEFS[tType].food >= d32.FromRatio(25, 100)
 
 	case TownHall, Home, Wall, Cannon, Watchtower, ArcheryRange, MagicSchool, GiantPen, SiegeWorkshop, TurtlePen, ThievesGuild, Path, DistrictHall, Granary:
 		return TILE_DEFS[tType].buildable
@@ -1013,6 +1018,26 @@ UnitDefaultDamage :: proc(type: UnitType) -> d32.Value {
 		return d32.FromInt(20)
 	case Explorer:
 		return d32.ZERO
+	}
+	unreachable()
+}
+
+// Stone does not care how sharp a sword is. A catapult throws a rock at a wall,
+// a giant swings a tree, a mage cracks masonry; a knight is built to fight
+// bodies. Building damage is scaled by kind, so a walled town needs the siege
+// line to fall and the siege line has a job no other unit does.
+UnitSiegeDamageMultiplier :: proc(type: UnitType) -> d32.Value {
+	switch _ in type {
+	case Catapult:
+		return d32.FromRatio(250, 100)
+	case Giant:
+		return d32.FromRatio(200, 100)
+	case Mage:
+		return d32.FromRatio(150, 100)
+	case Turtle:
+		return d32.FromRatio(125, 100)
+	case Knight, Archer, Rogue, CombatBuilder, Villager, Builder, WaterCollector, Farmer, Explorer:
+		return d32.ONE
 	}
 	unreachable()
 }

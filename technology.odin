@@ -191,7 +191,7 @@ KingdomUnlockTech :: proc(w: ^World, kingdom: int, tech: CrownTech) -> bool {
 
 	switch tech {
 	case .Armory:
-		for slot in 0..<UNIT_CAPACITY {
+		for slot in 0..<w.unitHighWater {
 			if !w.unitUsed[slot] || w.units.kingdome[slot] != kingdom do continue
 			if UnitIsWarrior(w.units.type[slot]) {
 				w.units.health[slot] = d32.Mul(w.units.health[slot], d32.FromRatio(115, 100))

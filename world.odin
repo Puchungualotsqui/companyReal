@@ -21,6 +21,13 @@ World :: struct {
 	unitUsed: [UNIT_CAPACITY]bool,
 	unitCount: int,
 	unitFreeHint: int,
+	// Highest slot ever handed out, so a scan of live units costs what the
+	// realm owns instead of the 500 000-slot capacity. Slots are only ever
+	// freed by despawn, so every used slot stays below this mark.
+	unitHighWater: int,
+	// Per-tick cache for the learned contract's placement searches. Derived
+	// state: recomputed from the world, never hashed, never saved.
+	rlCache: RLCandidateCache,
 	// One tick of unit simulation can run on every core. These guard the few
 	// shared mutations that cannot be split by unit slot.
 	unitMutex:    RecursiveLock, // Damage, construction work, type changes
@@ -163,6 +170,8 @@ WorldInit :: proc(w: ^World, maxX, maxY, kingdoms: uint, settings: WorldGenerati
 	w.generationKind = settings.kind
 	w.unitCount = 0
 	w.unitFreeHint = 0
+	w.unitHighWater = 0
+	w.rlCache = {}
 	w.commandTally = {}
 	w.unitDeaths = {}
 	w.unitRemovals = {}
@@ -350,6 +359,7 @@ UnitSpawn :: proc(w: ^World, type: UnitType, x, y: d32.Value, kingdomSlot, townS
 	}
 	w.unitCount += 1
 	w.unitFreeHint = i+1
+	if i+1 > w.unitHighWater do w.unitHighWater = i+1
 	w.units.x[i] = x
 	w.units.y[i] = y
 	w.units.previousX[i] = x

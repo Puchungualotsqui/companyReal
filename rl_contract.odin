@@ -261,7 +261,7 @@ RLCollect :: proc(w: ^World, kingdom, opponentKingdom: int) -> RLSnapshot {
 	capital := w.kingdoms[kingdom].capitalSlot
 	if !WorldTownExists(w, kingdom, capital) do return snapshot
 	snapshot.capital = capital
-	for unitSlot in 0..<UNIT_CAPACITY {
+	for unitSlot in 0..<w.unitHighWater {
 		if !w.unitUsed[unitSlot] || w.units.type[unitSlot] == nil do continue
 		if w.units.kingdome[unitSlot] != kingdom || w.units.town[unitSlot] != capital do continue
 		kind := UnitKindOf(w.units.type[unitSlot])
@@ -370,6 +370,46 @@ RLFoundTownTarget :: proc(w: ^World, kingdom: int) -> (townSlot, x, y: int, ok: 
 	return -1, 0, 0, false
 }
 
+// The placement half of the mask is the expensive half: a bridge asks for a
+// breadth-first search over the coastline, a wall asks for the threat direction
+// and a ring, and a founding site asks for reachability. Both the sampler and
+// the dispatcher build the same mask inside one decision, on the same tick, so
+// the searches are cached per tick and kingdom: the second caller pays nothing
+// and sees exactly the state the first one judged.
+RLCandidateCache :: struct {
+	tick:     u64,
+	kingdom:  int,
+	town:     int,
+	valid:    bool,
+	bridgeX,  bridgeY: int,
+	bridgeOk: bool,
+	wallX,    wallY: int,
+	wallOk:   bool,
+	workKind: BuildingKind,
+	workX,    workY: int,
+	workOk:   bool,
+	foundTown, foundX, foundY: int,
+	foundOk: bool,
+}
+
+RLCandidateCacheFresh :: proc(cache: ^RLCandidateCache, w: ^World, kingdom, town: int) -> bool {
+	if cache == nil || !cache.valid do return false
+	return cache.tick == WorldCurrentTick(w) && cache.kingdom == kingdom && cache.town == town
+}
+
+RLCandidateCacheFill :: proc(cache: ^RLCandidateCache, w: ^World, kingdom, town: int, snapshot: ^RLSnapshot) {
+	cache^ = RLCandidateCache{tick = WorldCurrentTick(w), kingdom = kingdom, town = town, valid = true}
+	cache.foundTown, cache.foundX, cache.foundY, cache.foundOk = RLFoundTownTarget(w, kingdom)
+	if snapshot.counts[.CombatBuilder] > 0 {
+		cache.bridgeX, cache.bridgeY, cache.bridgeOk = AIBridgePlacement(w, kingdom, town)
+		cache.wallX, cache.wallY, cache.wallOk = AIWallTarget(w, kingdom, town)
+		if kind, wanted := AICombatBuildingChoice(w, kingdom, town); wanted {
+			cache.workKind = kind
+			cache.workX, cache.workY, cache.workOk = AICombatWorkSite(w, kingdom, town, kind)
+		}
+	}
+}
+
 // The same candidate construction is used for the mask and for dispatch, so a
 // policy index never becomes an unchecked target or enum value.
 RLCandidates :: proc(w: ^World, kingdom, opponentKingdom: int, snapshot: ^RLSnapshot) -> (
@@ -386,7 +426,11 @@ RLCandidates :: proc(w: ^World, kingdom, opponentKingdom: int, snapshot: ^RLSnap
 			town = capital, from = conversion.from, to = conversion.to, count = 1,
 		}
 	}
-	foundTown, foundX, foundY, foundOk := RLFoundTownTarget(w, kingdom)
+	cache := &w.rlCache
+	if !RLCandidateCacheFresh(cache, w, kingdom, capital) {
+		RLCandidateCacheFill(cache, w, kingdom, capital, snapshot)
+	}
+	foundTown, foundX, foundY, foundOk := cache.foundTown, cache.foundX, cache.foundY, cache.foundOk
 	if foundOk {
 		legal[int(RLAction.FoundTown)] = true
 		commands[int(RLAction.FoundTown)] = CommandFoundTown{town = foundTown, x = foundX, y = foundY}
@@ -436,24 +480,22 @@ RLCandidates :: proc(w: ^World, kingdom, opponentKingdom: int, snapshot: ^RLSnap
 	// bridges, walls and works the way the game means them to be built: the policy
 	// chooses the kind and the moment, the helper chooses the tile.
 	if snapshot.counts[.CombatBuilder] > 0 {
-		if bridgeX, bridgeY, bridgeOk := AIBridgePlacement(w, kingdom, capital); bridgeOk {
+		if bridgeX, bridgeY, bridgeOk := cache.bridgeX, cache.bridgeY, cache.bridgeOk; bridgeOk {
 			legal[int(RLAction.BuildBridge)] = true
 			commands[int(RLAction.BuildBridge)] = CommandBuildCombat{
 				town = capital, kind = .Bridge, x = bridgeX, y = bridgeY,
 			}
 		}
-		if wallX, wallY, wallOk := AIWallTarget(w, kingdom, capital); wallOk {
+		if wallX, wallY, wallOk := cache.wallX, cache.wallY, cache.wallOk; wallOk {
 			legal[int(RLAction.BuildWall)] = true
 			commands[int(RLAction.BuildWall)] = CommandBuildCombat{
 				town = capital, kind = .Wall, x = wallX, y = wallY,
 			}
 		}
-		if kind, wanted := AICombatBuildingChoice(w, kingdom, capital); wanted {
-			if workX, workY, workOk := AICombatWorkSite(w, kingdom, capital, kind); workOk {
-				legal[int(RLAction.BuildWork)] = true
-				commands[int(RLAction.BuildWork)] = CommandBuildCombat{
-					town = capital, kind = kind, x = workX, y = workY,
-				}
+		if cache.workOk {
+			legal[int(RLAction.BuildWork)] = true
+			commands[int(RLAction.BuildWork)] = CommandBuildCombat{
+				town = capital, kind = cache.workKind, x = cache.workX, y = cache.workY,
 			}
 		}
 	}

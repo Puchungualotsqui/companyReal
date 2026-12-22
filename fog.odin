@@ -536,7 +536,7 @@ FogUpdate :: proc(w: ^World) {
 	isNight := WorldIsNight(w)
 
 	fogStamp := ProfilerBegin("Fog:Units")
-	for unitSlot in 0..<UNIT_CAPACITY {
+	for unitSlot in 0..<w.unitHighWater {
 		if !w.unitUsed[unitSlot] || w.units[unitSlot].type == nil || UnitHiddenInside(w, unitSlot) do continue
 		kingdom := w.units[unitSlot].kingdome
 		if kingdom < 0 || kingdom >= KINGDOMS_CAPACITY || !w.kingdomUsed[kingdom] do continue
@@ -688,7 +688,7 @@ FogUpdate :: proc(w: ^World) {
 
 	fogStamp = ProfilerBegin("Fog:Enemies")
 	visibleEnemy: [KINGDOMS_CAPACITY]bool
-	for unitSlot in 0..<UNIT_CAPACITY {
+	for unitSlot in 0..<w.unitHighWater {
 		if !w.unitUsed[unitSlot] || w.units[unitSlot].type == nil || UnitHiddenInside(w, unitSlot) do continue
 		kingdomSlot := w.units[unitSlot].kingdome
 		if kingdomSlot < 0 || kingdomSlot >= KINGDOMS_CAPACITY || kingdomSlot == observer {

@@ -239,7 +239,7 @@ TownUnitOrder :: proc(w: ^World, unitSlot: int) -> WarriorOrder {
 	// had marched to.
 	if kind == .CombatBuilder do return WarriorGarrison{}
 	rank, total := 0, 0
-	for slot in 0..<UNIT_CAPACITY {
+	for slot in 0..<w.unitHighWater {
 		if !w.unitUsed[slot] do continue
 		other := &w.units[slot]
 		if other.kingdome != unit.kingdome || other.town != unit.town do continue
@@ -757,7 +757,7 @@ WorldMeleeSeparation :: proc(w: ^World) {
 	maxPush := i64(d32.Raw(MELEE_SEPARATION_MAX_PUSH))
 	bodyGap := i64(d32.Raw(UNIT_BODY_GAP))
 
-	for slot in 0 ..< UNIT_CAPACITY {
+	for slot in 0 ..< w.unitHighWater {
 		if !w.unitUsed[slot] do continue
 		unit := &w.units[slot]
 		if unit.type == nil || !UnitIsMelee(unit.type) do continue
@@ -883,7 +883,13 @@ WarriorSwing :: proc(w: ^World, unitSlot: int, state: ^StateWarrior) {
 			WarriorAreaUnitDamage(w, unitSlot, state, impactX, impactY, areaRadius, damage)
 			WorldDecorationAreaDamage(w, impactX, impactY, areaRadius, damage)
 		} else {
-			UnitApplyDamage(w, target.slot, damage, unit.x, unit.y, .Melee)
+			hitKind := DamageKind.Melee
+			switch UnitKindOf(unit.type) {
+			case .Archer, .Turtle:
+				hitKind = .Ranged
+			case .Villager, .Builder, .CombatBuilder, .WaterCollector, .Farmer, .Knight, .Mage, .Giant, .Catapult, .Rogue, .Explorer:
+			}
+			UnitApplyDamage(w, target.slot, damage, unit.x, unit.y, hitKind)
 		}
 	case TargetBuilding:
 		if target.slot < 0 || target.slot >= BUILDING_CAPACITY || !w.buildingUsed[target.slot] {
@@ -913,8 +919,11 @@ WarriorSwing :: proc(w: ^World, unitSlot: int, state: ^StateWarrior) {
 		UnitAttackBurst(w, unitSlot, impactF32X, impactF32Y)
 		BuildingHitBurst(w, target.slot, impactF32X, impactF32Y)
 		buildingDamage := d32.Mul(
-			damage,
-			KingdomTechSiegeDamageMultiplier(w, unit.kingdome, UnitKindOf(unit.type)),
+			d32.Mul(
+				damage,
+				KingdomTechSiegeDamageMultiplier(w, unit.kingdome, UnitKindOf(unit.type)),
+			),
+			UnitSiegeDamageMultiplier(unit.type),
 		)
 		w.buildings[target.slot].health = d32.Sub(w.buildings[target.slot].health, buildingDamage)
 		if w.buildings[target.slot].health <= d32.ZERO {

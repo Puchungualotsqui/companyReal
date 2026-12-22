@@ -1367,7 +1367,7 @@ WorldRenderTechOverlays :: proc(
 		}
 	}
 
-	for slot in 0..<UNIT_CAPACITY {
+	for slot in 0..<w.unitHighWater {
 		if !w.unitUsed[slot] || w.units.type[slot] == nil || UnitHiddenInside(w, slot) do continue
 		x, y := UnitRenderPosition(w, slot)
 		if x < minX || x > maxX || y < minY || y > maxY do continue

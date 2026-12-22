@@ -398,7 +398,7 @@ WorldWeatherUpdate :: proc(w: ^World, deltaTime: f32) {
 		w.weather.kind == .Sandstorm)
 	eventBlizzard := w.environment.phase == .Active && w.environment.kind == .Blizzard
 
-	for unitSlot in 0..<UNIT_CAPACITY {
+	for unitSlot in 0..<w.unitHighWater {
 		if !w.unitUsed[unitSlot] || w.units.type[unitSlot] == nil do continue
 		hidden := UnitHiddenInside(w, unitSlot)
 		w.units.effects[unitSlot][.Wet] = wet && !hidden
@@ -1946,7 +1946,7 @@ WorldHousingUpdate :: proc(w: ^World) {
 		remaining[building.kingdom][building.town] += 1
 	}
 
-	for slot in 0..<UNIT_CAPACITY {
+	for slot in 0..<w.unitHighWater {
 		if !w.unitUsed[slot] do continue
 		unit := &w.units[slot]
 		eligible := false
@@ -1977,7 +1977,7 @@ WorldHousingUpdate :: proc(w: ^World) {
 		nextHome[home] = freeHome[building.kingdom][building.town]
 		freeHome[building.kingdom][building.town] = home
 	}
-	for slot in 0..<UNIT_CAPACITY {
+	for slot in 0..<w.unitHighWater {
 		if !w.unitUsed[slot] || UnitHome(w, slot) >= 0 do continue
 		unit := &w.units[slot]
 		if !WorldTownExists(w, unit.kingdome, unit.town) do continue
@@ -2015,7 +2015,7 @@ WorldHousingUpdate :: proc(w: ^World) {
 // Assigns idle units to queued conversions. Runs once per simulation step over
 // all units, so the cost stays linear in the number of units rather than towns.
 WorldConversionAssign :: proc(w: ^World) {
-	for unitSlot in 0..<UNIT_CAPACITY {
+	for unitSlot in 0..<w.unitHighWater {
 		if !w.unitUsed[unitSlot] do continue
 		unit := &w.units[unitSlot]
 		if _, converting := unit.state.(StateConverting); converting do continue

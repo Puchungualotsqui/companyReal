@@ -15,9 +15,18 @@ AI_DIPLOMACY_MIN :: d32.Value(22*d32.SCALE)
 AI_DIPLOMACY_MAX :: d32.Value(46*d32.SCALE)
 AI_EXPAND_MIN :: d32.Value(9*d32.SCALE)
 AI_EXPAND_MAX :: d32.Value(20*d32.SCALE)
-AI_ATTACK_GRACE_SECONDS :: 45
-AI_WAR_COMMIT_SECONDS :: 75
-AI_TRUCE_SECONDS :: 90
+// A realm gets a stretch of quiet to raise its first halls and fields before the
+// map turns hostile. Ninety seconds of grace let the first war land while the
+// capitals were still villages, so most matches were decided before any realm
+// reached its third era.
+AI_ATTACK_GRACE_SECONDS :: 150
+AI_WAR_COMMIT_SECONDS :: 150
+AI_TRUCE_SECONDS :: 180
+// A war is not a single skirmish. Without a floor, a cautious realm sues for
+// peace as soon as the commit window closes, so wars lasted about ninety
+// seconds, fewer than the time a column needs to reach and storm a hall. Every
+// match then churned through thirty wars and none of them decided anything.
+AI_WAR_MIN_SECONDS :: 240
 // An explorer only leaves once the town can spare the hands. Below this the
 // scouts would starve the food and wood economy they are meant to protect.
 AI_EXPLORER_MIN_CITIZENS :: 8
@@ -126,7 +135,7 @@ AIControllerUpdate :: proc(w: ^World, kingdom: int, deltaTime: f32, brain: ^AIBr
 
 AIDecide :: proc(w: ^World, kingdom: int, brain: ^AIBrain) {
 	counts: [TOWN_CAPACITY][UnitKind]int
-	for unitSlot in 0 ..< UNIT_CAPACITY {
+	for unitSlot in 0 ..< w.unitHighWater {
 		if !w.unitUsed[unitSlot] || w.units[unitSlot].type == nil do continue
 		if w.units[unitSlot].kingdome != kingdom do continue
 		townSlot := w.units[unitSlot].town
@@ -386,7 +395,7 @@ AIHostileCluster :: proc(w: ^World, kingdom: int) -> (x, y: d32.Value, found: bo
 	spanRaw := i64(AI_ORDER_CLUSTER_SPAN)*d32.SCALE
 	spanSquared := u64(spanRaw) * u64(spanRaw)
 	best := 0
-	for unitSlot in 0 ..< UNIT_CAPACITY {
+	for unitSlot in 0 ..< w.unitHighWater {
 		if !w.unitUsed[unitSlot] || w.units[unitSlot].type == nil do continue
 		other := w.units[unitSlot].kingdome
 		if other == kingdom || other == NEUTRAL_KINGDOM do continue
@@ -394,7 +403,7 @@ AIHostileCluster :: proc(w: ^World, kingdom: int) -> (x, y: d32.Value, found: bo
 		if UnitHiddenInside(w, unitSlot) do continue
 		if !AIKindIsWarrior(UnitKindOf(w.units[unitSlot].type)) do continue
 		count := 0
-		for neighbour in 0 ..< UNIT_CAPACITY {
+		for neighbour in 0 ..< w.unitHighWater {
 			if !w.unitUsed[neighbour] || w.units[neighbour].type == nil do continue
 			if w.units[neighbour].kingdome != other do continue
 			if UnitHiddenInside(w, neighbour) do continue
@@ -454,7 +463,7 @@ AIOrderHazardClear :: proc(w: ^World, kingdom: int, x, y: d32.Value, radius: d32
 	worldHeightRaw := i64(w.maxY)*d32.SCALE
 	radiusRaw := i64(d32.Raw(radius))
 	radiusSquared := u64(radiusRaw)*u64(radiusRaw)
-	for unitSlot in 0 ..< UNIT_CAPACITY {
+	for unitSlot in 0 ..< w.unitHighWater {
 		if !w.unitUsed[unitSlot] || w.units[unitSlot].type == nil do continue
 		if w.units[unitSlot].kingdome != kingdom do continue
 		if UnitHiddenInside(w, unitSlot) do continue
@@ -1124,7 +1133,7 @@ AIWallTarget :: proc(w: ^World, kingdom, townSlot: int) -> (x, y: int, ok: bool)
 	threatX, threatY := 0, 0
 	threatSquared: i64
 	threatFound := false
-	for unitSlot in 0 ..< UNIT_CAPACITY {
+	for unitSlot in 0 ..< w.unitHighWater {
 		if !w.unitUsed[unitSlot] || w.units[unitSlot].type == nil do continue
 		other := w.units[unitSlot].kingdome
 		if other == kingdom || other == NEUTRAL_KINGDOM do continue
@@ -1259,7 +1268,7 @@ AITownCount :: proc(w: ^World, kingdom: int) -> int {
 
 AIMilitaryCount :: proc(w: ^World, kingdom: int) -> int {
 	count := 0
-	for unitSlot in 0 ..< UNIT_CAPACITY {
+	for unitSlot in 0 ..< w.unitHighWater {
 		if !w.unitUsed[unitSlot] || w.units[unitSlot].type == nil do continue
 		if w.units[unitSlot].kingdome != kingdom do continue
 		if AIKindIsWarrior(UnitKindOf(w.units[unitSlot].type)) do count += 1
@@ -1440,8 +1449,11 @@ AIDiplomacy :: proc(w: ^World, kingdom: int, brain: ^AIBrain) {
 		}
 	}
 
-	// A losing or cautious kingdom sues for peace.
+	// A losing or cautious kingdom sues for peace, but only once the war has had
+	// time to mean something and the attacker has had its march.
 	if warCount > 0 && bestWarEnemy >= 0 && WorldCurrentTick(w) > brain.warCommitUntilTick &&
+		WorldCurrentTick(w) >= w.kingdoms[kingdom].warStartTick[bestWarEnemy]+
+			u64(AI_WAR_MIN_SECONDS/TOWN_SIMULATION_STEP) &&
 		(brain.aggression < 550_000 || ownMilitary*2 < AIMilitaryCount(w, bestWarEnemy)) {
 		roll := AIRandomQ(w, kingdom, 307)
 		if roll < 350_000 {
