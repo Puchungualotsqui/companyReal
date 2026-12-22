@@ -2,6 +2,10 @@ tools/
 
 companiaReal.exe
 companiaReal
+companiaReal_demo.exe
+companiaReal_demo
+steam_api64.dll
+libsteam_api.so
 art_test.exe
 build_log.txt
 out.txt
