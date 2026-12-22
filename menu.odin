@@ -18,6 +18,13 @@ MenuOverlayPage :: enum {
 	Controls,
 }
 
+MenuScrollState :: struct {
+	row:   int,
+	drag:  bool,
+	grab:  f32,
+	wheel: f32,
+}
+
 MenuState :: struct {
 	focus:           int,
 	confirm:         MenuConfirm,
@@ -28,6 +35,8 @@ MenuState :: struct {
 	achievementScrollDrag:  bool,
 	achievementScrollGrab:  f32,
 	achievementScrollWheel: f32,
+	languageSelectScroll:   MenuScrollState,
+	languageScroll:         MenuScrollState,
 	lobbyFilter:     int, // 0 all, otherwise APP_MAP_SIZES index+1
 	lobbyHideFull:   bool,
 	selectedLobby:   int,
@@ -346,6 +355,97 @@ MenuHoverFocus :: proc(rect: rl.Rectangle, index: int, focus: ^int) {
 	}
 }
 
+MenuScrollbar :: struct {
+	track:     rl.Rectangle,
+	thumb:     rl.Rectangle,
+	hitTrack:  rl.Rectangle,
+	maxScroll: int,
+	ok:        bool,
+}
+
+MenuScrollbarCompute :: proc(
+	track: rl.Rectangle,
+	rowsTotal, visibleRows, scrollRow: int,
+) -> MenuScrollbar {
+	result: MenuScrollbar
+	if rowsTotal <= visibleRows || rowsTotal <= 0 do return result
+	s := MenuScale()
+	result.track = track
+	result.hitTrack = rl.Rectangle{track.x-6*s, track.y, track.width+12*s, track.height}
+	result.maxScroll = rowsTotal-visibleRows
+	progress: f32 = 0
+	if result.maxScroll > 0 do progress = clamp(f32(scrollRow)/f32(result.maxScroll), 0, 1)
+	thumbH := max(24*s, track.height*f32(visibleRows)/f32(rowsTotal))
+	result.thumb = rl.Rectangle{
+		track.x,
+		track.y+(track.height-thumbH)*progress,
+		track.width,
+		thumbH,
+	}
+	result.ok = true
+	return result
+}
+
+MenuScrollbarThumbToRow :: proc(scrollbar: MenuScrollbar, thumbTop: f32) -> int {
+	if !scrollbar.ok || scrollbar.maxScroll <= 0 do return 0
+	span := scrollbar.track.height-scrollbar.thumb.height
+	if span <= 0 do return 0
+	progress := clamp((thumbTop-scrollbar.track.y)/span, 0, 1)
+	return clamp(int(progress*f32(scrollbar.maxScroll)+0.5), 0, scrollbar.maxScroll)
+}
+
+MenuScrollUpdate :: proc(
+	scroll: ^MenuScrollState,
+	scrollbar: MenuScrollbar,
+	mouse: rl.Vector2,
+	hoverRect: rl.Rectangle,
+	maxScroll: int,
+) {
+	if scrollbar.ok {
+		if !InputMouseDown(.LEFT) do scroll.drag = false
+		if InputMousePressed(.LEFT) && rl.CheckCollisionPointRec(mouse, scrollbar.hitTrack) {
+			scroll.drag = true
+			if rl.CheckCollisionPointRec(mouse, scrollbar.thumb) {
+				scroll.grab = mouse.y-scrollbar.thumb.y
+			} else {
+				scroll.grab = scrollbar.thumb.height*0.5
+			}
+		}
+		if scroll.drag && InputMouseDown(.LEFT) {
+			scroll.row = MenuScrollbarThumbToRow(scrollbar, mouse.y-scroll.grab)
+		}
+	} else {
+		scroll.drag = false
+	}
+	if rl.CheckCollisionPointRec(mouse, hoverRect) {
+		scroll.wheel += InputMouseWheel()
+		steps := int(scroll.wheel)
+		if steps != 0 {
+			scroll.wheel -= f32(steps)
+			scroll.row = clamp(scroll.row-steps, 0, maxScroll)
+		}
+	}
+}
+
+MenuScrollFollowFocus :: proc(
+	scrollRow: ^int,
+	focus, visibleRows, maxScroll: int,
+) {
+	if focus < scrollRow^ do scrollRow^ = focus
+	if focus >= scrollRow^+visibleRows do scrollRow^ = focus-(visibleRows-1)
+	scrollRow^ = clamp(scrollRow^, 0, maxScroll)
+}
+
+MenuScrollDraw :: proc(scrollbar: MenuScrollbar) {
+	if !scrollbar.ok do return
+	trackColor := UI_COLOR_BUTTON_OFF
+	if rl.CheckCollisionPointRec(InputMousePosition(), scrollbar.hitTrack) {
+		trackColor = UI_COLOR_BUTTON
+	}
+	rl.DrawRectangleRec(scrollbar.track, trackColor)
+	rl.DrawRectangleRec(scrollbar.thumb, UI_COLOR_GOLD)
+}
+
 MenuConfirmPressed :: proc() -> bool {
 	return InputKeyPressed(.ENTER) || InputKeyPressed(.KP_ENTER) || InputKeyPressed(.SPACE)
 }
@@ -365,6 +465,8 @@ MenuGo :: proc(app: ^App, state: AppState) {
 	app.menu.achievementScrollDrag = false
 	app.menu.achievementScrollGrab = 0
 	app.menu.achievementScrollWheel = 0
+	app.menu.languageSelectScroll = {}
+	app.menu.languageScroll = {}
 	AppSetStatus(app, "")
 }
 
@@ -468,7 +570,7 @@ MenuOverlayPanelRect :: proc(itemCount: int, extra: f32 = 0) -> rl.Rectangle {
 	screenWidth := f32(rl.GetScreenWidth())
 	screenHeight := f32(rl.GetScreenHeight())
 	width := min(460*s, screenWidth-40*s)
-	height := (154+f32(itemCount)*58+extra)*s
+	height := min((154+f32(itemCount)*58+extra)*s, screenHeight-40*s)
 	return rl.Rectangle{(screenWidth-width)*0.5, (screenHeight-height)*0.5, width, height}
 }
 
@@ -1351,17 +1453,78 @@ MenuChooseLanguage :: proc(app: ^App, code: string) {
 	AppSetStatus(app, "")
 }
 
+LanguageSelectVisibleRows :: proc(panel: rl.Rectangle) -> int {
+	s := MenuScale()
+	if s <= 0 do return 1
+	return max(int((panel.height/s-154)/58+0.001), 1)
+}
+
+LanguageSelectScrollbarTrack :: proc(panel: rl.Rectangle, visibleRows: int) -> rl.Rectangle {
+	s := MenuScale()
+	return rl.Rectangle{
+		panel.x+panel.width-26*s,
+		panel.y+136*s,
+		6*s,
+		f32(visibleRows)*58*s-8*s,
+	}
+}
+
+LanguageMenuVisibleRows :: proc(count: int) -> int {
+	s := MenuScale()
+	if s <= 0 do return 1
+	screenH := f32(rl.GetScreenHeight())
+	rows := int((screenH-28*s-232*s)/(64*s)+0.001)
+	return clamp(rows, 1, max(count, 1))
+}
+
+LanguageMenuItemRect :: proc(index, count, scrollRow: int) -> rl.Rectangle {
+	s := MenuScale()
+	offset: f32 = index == count-1 ? 20*s : 0
+	row := index-scrollRow
+	return rl.Rectangle{MenuLeft(), 232*s+f32(row)*64*s+offset, 384*s, 54*s}
+}
+
+LanguageMenuScrollbarTrack :: proc(visibleRows: int) -> rl.Rectangle {
+	s := MenuScale()
+	return rl.Rectangle{
+		MenuLeft()+384*s+14*s,
+		232*s,
+		6*s,
+		f32(visibleRows)*64*s-10*s,
+	}
+}
+
 MenuUpdateLanguageSelect :: proc(app: ^App) {
 	count := LocCount()
 	if count <= 0 do return
 	panel := MenuOverlayPanelRect(count)
+	visible := max(min(LanguageSelectVisibleRows(panel), count), 1)
+	maxScroll := max(count-visible, 0)
+	scroll := &app.menu.languageSelectScroll
+	scroll.row = clamp(scroll.row, 0, maxScroll)
+	mouse := InputMousePosition()
+	scrollbar := MenuScrollbarCompute(
+		LanguageSelectScrollbarTrack(panel, visible),
+		count,
+		visible,
+		scroll.row,
+	)
+	MenuScrollUpdate(scroll, scrollbar, mouse, panel, maxScroll)
 	if app.menu.focus < 0 || app.menu.focus >= count do app.menu.focus = 0
+	if app.menu.focus < scroll.row || app.menu.focus >= scroll.row+visible {
+		app.menu.focus = min(scroll.row, count-1)
+	}
 	MenuNavVertical(&app.menu.focus, count)
+	MenuScrollFollowFocus(&scroll.row, app.menu.focus, visible, maxScroll)
 	choice := -1
-	for index in 0..<count {
-		rect := MenuOverlayItemRect(panel, index)
-		MenuHoverFocus(rect, index, &app.menu.focus)
-		if AppMenuClicked(rect, true) do choice = index
+	if !scroll.drag {
+		for row in 0..<visible {
+			index := scroll.row+row
+			if index >= count do break
+			rect := MenuOverlayItemRect(panel, row)
+			MenuHoverFocus(rect, index, &app.menu.focus)
+			if AppMenuClicked(rect, true) do choice = index
+		}
 	}
 	if choice < 0 && MenuConfirmPressed() do choice = app.menu.focus
 	if choice < 0 do return
@@ -1377,17 +1540,34 @@ MenuUpdateLanguageSelect :: proc(app: ^App) {
 
 MenuDrawLanguageSelect :: proc(app: ^App) {
 	MenuDrawBackdrop(app)
-	count := max(LocCount(), 1)
-	panel := MenuOverlayPanelRect(count)
+	count := LocCount()
+	panel := MenuOverlayPanelRect(max(count, 1))
 	MenuDrawCenteredOverlay(
 		panel,
 		"SELECT LANGUAGE",
 		"Choose the language you want to play in.",
 		UI_COLOR_GOLD,
 	)
-	for index in 0..<LocCount() {
-		MenuButton(MenuOverlayItemRect(panel, index), UITextCString(LocNameAt(index)), app.menu.focus == index)
+	if count <= 0 do return
+	visible := max(min(LanguageSelectVisibleRows(panel), count), 1)
+	maxScroll := max(count-visible, 0)
+	scrollRow := clamp(app.menu.languageSelectScroll.row, 0, maxScroll)
+	for row in 0..<visible {
+		index := scrollRow+row
+		if index >= count do break
+		MenuButton(
+			MenuOverlayItemRect(panel, row),
+			UITextCString(LocNameAt(index)),
+			app.menu.focus == index,
+		)
 	}
+	scrollbar := MenuScrollbarCompute(
+		LanguageSelectScrollbarTrack(panel, visible),
+		count,
+		visible,
+		scrollRow,
+	)
+	MenuScrollDraw(scrollbar)
 }
 
 MenuUpdateLanguage :: proc(app: ^App) {
@@ -1397,14 +1577,40 @@ MenuUpdateLanguage :: proc(app: ^App) {
 		MenuBack(app)
 		return
 	}
-	if app.menu.focus < 0 || app.menu.focus >= count do app.menu.focus = 0
-	MenuNavVertical(&app.menu.focus, count)
-	for index in 0..<count {
-		MenuHoverFocus(MenuSubItemRect(index, count), index, &app.menu.focus)
+	visible := LanguageMenuVisibleRows(count)
+	maxScroll := max(count-visible, 0)
+	scroll := &app.menu.languageScroll
+	scroll.row = clamp(scroll.row, 0, maxScroll)
+	mouse := InputMousePosition()
+	s := MenuScale()
+	hoverRect := rl.Rectangle{
+		MenuLeft()-10*s,
+		210*s,
+		384*s+40*s,
+		f32(rl.GetScreenHeight())-210*s,
 	}
+	scrollbar := MenuScrollbarCompute(
+		LanguageMenuScrollbarTrack(visible),
+		count,
+		visible,
+		scroll.row,
+	)
+	MenuScrollUpdate(scroll, scrollbar, mouse, hoverRect, maxScroll)
+	if app.menu.focus < 0 || app.menu.focus >= count do app.menu.focus = 0
+	if app.menu.focus < scroll.row || app.menu.focus >= scroll.row+visible {
+		app.menu.focus = min(scroll.row, count-1)
+	}
+	MenuNavVertical(&app.menu.focus, count)
+	MenuScrollFollowFocus(&scroll.row, app.menu.focus, visible, maxScroll)
 	choice := -1
-	for index in 0..<count {
-		if AppMenuClicked(MenuSubItemRect(index, count), true) do choice = index
+	if !scroll.drag {
+		for row in 0..<visible {
+			index := scroll.row+row
+			if index >= count do break
+			rect := LanguageMenuItemRect(index, count, scroll.row)
+			MenuHoverFocus(rect, index, &app.menu.focus)
+			if AppMenuClicked(rect, true) do choice = index
+		}
 	}
 	if choice < 0 && MenuConfirmPressed() do choice = app.menu.focus
 	if choice < 0 do return
@@ -1420,13 +1626,31 @@ MenuDrawLanguage :: proc(app: ^App) {
 	s := MenuScale()
 	count := LocCount()+1
 	MenuDrawSubmenuHeader("LANGUAGE")
+	visible := LanguageMenuVisibleRows(count)
+	maxScroll := max(count-visible, 0)
+	scrollRow := clamp(app.menu.languageScroll.row, 0, maxScroll)
 	selectedCode := OptionsLanguageCode(&app.options)
-	for index in 0..<LocCount() {
-		row := MenuSubItemRect(index, count)
+	for row in 0..<visible {
+		index := scrollRow+row
+		if index >= count do break
+		rect := LanguageMenuItemRect(index, count, scrollRow)
 		focused := app.menu.focus == index
-		MenuRowBackground(row, focused)
+		if index == count-1 {
+			rl.DrawRectangleRec(
+				rl.Rectangle{MenuLeft(), rect.y-11*s, 384*s, 1*s},
+				rl.Color{
+					UI_COLOR_BORDER_INNER.r,
+					UI_COLOR_BORDER_INNER.g,
+					UI_COLOR_BORDER_INNER.b,
+					90,
+				},
+			)
+			MenuButton(rect, "BACK", focused, true, true)
+			continue
+		}
+		MenuRowBackground(rect, focused)
 		MenuRowLabel(
-			row,
+			rect,
 			UITextCString(LocNameAt(index)),
 			focused ? UI_COLOR_GOLD : UI_COLOR_TEXT,
 			22*s,
@@ -1434,15 +1658,20 @@ MenuDrawLanguage :: proc(app: ^App) {
 		if LocCodeAt(index) == selectedCode {
 			MenuTextRight(
 				"SELECTED",
-				row.x+row.width-16*s,
-				row.y+(row.height-14*s)*0.5,
+				rect.x+rect.width-16*s,
+				rect.y+(rect.height-14*s)*0.5,
 				14*s,
 				UI_COLOR_GOLD,
 			)
 		}
 	}
-	MenuDrawBackDivider(count)
-	MenuButton(MenuSubItemRect(count-1, count), "BACK", app.menu.focus == count-1, true, true)
+	scrollbar := MenuScrollbarCompute(
+		LanguageMenuScrollbarTrack(visible),
+		count,
+		visible,
+		scrollRow,
+	)
+	MenuScrollDraw(scrollbar)
 }
 
 // --- new game setup ----------------------------------------------------------

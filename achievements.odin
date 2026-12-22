@@ -644,7 +644,7 @@ AchievementDrawFitted :: proc(
 			fit = max(minSize, fit*maxWidth/width)
 		}
 	}
-	rl.DrawTextEx(font, ctext, rl.Vector2{x, y}, fit, spacing, color)
+	UIDrawTextEx(font, ctext, rl.Vector2{x, y}, fit, spacing, color)
 }
 
 AchievementDrawRight :: proc(
@@ -656,7 +656,7 @@ AchievementDrawRight :: proc(
 	buffer: [128]u8
 	ctext := AchievementCString(buffer[:], LocString(text))
 	width := rl.MeasureTextEx(font, ctext, size, spacing).x
-	rl.DrawTextEx(font, ctext, rl.Vector2{right-width, y}, size, spacing, color)
+	UIDrawTextEx(font, ctext, rl.Vector2{right-width, y}, size, spacing, color)
 }
 
 AchievementCardDraw :: proc(app: ^App, id: AchievementID, rect: rl.Rectangle, focused: bool) {

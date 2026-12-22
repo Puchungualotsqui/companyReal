@@ -118,8 +118,14 @@ WorldViewUpdate :: proc(w: ^World, view: ^WorldView, deltaTime: f32, updateUI :=
 	stamp := ProfilerBegin("View:Renderer")
 	WorldRendererUpdate(w, &view.renderer)
 	ProfilerEnd(stamp)
+	allowWheel := true
+	if updateUI && view.ui.panel == .Towns {
+		mouse := InputMousePosition()
+		panel := UISidePanelRect(w, &view.ui)
+		if rl.CheckCollisionPointRec(mouse, panel) do allowWheel = false
+	}
 	stamp = ProfilerBegin("View:Camera")
-	WorldCameraUpdate(w, &view.camera, deltaTime, updateUI)
+	WorldCameraUpdate(w, &view.camera, deltaTime, updateUI, allowWheel)
 	ProfilerEnd(stamp)
 	stamp = ProfilerBegin("View:Animation")
 	// Animation is visual, so it only advances for buckets under the view.
@@ -172,7 +178,7 @@ WorldRendererDeinit :: proc(renderer: ^WorldRenderer) {
 }
 
 
-WorldCameraUpdate :: proc(w: ^World, camera: ^rl.Camera2D, deltaTime: f32, allowInput := true) {
+WorldCameraUpdate :: proc(w: ^World, camera: ^rl.Camera2D, deltaTime: f32, allowInput := true, allowWheel := true) {
 	screenWidth := f32(rl.GetScreenWidth())
 	screenHeight := f32(rl.GetScreenHeight())
 	camera.offset = rl.Vector2{screenWidth*0.5, screenHeight*0.5}
@@ -190,7 +196,7 @@ WorldCameraUpdate :: proc(w: ^World, camera: ^rl.Camera2D, deltaTime: f32, allow
 	}
 
 	wheel := InputMouseWheel()
-	if wheel != 0 {
+	if allowWheel && wheel != 0 {
 		mouseScreen := InputMousePosition()
 		mouseWorldBefore := rl.Vector2{
 			(mouseScreen.x-camera.offset.x)/camera.zoom + camera.target.x,

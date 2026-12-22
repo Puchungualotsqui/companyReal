@@ -3,6 +3,7 @@ package main
 import rl "vendor:raylib"
 import "core:fmt"
 import "core:math"
+import "core:unicode/utf8"
 import "d32"
 
 UICanControlKingdom :: proc(w: ^World, kingdom: int) -> bool {
@@ -56,6 +57,7 @@ UIState :: struct {
 	orderKind: OrderKind,
 	panel:      UIPanelMode,
 	townScroll: int,
+	townScrollWheel: f32,
 	survey:     bool,
 	inspectTileX, inspectTileY: int,
 	inspectTileValid: bool,
@@ -78,6 +80,8 @@ UI_PANEL_WIDTH : f32 : 380
 UI_MARGIN : f32 : 16
 UI_PAD : f32 : 14
 UI_TEXT_SIZE : f32 : 20
+// Rasterised one pixel above UI_TEXT_SIZE; smaller scales keep the bottom glyph row.
+UI_FONT_BODY_BASE_SIZE :: 21
 UI_TITLE_SIZE : f32 : 30
 UI_HEADER_H : f32 : 92
 UI_DESC_Y : f32 : 102
@@ -256,7 +260,7 @@ UIFontLoad :: proc(data: []u8, size: i32) -> rl.Font {
 @(private = "file")
 UIFontInit :: proc() {
 	if uiFonts.loaded do return
-	uiFonts.body = UIFontLoad(UI_FONT_BODY_DATA, i32(UI_TEXT_SIZE))
+	uiFonts.body = UIFontLoad(UI_FONT_BODY_DATA, UI_FONT_BODY_BASE_SIZE)
 	uiFonts.small = UIFontLoad(UI_FONT_BODY_DATA, 12)
 	uiFonts.title = UIFontLoad(UI_FONT_TITLE_DATA, i32(UI_TITLE_SIZE))
 	uiFonts.menu = UIFontLoad(UI_FONT_TITLE_DATA, 56)
@@ -294,9 +298,59 @@ WorldUIDeinit :: proc() {
 	uiFonts = {}
 }
 
+UIGlyphIndex :: proc(font: rl.Font, ch: rune) -> int {
+	for index in 0..<int(font.glyphCount) {
+		value := font.glyphs[index].value
+		if value == ch do return index
+		if value > ch do return 0
+	}
+	return 0
+}
+
+UIDrawTextEx :: proc(
+	font: rl.Font,
+	text: cstring,
+	position: rl.Vector2,
+	fontSize, spacing: f32,
+	color: rl.Color,
+) {
+	if font.texture.id == 0 || fontSize <= 0 || text == nil do return
+	scale := fontSize/f32(font.baseSize)
+	offsetX: f32
+	offsetY: f32
+	remaining := LocCStringToStr(text)
+	for len(remaining) > 0 {
+		ch, size := utf8.decode_rune_in_string(remaining)
+		if size <= 0 do break
+		remaining = remaining[size:]
+		if ch == '\n' {
+			offsetX = 0
+			offsetY += fontSize+spacing
+			continue
+		}
+		index := UIGlyphIndex(font, ch)
+		glyph := font.glyphs[index]
+		rec := font.recs[index]
+		if ch != ' ' && ch != '\t' {
+			dest := rl.Rectangle{
+				math.round(position.x+offsetX+f32(glyph.offsetX)*scale),
+				math.round(position.y+offsetY+f32(glyph.offsetY)*scale),
+				f32(rec.width)*scale,
+				f32(rec.height)*scale,
+			}
+			rl.DrawTexturePro(font.texture, rec, dest, rl.Vector2{0, 0}, 0, color)
+		}
+		if glyph.advanceX == 0 {
+			offsetX += f32(rec.width)*scale+spacing
+		} else {
+			offsetX += f32(glyph.advanceX)*scale+spacing
+		}
+	}
+}
+
 UIDrawTextLocalized :: proc(font: rl.Font, text: cstring, position: rl.Vector2, fontSize, spacing: f32, color: rl.Color) {
 	text := Loc(text)
-	rl.DrawTextEx(font, text, position, fontSize, spacing, color)
+	UIDrawTextEx(font, text, position, fontSize, spacing, color)
 }
 
 UIText :: proc(text: cstring, x, y: f32, color: rl.Color) {
@@ -5996,6 +6050,11 @@ UIHudUpdate :: proc(w: ^World, view: ^WorldView, mouse: rl.Vector2) -> bool {
 	local := WorldLocalKingdom(w)
 	if local < 0 do return false
 
+	if ui.panel == .Towns {
+		maxTownScroll := max(UIPlayerTownCount(w)-UI_SIDE_MAX_TOWN_ROWS, 0)
+		ui.townScroll = clamp(ui.townScroll, 0, maxTownScroll)
+	}
+
 	if InputKeyPressed(.ESCAPE) && ui.panel != .None {
 		ui.panel = .None
 		return true
@@ -6006,6 +6065,7 @@ UIHudUpdate :: proc(w: ^World, view: ^WorldView, mouse: rl.Vector2) -> bool {
 			if rl.CheckCollisionPointRec(mouse, UIHudTownsButtonRect(w)) {
 				if ui.panel == .Towns { ui.panel = .None } else { ui.panel = .Towns }
 				ui.townScroll = 0
+				ui.townScrollWheel = 0
 			} else if rl.CheckCollisionPointRec(mouse, UIHudCrownButtonRect(w)) {
 				if ui.panel == .Crown { ui.panel = .None } else { ui.panel = .Crown }
 			} else if rl.CheckCollisionPointRec(mouse, UIHudDiplomacyButtonRect(w)) {
@@ -6026,6 +6086,14 @@ UIHudUpdate :: proc(w: ^World, view: ^WorldView, mouse: rl.Vector2) -> bool {
 				count := UIPlayerTownCount(w)
 				maxScroll := max(count-UI_SIDE_MAX_TOWN_ROWS, 0)
 				ui.townScroll = clamp(ui.townScroll, 0, maxScroll)
+				ui.townScrollWheel += InputMouseWheel()
+				wheelSteps := int(ui.townScrollWheel)
+				if wheelSteps != 0 {
+					ui.townScrollWheel -= f32(wheelSteps)
+					if count > UI_SIDE_MAX_TOWN_ROWS {
+						ui.townScroll = clamp(ui.townScroll-wheelSteps, 0, maxScroll)
+					}
+				}
 
 				if InputMousePressed(.LEFT) && count > UI_SIDE_MAX_TOWN_ROWS {
 					prev, next := UITownPageButtonRects(panel)
