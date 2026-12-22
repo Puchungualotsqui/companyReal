@@ -16,6 +16,7 @@ MenuOverlayPage :: enum {
 	Graphics,
 	Audio,
 	Controls,
+	Gameplay,
 }
 
 MenuScrollState :: struct {
@@ -52,7 +53,7 @@ when MULTIPLAYER {
 	MENU_MULTI_LABELS := [3]cstring{"HOST GAME", "JOIN GAME", "BACK"}
 	MENU_HOST_LABELS := [3]cstring{"NEW GAME", "LOAD GAME", "BACK"}
 }
-MENU_OPTIONS_LABELS := [5]cstring{"GRAPHICS", "AUDIO", "CONTROLS", "LANGUAGE", "BACK"}
+MENU_OPTIONS_LABELS := [6]cstring{"GRAPHICS", "AUDIO", "CONTROLS", "GAMEPLAY", "LANGUAGE", "BACK"}
 MENU_CONTROLS_COUNT :: 5
 MENU_CONTROLS_LEGEND_EXTRA :: f32(150)
 MENU_CONTROLS_LEGEND_Y :: f32(456)
@@ -223,11 +224,17 @@ MenuRowBackground :: proc(rect: rl.Rectangle, focused: bool, enabled := true) {
 
 MenuRowLabel :: proc(rect: rl.Rectangle, label: cstring, color: rl.Color, size: f32) {
 	label := Loc(label)
-	UIDrawTextLocalized(
+	fit := size
+	maxWidth := rect.width-44*MenuScale()
+	width := rl.MeasureTextEx(UITitleFont(), label, fit, 1).x
+	if maxWidth > 0 && width > maxWidth && width > 0 {
+		fit = max(10*MenuScale(), fit*maxWidth/width)
+	}
+	UIDrawTextEx(
 		UITitleFont(),
 		label,
-		rl.Vector2{rect.x+22*MenuScale(), rect.y+(rect.height-size)*0.5-1*MenuScale()},
-		size,
+		rl.Vector2{rect.x+22*MenuScale(), rect.y+(rect.height-fit)*0.5-1*MenuScale()},
+		fit,
 		1,
 		color,
 	)
@@ -260,8 +267,13 @@ MenuSmallButton :: proc(rect: rl.Rectangle, label: cstring, selected: bool, enab
 	rl.DrawRectangleLinesEx(rect, selected ? 2 : 1, border)
 	size := 20*MenuScale()
 	label := Loc(label)
+	maxWidth := rect.width-12*MenuScale()
 	width := rl.MeasureTextEx(UIFont(), label, size, 1).x
-	UIDrawTextLocalized(
+	if maxWidth > 0 && width > maxWidth && width > 0 {
+		size = max(10*MenuScale(), size*maxWidth/width)
+		width = rl.MeasureTextEx(UIFont(), label, size, 1).x
+	}
+	UIDrawTextEx(
 		UIFont(),
 		label,
 		rl.Vector2{rect.x+(rect.width-width)*0.5, rect.y+(rect.height-size)*0.5},
@@ -290,8 +302,13 @@ MenuActionButton :: proc(rect: rl.Rectangle, label: cstring, primary: bool, enab
 	rl.DrawRectangleLinesEx(rect, primary ? 2 : 1, border)
 	size := 22*MenuScale()
 	label := Loc(label)
+	maxWidth := rect.width-16*MenuScale()
 	width := rl.MeasureTextEx(UITitleFont(), label, size, 1).x
-	UIDrawTextLocalized(
+	if maxWidth > 0 && width > maxWidth && width > 0 {
+		size = max(11*MenuScale(), size*maxWidth/width)
+		width = rl.MeasureTextEx(UITitleFont(), label, size, 1).x
+	}
+	UIDrawTextEx(
 		UITitleFont(),
 		label,
 		rl.Vector2{rect.x+(rect.width-width)*0.5, rect.y+(rect.height-size)*0.5-1*MenuScale()},
@@ -476,7 +493,7 @@ MenuBack :: proc(app: ^App) {
 		MenuGo(app, .MainMenu)
 	case .HostGame, .JoinGame:
 		MenuGo(app, .Multiplayer)
-	case .OptionsGraphics, .OptionsAudio, .OptionsControls, .OptionsLanguage:
+	case .OptionsGraphics, .OptionsAudio, .OptionsControls, .OptionsGameplay, .OptionsLanguage:
 		MenuGo(app, .Options)
 	case .NewGame:
 		MenuGo(app, app.hostSetup ? .HostGame : .Singleplayer)
@@ -655,20 +672,20 @@ MenuOverlayUpdateRoot :: proc(app: ^App, showSave: bool) -> (action: MenuOverlay
 }
 
 MenuOverlayUpdateOptionsPage :: proc(app: ^App) -> (action: MenuOverlayAction, consumedBack: bool) {
-	panel := MenuOverlayPanelRect(4, MENU_OVERLAY_BACK_GAP)
+	panel := MenuOverlayPanelRect(5, MENU_OVERLAY_BACK_GAP)
 	if MenuBackPressed() {
 		app.menu.pausePage = .Root
 		app.menu.focus = 0
 		return .None, true
 	}
-	if app.menu.focus < 0 || app.menu.focus >= 4 do app.menu.focus = 0
-	MenuNavVertical(&app.menu.focus, 4)
-	for index in 0..<4 {
-		MenuHoverFocus(MenuOverlayItemRect(panel, index, index == 3), index, &app.menu.focus)
+	if app.menu.focus < 0 || app.menu.focus >= 5 do app.menu.focus = 0
+	MenuNavVertical(&app.menu.focus, 5)
+	for index in 0..<5 {
+		MenuHoverFocus(MenuOverlayItemRect(panel, index, index == 4), index, &app.menu.focus)
 	}
 	choice := -1
-	for index in 0..<4 {
-		if AppMenuClicked(MenuOverlayItemRect(panel, index, index == 3), true) do choice = index
+	for index in 0..<5 {
+		if AppMenuClicked(MenuOverlayItemRect(panel, index, index == 4), true) do choice = index
 	}
 	if choice < 0 && MenuConfirmPressed() do choice = app.menu.focus
 	if choice < 0 do return .None, false
@@ -684,6 +701,9 @@ MenuOverlayUpdateOptionsPage :: proc(app: ^App) -> (action: MenuOverlayAction, c
 		app.menu.pausePage = .Controls
 		app.menu.focus = 0
 	case 3:
+		app.menu.pausePage = .Gameplay
+		app.menu.focus = 0
+	case 4:
 		app.menu.pausePage = .Root
 		app.menu.focus = 0
 	}
@@ -795,6 +815,33 @@ MenuOverlayUpdateControlsPage :: proc(app: ^App) -> (action: MenuOverlayAction, 
 	return .None, false
 }
 
+MenuOverlayUpdateGameplayPage :: proc(app: ^App) -> (action: MenuOverlayAction, consumedBack: bool) {
+	panel := MenuOverlayPanelRect(2, MENU_OVERLAY_BACK_GAP)
+	if MenuBackPressed() {
+		AudioPlayClick()
+		app.menu.pausePage = .Options
+		app.menu.focus = 0
+		return .None, true
+	}
+	if app.menu.focus < 0 || app.menu.focus >= 2 do app.menu.focus = 0
+	MenuNavVertical(&app.menu.focus, 2)
+	hintsRect := MenuOverlayItemRect(panel, 0)
+	backRect := MenuOverlayItemRect(panel, 1, true)
+	MenuHoverFocus(hintsRect, 0, &app.menu.focus)
+	MenuHoverFocus(backRect, 1, &app.menu.focus)
+	if AppMenuClicked(backRect, true) || (MenuConfirmPressed() && app.menu.focus == 1) {
+		AudioPlayClick()
+		app.menu.pausePage = .Options
+		app.menu.focus = 0
+		return .None, false
+	}
+	if AppMenuClicked(hintsRect, true) || (MenuConfirmPressed() && app.menu.focus == 0) {
+		HintsToggleOption(app)
+		AudioPlayClick()
+	}
+	return .None, false
+}
+
 MenuOverlayUpdate :: proc(app: ^App, showSave: bool) -> (action: MenuOverlayAction, consumedBack: bool) {
 	switch app.menu.pausePage {
 	case .Root:
@@ -807,6 +854,8 @@ MenuOverlayUpdate :: proc(app: ^App, showSave: bool) -> (action: MenuOverlayActi
 		return MenuOverlayUpdateAudioPage(app)
 	case .Controls:
 		return MenuOverlayUpdateControlsPage(app)
+	case .Gameplay:
+		return MenuOverlayUpdateGameplayPage(app)
 	}
 	return .None, false
 }
@@ -832,22 +881,22 @@ MenuDrawOverlayRoot :: proc(app: ^App, title, subtitle, resumeLabel, leaveLabel:
 }
 
 MenuDrawOverlayOptionsPage :: proc(app: ^App) {
-	panel := MenuOverlayPanelRect(4, MENU_OVERLAY_BACK_GAP)
+	panel := MenuOverlayPanelRect(5, MENU_OVERLAY_BACK_GAP)
 	MenuDrawCenteredOverlay(
 		panel,
 		"OPTIONS",
 		"Graphics, audio and control settings.",
 		UI_COLOR_GOLD,
 	)
-	labels := [4]cstring{"GRAPHICS", "AUDIO", "CONTROLS", "BACK"}
-	MenuDrawOverlayBackDivider(panel, 4)
+	labels := [5]cstring{"GRAPHICS", "AUDIO", "CONTROLS", "GAMEPLAY", "BACK"}
+	MenuDrawOverlayBackDivider(panel, 5)
 	for label, index in labels {
 		MenuButton(
-			MenuOverlayItemRect(panel, index, index == 3),
+			MenuOverlayItemRect(panel, index, index == 4),
 			label,
 			app.menu.focus == index,
 			true,
-			index == 3,
+			index == 4,
 		)
 	}
 }
@@ -913,6 +962,28 @@ MenuDrawOverlayControlsPage :: proc(app: ^App) {
 	)
 }
 
+MenuDrawOverlayGameplayPage :: proc(app: ^App) {
+	s := MenuScale()
+	panel := MenuOverlayPanelRect(2, MENU_OVERLAY_BACK_GAP)
+	MenuDrawCenteredOverlay(
+		panel,
+		"GAMEPLAY",
+		"Hints introduce the game in your first matches and retire on their own.",
+		UI_COLOR_GOLD,
+	)
+	hintsRow := MenuOverlayItemRect(panel, 0)
+	MenuRowBackground(hintsRow, app.menu.focus == 0)
+	MenuRowLabel(
+		hintsRow,
+		"HINTS",
+		app.menu.focus == 0 ? UI_COLOR_GOLD : UI_COLOR_TEXT,
+		22*s,
+	)
+	MenuToggleControl(MenuToggleRect(hintsRow), app.options.hintsEnabled)
+	MenuDrawOverlayBackDivider(panel, 2)
+	MenuButton(MenuOverlayItemRect(panel, 1, true), "BACK", app.menu.focus == 1, true, true)
+}
+
 MenuOverlayDraw :: proc(app: ^App, title, subtitle, resumeLabel, leaveLabel: cstring, showSave: bool) {
 	switch app.menu.pausePage {
 	case .Root:
@@ -925,6 +996,8 @@ MenuOverlayDraw :: proc(app: ^App, title, subtitle, resumeLabel, leaveLabel: cst
 		MenuDrawOverlayAudioPage(app)
 	case .Controls:
 		MenuDrawOverlayControlsPage(app)
+	case .Gameplay:
+		MenuDrawOverlayGameplayPage(app)
 	}
 }
 
@@ -1067,8 +1140,10 @@ MenuUpdateOptions :: proc(app: ^App) {
 	case 2:
 		MenuGo(app, .OptionsControls)
 	case 3:
-		MenuGo(app, .OptionsLanguage)
+		MenuGo(app, .OptionsGameplay)
 	case 4:
+		MenuGo(app, .OptionsLanguage)
+	case 5:
 		MenuBack(app)
 	case -1:
 	}
@@ -1444,6 +1519,41 @@ MenuUpdateControls :: proc(app: ^App) {
 		MenuSubItemRect(2, MENU_CONTROLS_COUNT),
 		MenuSubItemRect(3, MENU_CONTROLS_COUNT),
 	)
+}
+
+MenuDrawGameplay :: proc(app: ^App) {
+	s := MenuScale()
+	MenuDrawSubmenuHeader("GAMEPLAY")
+	hintsRow := MenuSubItemRect(0, 2)
+	MenuRowBackground(hintsRow, app.menu.focus == 0)
+	MenuRowLabel(hintsRow, "HINTS", app.menu.focus == 0 ? UI_COLOR_GOLD : UI_COLOR_TEXT, 22*s)
+	MenuToggleControl(MenuToggleRect(hintsRow), app.options.hintsEnabled)
+	MenuText(
+		"Hints appear during your first matches and retire on their own.",
+		MenuLeft(),
+		404*s,
+		14*s,
+		UI_COLOR_DIM,
+	)
+	MenuDrawBackDivider(2)
+	MenuButton(MenuSubItemRect(1, 2), "BACK", app.menu.focus == 1, true, true)
+}
+
+MenuUpdateGameplay :: proc(app: ^App) {
+	if MenuBackPressed() || AppMenuClicked(MenuSubItemRect(1, 2), true) ||
+		(MenuConfirmPressed() && app.menu.focus == 1) {
+		AudioPlayClick()
+		MenuBack(app)
+		return
+	}
+	MenuNavVertical(&app.menu.focus, 2)
+	MenuHoverFocus(MenuSubItemRect(0, 2), 0, &app.menu.focus)
+	MenuHoverFocus(MenuSubItemRect(1, 2), 1, &app.menu.focus)
+	if AppMenuClicked(MenuSubItemRect(0, 2), true) ||
+		(MenuConfirmPressed() && app.menu.focus == 0) {
+		HintsToggleOption(app)
+		AudioPlayClick()
+	}
 }
 
 MenuChooseLanguage :: proc(app: ^App, code: string) {
@@ -2655,6 +2765,8 @@ MenuUpdate :: proc(app: ^App) {
 		MenuUpdateAudio(app)
 	case .OptionsControls:
 		MenuUpdateControls(app)
+	case .OptionsGameplay:
+		MenuUpdateGameplay(app)
 	case .OptionsLanguage:
 		MenuUpdateLanguage(app)
 	case .HostStarting, .HostLobby, .Connecting, .Playing:
@@ -2717,6 +2829,10 @@ MenuDraw :: proc(app: ^App) {
 		MenuDrawBackdrop(app)
 		MenuDrawSideScrim()
 		MenuDrawControls(app)
+	case .OptionsGameplay:
+		MenuDrawBackdrop(app)
+		MenuDrawSideScrim()
+		MenuDrawGameplay(app)
 	case .OptionsLanguage:
 		MenuDrawBackdrop(app)
 		MenuDrawSideScrim()

@@ -32,6 +32,7 @@ AppState :: enum {
 	OptionsGraphics,
 	OptionsAudio,
 	OptionsControls,
+	OptionsGameplay,
 	OptionsLanguage,
 	HostStarting,
 	HostLobby,
@@ -174,6 +175,7 @@ App :: struct {
 	achievementCommandSequence: u32,
 	matchTownLost:              bool,
 	achievementCataclysmArmed:  bool,
+	hints:                      HintsState,
 	menu:                       MenuState,
 	attract:         AttractMode,
 	hostSetup:       bool,
@@ -236,6 +238,7 @@ AppInit :: proc() -> App {
 	app := App{
 		state = state,
 		options = options,
+		hints = HintsLoad(),
 		config = NewGameConfig{
 			playerCount = APP_DEFAULT_PLAYERS,
 			colorIndex = 0,
@@ -319,6 +322,7 @@ AppDeinit :: proc(app: ^App) {
 	when MULTIPLAYER {
 		NetworkDeinit(&app.net)
 	}
+	if app.hints.dirty do HintsSave(&app.hints)
 	WorldUIDeinit()
 }
 
@@ -530,6 +534,7 @@ AppStartGame :: proc(app: ^App) -> bool {
 			app.world = world
 			AchievementsResetMatch(app)
 			app.view = WorldViewInit(world)
+			HintsResetMatch(&app.hints)
 			app.hasGame = true
 			app.matchId = 0
 			app.matchReported = false
@@ -550,6 +555,7 @@ AppStartGame :: proc(app: ^App) -> bool {
 	app.world = world
 	AchievementsResetMatch(app)
 	app.view = WorldViewInit(world)
+	HintsResetMatch(&app.hints)
 	app.hasGame = true
 	app.state = .Playing
 	app.overlay = .None
@@ -598,6 +604,7 @@ when MULTIPLAYER {
 		app.world = world
 		AchievementsResetMatch(app)
 		app.view = WorldViewInit(world)
+		HintsResetMatch(&app.hints)
 		app.hasGame = true
 		app.state = .Playing
 		app.overlay = .None
@@ -1141,7 +1148,8 @@ when MULTIPLAYER {
 	AppSteamJoinAllowed :: proc(state: AppState) -> bool {
 		switch state {
 		case .MainMenu, .Multiplayer, .JoinGame, .Singleplayer, .HostGame, .NewGame, .LoadGame,
-			.Achievements, .Options, .OptionsGraphics, .OptionsAudio, .OptionsControls, .OptionsLanguage:
+			.Achievements, .Options, .OptionsGraphics, .OptionsAudio, .OptionsControls, .OptionsGameplay,
+			.OptionsLanguage:
 			return true
 		case .LanguageSelect, .HostStarting, .HostLobby, .Connecting, .Playing:
 			return false
@@ -1278,7 +1286,8 @@ AppUpdate :: proc(app: ^App, deltaTime: f32) {
 
 	switch app.state {
 	case .LanguageSelect, .MainMenu, .Singleplayer, .Multiplayer, .Achievements, .HostGame, .NewGame,
-		.LoadGame, .JoinGame, .Options, .OptionsGraphics, .OptionsAudio, .OptionsControls, .OptionsLanguage:
+		.LoadGame, .JoinGame, .Options, .OptionsGraphics, .OptionsAudio, .OptionsControls, .OptionsGameplay,
+		.OptionsLanguage:
 		AttractEnsure(&app.attract)
 		AttractUpdate(&app.attract, deltaTime)
 		MenuUpdate(app)
@@ -1453,6 +1462,7 @@ AppUpdate :: proc(app: ^App, deltaTime: f32) {
 				NetworkComputeTickGate(&app.net, app.world)
 			}
 		}
+		if HintsUpdate(app, deltaTime) do suppressUI = true
 		worldStamp := ProfilerBegin("World")
 		when MULTIPLAYER {
 			if app.net.localSeatChanged {
@@ -1513,7 +1523,8 @@ AppUpdate :: proc(app: ^App, deltaTime: f32) {
 AppDraw :: proc(app: ^App) {
 	switch app.state {
 	case .LanguageSelect, .MainMenu, .Singleplayer, .Multiplayer, .Achievements, .HostGame, .NewGame,
-		.LoadGame, .JoinGame, .Options, .OptionsGraphics, .OptionsAudio, .OptionsControls, .OptionsLanguage:
+		.LoadGame, .JoinGame, .Options, .OptionsGraphics, .OptionsAudio, .OptionsControls, .OptionsGameplay,
+		.OptionsLanguage:
 		MenuDraw(app)
 	case .HostStarting:
 		when MULTIPLAYER {
@@ -1543,6 +1554,7 @@ AppDraw :: proc(app: ^App) {
 				UI_COLOR_GOLD,
 			)
 		}
+		HintsDraw(app)
 		switch app.overlay {
 		case .Result:
 			AppDrawResultOverlay(app)
@@ -1722,6 +1734,7 @@ AppAdoptWorld :: proc(app: ^App, world: ^World, header: SaveHeader) {
 	app.world = world
 	AchievementsResetMatch(app, true)
 	app.view = WorldViewInit(world)
+	HintsResetMatch(&app.hints)
 	app.hasGame = true
 	app.state = .Playing
 	app.overlay = .None
@@ -1838,6 +1851,7 @@ when MULTIPLAYER {
 		app.world = world
 		AchievementsResetMatch(app, true)
 		app.view = WorldViewInit(world)
+		HintsResetMatch(&app.hints)
 		app.hasGame = true
 		app.state = .HostStarting
 		app.overlay = .None

@@ -375,6 +375,66 @@ UITextCenter :: proc(text: cstring, centerX, y: f32, color: rl.Color) {
 	UIDrawTextLocalized(UIFont(), text, rl.Vector2{centerX-width*0.5, y}, UI_TEXT_SIZE, 1, color)
 }
 
+UITextCenterFit :: proc(text: cstring, centerX, bottomY, maxWidth, size, minSize: f32, color: rl.Color) {
+	localized := Loc(text)
+	fit := size
+	width := rl.MeasureTextEx(UIFont(), localized, fit, 1).x
+	if maxWidth > 0 && width > maxWidth && width > 0 {
+		fit = max(minSize, fit*maxWidth/width)
+		width = rl.MeasureTextEx(UIFont(), localized, fit, 1).x
+	}
+	UIDrawTextEx(UIFont(), localized, rl.Vector2{centerX-width*0.5, bottomY-fit}, fit, 1, color)
+}
+
+UITextWidthLocalized :: proc(text: cstring, size, spacing: f32) -> f32 {
+	return rl.MeasureTextEx(UIFont(), Loc(text), size, spacing).x
+}
+
+UIDrawTextRightSized :: proc(text: cstring, right, y, size: f32, color: rl.Color) {
+	localized := Loc(text)
+	width := rl.MeasureTextEx(UIFont(), localized, size, 1).x
+	UIDrawTextEx(UIFont(), localized, rl.Vector2{right-width, y}, size, 1, color)
+}
+
+UITextFitLeft :: proc(
+	font: rl.Font,
+	text: cstring,
+	x, y, maxWidth, size, minSize: f32,
+	color: rl.Color,
+) {
+	localized := Loc(text)
+	fit := size
+	width := rl.MeasureTextEx(font, localized, fit, 1).x
+	if maxWidth > 0 && width > maxWidth && width > 0 {
+		fit = max(minSize, fit*maxWidth/width)
+	}
+	UIDrawTextEx(font, localized, rl.Vector2{x, y}, fit, 1, color)
+}
+
+UIDrawHeaderPair :: proc(
+	left, right: cstring,
+	leftX, rightX, y: f32,
+	leftColor, rightColor: rl.Color,
+) {
+	leftLocalized := Loc(left)
+	rightLocalized := Loc(right)
+	size := UI_TEXT_SIZE
+	width := rightX-leftX
+	lw := rl.MeasureTextEx(UIFont(), leftLocalized, size, 1).x
+	rw := rl.MeasureTextEx(UIFont(), rightLocalized, size, 1).x
+	if lw+rw+12 > width && lw+rw > 0 {
+		size = max(10, UI_TEXT_SIZE*(width-12)/(lw+rw))
+		lw = rl.MeasureTextEx(UIFont(), leftLocalized, size, 1).x
+		rw = rl.MeasureTextEx(UIFont(), rightLocalized, size, 1).x
+	}
+	UIDrawTextEx(UIFont(), leftLocalized, rl.Vector2{leftX, y}, size, 1, leftColor)
+	UIDrawTextEx(UIFont(), rightLocalized, rl.Vector2{rightX-rw, y}, size, 1, rightColor)
+}
+
+UIButtonLabelWidth :: proc(label: cstring) -> f32 {
+	return rl.MeasureTextEx(UIFont(), Loc(label), UI_TEXT_SIZE, 1).x
+}
+
 // --- wrapped text ---------------------------------------------------------
 
 UILine :: struct {
@@ -390,8 +450,12 @@ UIWrapLayout :: struct {
 	height:     f32,
 }
 
+UITextWidthFont :: proc(text: string, font: rl.Font, size, spacing: f32) -> f32 {
+	return rl.MeasureTextEx(font, UITextCString(text), size, spacing).x
+}
+
 UITextWidth :: proc(text: string, size, spacing: f32) -> f32 {
-	return rl.MeasureTextEx(UIFont(), UITextCString(text), size, spacing).x
+	return UITextWidthFont(text, UIFont(), size, spacing)
 }
 
 // Small stack-backed cstring for measuring and drawing slices without allocating.
@@ -404,11 +468,11 @@ UITextCString :: proc(text: string) -> cstring {
 }
 
 // Greedy word wrap. Lines are stored as byte ranges so no copy is needed.
-UIWrapText :: proc(text: cstring, size, spacing, maxWidth: f32) -> UIWrapLayout {
+UIWrapTextFont :: proc(text: cstring, font: rl.Font, size, spacing, maxWidth: f32) -> UIWrapLayout {
 	layout := UIWrapLayout{size = size, spacing = spacing}
 	src := string(text)
 	if len(src) == 0 || maxWidth <= 0 do return layout
-	layout.lineHeight = rl.MeasureTextEx(UIFont(), "Ag", size, spacing).y
+	layout.lineHeight = rl.MeasureTextEx(font, "Ag", size, spacing).y
 
 	cursor := 0
 	for layout.count < UI_WRAP_MAX_LINES && cursor < len(src) {
@@ -422,7 +486,7 @@ UIWrapText :: proc(text: cstring, size, spacing, maxWidth: f32) -> UIWrapLayout 
 			if wordStart >= len(src) do break
 			wordEnd := wordStart
 			for wordEnd < len(src) && src[wordEnd] != ' ' do wordEnd += 1
-			if UITextWidth(src[lineStart:wordEnd], size, spacing) <= maxWidth {
+			if UITextWidthFont(src[lineStart:wordEnd], font, size, spacing) <= maxWidth {
 				lineEnd = wordEnd
 				cursor = wordEnd
 				continue
@@ -434,7 +498,7 @@ UIWrapText :: proc(text: cstring, size, spacing, maxWidth: f32) -> UIWrapLayout 
 					next := take+1
 					for next < wordEnd && (src[next]&0xC0) == 0x80 do next += 1
 					if take > lineStart &&
-						UITextWidth(src[lineStart:next], size, spacing) > maxWidth {
+						UITextWidthFont(src[lineStart:next], font, size, spacing) > maxWidth {
 						break
 					}
 					take = next
@@ -455,6 +519,10 @@ UIWrapText :: proc(text: cstring, size, spacing, maxWidth: f32) -> UIWrapLayout 
 	return layout
 }
 
+UIWrapText :: proc(text: cstring, size, spacing, maxWidth: f32) -> UIWrapLayout {
+	return UIWrapTextFont(text, UIFont(), size, spacing, maxWidth)
+}
+
 // Picks the largest size that keeps the text within maxLines, down to minSize.
 UIFitWrappedText :: proc(
 	text: cstring,
@@ -470,12 +538,12 @@ UIFitWrappedText :: proc(
 	}
 }
 
-UIDrawWrappedText :: proc(text: cstring, layout: UIWrapLayout, x, y: f32, color: rl.Color) {
+UIDrawWrappedTextFont :: proc(text: cstring, layout: UIWrapLayout, font: rl.Font, x, y: f32, color: rl.Color) {
 	src := string(text)
 	for index in 0..<layout.count {
 		line := layout.lines[index]
 		UIDrawTextLocalized(
-			UIFont(),
+			font,
 			UITextCString(src[line.start:line.end]),
 			rl.Vector2{x, y+f32(index)*layout.lineHeight},
 			layout.size,
@@ -483,6 +551,10 @@ UIDrawWrappedText :: proc(text: cstring, layout: UIWrapLayout, x, y: f32, color:
 			color,
 		)
 	}
+}
+
+UIDrawWrappedText :: proc(text: cstring, layout: UIWrapLayout, x, y: f32, color: rl.Color) {
+	UIDrawWrappedTextFont(text, layout, UIFont(), x, y, color)
 }
 
 UIUnitName :: proc(kind: UnitKind) -> cstring {
@@ -1178,11 +1250,25 @@ UIPanelRect :: proc(w: ^World, ui: ^UIState) -> rl.Rectangle {
 	return rl.Rectangle{UI_MARGIN, y, UI_PANEL_WIDTH, height}
 }
 
+UITabTextSize :: proc(panel: rl.Rectangle) -> f32 {
+	totalText: f32 = 0
+	for label in UI_TOWN_TABS {
+		totalText += UITextWidthLocalized(label, UI_TEXT_SIZE, 1)
+	}
+	padding := f32(len(UI_TOWN_TABS))*12+f32(len(UI_TOWN_TABS)-1)*2
+	available := panel.width-2*UI_PAD
+	if totalText > 0 && totalText+padding > available {
+		return max(12, UI_TEXT_SIZE*(available-padding)/totalText)
+	}
+	return UI_TEXT_SIZE
+}
+
 UITabRects :: proc(panel: rl.Rectangle) -> [len(UI_TOWN_TABS)]rl.Rectangle {
 	rects: [len(UI_TOWN_TABS)]rl.Rectangle
+	size := UITabTextSize(panel)
 	x := panel.x+UI_PAD
 	for label, index in UI_TOWN_TABS {
-		width := rl.MeasureTextEx(UIFont(), label, UI_TEXT_SIZE, 1).x+20
+		width := UITextWidthLocalized(label, size, 1)+12
 		rects[index] = rl.Rectangle{x, panel.y+UI_TABS_Y, width, UI_TABS_H}
 		x += width+2
 	}
@@ -1217,22 +1303,51 @@ UIErasPanelHeight :: proc() -> f32 {
 
 UIOrderCancelRect :: proc(panel: rl.Rectangle, index: int) -> rl.Rectangle {
 	rowY := panel.y+UI_ROWS_TOP+UI_SECTION_HEADER+f32(index)*UI_ROW_HEIGHT
+	width := max(72, UIButtonLabelWidth("Cancel")+16)
 	return rl.Rectangle{
-		panel.x+panel.width-UI_PAD-72,
+		panel.x+panel.width-UI_PAD-width,
 		rowY+(UI_ROW_HEIGHT-UI_TEXT_BUTTON_H)*0.5,
-		72,
+		width,
 		UI_TEXT_BUTTON_H,
 	}
 }
 
+UICommandLabel :: proc(command: UICommand) -> cstring {
+	switch command {
+	case .Attack:
+		return "ATTACK"
+	case .Defend:
+		return "DEFEND"
+	case .Found:
+		return "FOUND"
+	case .Fuse:
+		return "FUSE"
+	case .OrderAim:
+		return "ORDER"
+	case .Build, .Place, .Inspect:
+	}
+	return "BUILD"
+}
+
+UICommandButtonWidth :: proc(command: UICommand) -> f32 {
+	return max(UI_COMMAND_BUTTON_W, UIButtonLabelWidth(UICommandLabel(command))+16)
+}
+
 UICommandBarRects :: proc() -> (attack, defend, found, fuse: rl.Rectangle) {
-	total := 4*UI_COMMAND_BUTTON_W+3*UI_COMMAND_GAP
+	attackWidth := UICommandButtonWidth(.Attack)
+	defendWidth := UICommandButtonWidth(.Defend)
+	foundWidth := UICommandButtonWidth(.Found)
+	fuseWidth := UICommandButtonWidth(.Fuse)
+	total := attackWidth+defendWidth+foundWidth+fuseWidth+3*UI_COMMAND_GAP
 	x := (f32(rl.GetScreenWidth())-total)*0.5
 	y := f32(rl.GetScreenHeight())-UI_MARGIN-UI_COMMAND_BUTTON_H
-	attack = rl.Rectangle{x, y, UI_COMMAND_BUTTON_W, UI_COMMAND_BUTTON_H}
-	defend = rl.Rectangle{x+UI_COMMAND_BUTTON_W+UI_COMMAND_GAP, y, UI_COMMAND_BUTTON_W, UI_COMMAND_BUTTON_H}
-	found = rl.Rectangle{x+2*(UI_COMMAND_BUTTON_W+UI_COMMAND_GAP), y, UI_COMMAND_BUTTON_W, UI_COMMAND_BUTTON_H}
-	fuse = rl.Rectangle{x+3*(UI_COMMAND_BUTTON_W+UI_COMMAND_GAP), y, UI_COMMAND_BUTTON_W, UI_COMMAND_BUTTON_H}
+	attack = rl.Rectangle{x, y, attackWidth, UI_COMMAND_BUTTON_H}
+	x += attackWidth+UI_COMMAND_GAP
+	defend = rl.Rectangle{x, y, defendWidth, UI_COMMAND_BUTTON_H}
+	x += defendWidth+UI_COMMAND_GAP
+	found = rl.Rectangle{x, y, foundWidth, UI_COMMAND_BUTTON_H}
+	x += foundWidth+UI_COMMAND_GAP
+	fuse = rl.Rectangle{x, y, fuseWidth, UI_COMMAND_BUTTON_H}
 	return
 }
 
@@ -1247,12 +1362,13 @@ UIFoundButtonEnabled :: proc(w: ^World, kingdom, town: int) -> bool {
 }
 
 UIBuildButtonRect :: proc() -> rl.Rectangle {
-	size := UI_COMMAND_BUTTON_H
+	height := UI_COMMAND_BUTTON_H
+	width := max(height, UIButtonLabelWidth("BUILD")+16)
 	return rl.Rectangle{
-		f32(rl.GetScreenWidth())-UI_MARGIN-size,
-		f32(rl.GetScreenHeight())-UI_MARGIN-size,
-		size,
-		size,
+		f32(rl.GetScreenWidth())-UI_MARGIN-width,
+		f32(rl.GetScreenHeight())-UI_MARGIN-height,
+		width,
+		height,
 	}
 }
 
@@ -1328,6 +1444,10 @@ UIBuildPaletteRects :: proc(w: ^World, kingdom, town: int) -> (rects: [len(UI_CO
 UIBuildPaletteLayout :: proc(right, hudBottom, buttonTop: f32, count: int) -> (rects: [len(UI_COMBAT_BUILD_KINDS)]rl.Rectangle) {
 	if count <= 0 do return
 	width: f32 = 170
+	for kind in UI_COMBAT_BUILD_KINDS {
+		nameWidth := rl.MeasureTextEx(UIFont(), Loc(UIBuildingName(kind)), UI_TEXT_SIZE, 1).x
+		width = max(width, 44+nameWidth+12)
+	}
 	height: f32 = 54
 	gap: f32 = 6
 	// Reserve the maximum alert and banner height so transient notifications
@@ -2226,10 +2346,11 @@ UIDrawSelection :: proc(w: ^World, camera: rl.Camera2D, selection: Selection) {
 	rl.EndMode2D()
 }
 
-UIDrawStatLabel :: proc(stat: UIStat, x, y: f32) {
-	UIText(stat.label, x, y, UI_COLOR_DIM)
+UIDrawStatLabel :: proc(stat: UIStat, x, y: f32, size := UI_TEXT_SIZE) {
+	localized := Loc(stat.label)
+	UIDrawTextEx(UIFont(), localized, rl.Vector2{x, y}, size, 1, UI_COLOR_DIM)
 	if stat.icon.id == 0 do return
-	width := rl.MeasureTextEx(UIFont(), stat.label, UI_TEXT_SIZE, 1).x
+	width := rl.MeasureTextEx(UIFont(), localized, size, 1).x
 	source := rl.Rectangle{0, 0, f32(stat.icon.width), f32(stat.icon.height)}
 	rl.DrawTexturePro(stat.icon, source, rl.Rectangle{x+width+2, y-1, 16, 16}, rl.Vector2{0, 0}, 0, rl.WHITE)
 }
@@ -2272,9 +2393,10 @@ UIDrawPanel :: proc(w: ^World, renderer: ^WorldRenderer, ui: ^UIState, panel: rl
 	}
 	titleSpace := panel.x+panel.width-UI_PAD-titleX
 	titleSize := UI_TITLE_SIZE
-	titleWidth := rl.MeasureTextEx(UITitleFont(), title, titleSize, 1).x
+	titleLocalized := Loc(title)
+	titleWidth := rl.MeasureTextEx(UITitleFont(), titleLocalized, titleSize, 1).x
 	if titleWidth > titleSpace do titleSize = max(16, titleSize*titleSpace/titleWidth)
-	UIDrawTextLocalized(UITitleFont(), title, rl.Vector2{titleX, panel.y+10}, titleSize, 1, UI_COLOR_GOLD)
+	UIDrawTextEx(UITitleFont(), titleLocalized, rl.Vector2{titleX, panel.y+10}, titleSize, 1, UI_COLOR_GOLD)
 	if WorldTownExists(w, kingdom, town) {
 		subtitle := fmt.ctprintf(
 			"%s  -  %s",
@@ -2284,8 +2406,8 @@ UIDrawPanel :: proc(w: ^World, renderer: ^WorldRenderer, ui: ^UIState, panel: rl
 		UIText(subtitle, titleX, panel.y+48, UI_COLOR_DIM)
 		if UISelectionTownHall(w, ui.selection) && UICanControlKingdom(w, kingdom) {
 			villagers := fmt.ctprintf("%d villagers", TownUnitCount(w, kingdom, town, .Villager))
-			subtitleWidth := rl.MeasureTextEx(UIFont(), subtitle, UI_TEXT_SIZE, 1).x
-			villagersWidth := rl.MeasureTextEx(UIFont(), villagers, UI_TEXT_SIZE, 1).x
+			subtitleWidth := rl.MeasureTextEx(UIFont(), Loc(subtitle), UI_TEXT_SIZE, 1).x
+			villagersWidth := rl.MeasureTextEx(UIFont(), Loc(villagers), UI_TEXT_SIZE, 1).x
 			if titleX+subtitleWidth+16+villagersWidth <= panel.x+panel.width-UI_PAD {
 				UITextRight(villagers, panel.x+panel.width-UI_PAD, panel.y+48, UI_COLOR_DIM)
 			}
@@ -2303,10 +2425,22 @@ UIDrawPanel :: proc(w: ^World, renderer: ^WorldRenderer, ui: ^UIState, panel: rl
 	stats: [8]UIStat
 	statCount := UIFillStats(w, renderer, ui, &stats)
 	if UISelectionTownHall(w, ui.selection) {
+		gap: f32 = 12
+		colWidth := (content.width-2*UI_PAD-gap)*0.5
+		scale: f32 = 1
+		for i in 0..<statCount {
+			labelWidth := UITextWidthLocalized(stats[i].label, UI_TEXT_SIZE, 1)
+			if stats[i].icon.id != 0 do labelWidth += 18
+			valueWidth := UITextWidthLocalized(stats[i].value, UI_TEXT_SIZE, 1)
+			if labelWidth+valueWidth+8 > colWidth && labelWidth+valueWidth > 0 {
+				scale = min(scale, max(0.5, (colWidth-8)/(labelWidth+valueWidth)))
+			}
+		}
+		size := max(11, UI_TEXT_SIZE*scale)
 		leftLabelX := content.x+UI_PAD
-		leftValueX := content.x+UI_PAD+170
-		rightLabelX := content.x+UI_PAD+186
-		rightValueX := content.x+content.width-UI_PAD
+		leftValueRight := leftLabelX+colWidth
+		rightLabelX := leftValueRight+gap
+		rightValueRight := rightLabelX+colWidth
 		for i in 0..<statCount {
 			column := i/4
 			row := i%4
@@ -2314,21 +2448,43 @@ UIDrawPanel :: proc(w: ^World, renderer: ^WorldRenderer, ui: ^UIState, panel: rl
 			valueColor := stats[i].color
 			if valueColor.a == 0 do valueColor = UI_COLOR_TEXT
 			if column == 0 {
-				UIDrawStatLabel(stats[i], leftLabelX, y)
-				UITextRight(stats[i].value, leftValueX, y, valueColor)
+				UIDrawStatLabel(stats[i], leftLabelX, y, size)
+				UIDrawTextRightSized(stats[i].value, leftValueRight, y, size, valueColor)
 			} else {
-				UIDrawStatLabel(stats[i], rightLabelX, y)
-				UITextRight(stats[i].value, rightValueX, y, valueColor)
+				UIDrawStatLabel(stats[i], rightLabelX, y, size)
+				UIDrawTextRightSized(stats[i].value, rightValueRight, y, size, valueColor)
 			}
 		}
 
 	} else {
+		labelArea: f32 = 0
+		valueMax: f32 = 0
+		for i in 0..<statCount {
+			lw := UITextWidthLocalized(stats[i].label, UI_TEXT_SIZE, 1)
+			if stats[i].icon.id != 0 do lw += 18
+			labelArea = max(labelArea, lw)
+			valueMax = max(valueMax, UITextWidthLocalized(stats[i].value, UI_TEXT_SIZE, 1))
+		}
+		available := content.width-2*UI_PAD
+		gap: f32 = 8
+		scale: f32 = 1
+		if labelArea+valueMax+gap > available && labelArea+valueMax > 0 {
+			scale = max(0.5, (available-gap)/(labelArea+valueMax))
+		}
+		size := max(11, UI_TEXT_SIZE*scale)
+		labelAreaAtSize: f32 = 0
+		for i in 0..<statCount {
+			lw := UITextWidthLocalized(stats[i].label, size, 1)
+			if stats[i].icon.id != 0 do lw += 18
+			labelAreaAtSize = max(labelAreaAtSize, lw)
+		}
+		valueX := content.x+UI_PAD+labelAreaAtSize+gap
 		for i in 0..<statCount {
 			y := content.y+UI_STAT_Y+f32(i)*UI_STAT_H
 			valueColor := stats[i].color
 			if valueColor.a == 0 do valueColor = UI_COLOR_TEXT
-			UIDrawStatLabel(stats[i], content.x+UI_PAD, y)
-			UIText(stats[i].value, content.x+UI_PAD+104, y, valueColor)
+			UIDrawStatLabel(stats[i], content.x+UI_PAD, y, size)
+			UIDrawTextEx(UIFont(), Loc(stats[i].value), rl.Vector2{valueX, y}, size, 1, valueColor)
 		}
 	}
 
@@ -2428,7 +2584,16 @@ UIDrawTownTabs :: proc(w: ^World, ui: ^UIState, panel: rl.Rectangle) {
 		} else if hovered {
 			color = UI_COLOR_TEXT
 		}
-		UIText(label, rect.x+4, rect.y-1, color)
+		tabSize := UITabTextSize(panel)
+		UITextCenterFit(
+			label,
+			rect.x+rect.width*0.5,
+			rect.y+UI_TABS_H-2,
+			rect.width-6,
+			tabSize,
+			11,
+			color,
+		)
 		if active {
 			rl.DrawRectangleRec(
 				rl.Rectangle{rect.x+4, rect.y+UI_TABS_H-2, rect.width-8, 2},
@@ -2715,10 +2880,13 @@ UIDrawAegisBar :: proc(w: ^World, panel: rl.Rectangle, kingdom, town: int) {
 	labelColor := UI_COLOR_DEFEND
 	if t.orderWardRegenDelay > d32.ZERO && t.orderWard < maximum do labelColor = UI_COLOR_DIM
 	UIText("AEGIS", panel.x+UI_PAD, y, labelColor)
+	labelWidth := UITextWidthLocalized("AEGIS", UI_TEXT_SIZE, 1)
+	barX := panel.x+UI_PAD+labelWidth+12
+	barRight := panel.x+panel.width-UI_PAD-52
 	bar := rl.Rectangle{
-		panel.x+UI_PAD+62,
+		barX,
 		y+7,
-		panel.width-2*UI_PAD-62-52,
+		max(barRight-barX, 1),
 		9,
 	}
 	ratio := clamp(PositionToF32(t.orderWard)/PositionToF32(maximum), 0, 1)
@@ -2764,11 +2932,13 @@ UIDrawGrowthBar :: proc(w: ^World, panel: rl.Rectangle, kingdom, town: int) {
 		y,
 		UI_COLOR_DIM,
 	)
-
+	labelWidth := rl.MeasureTextEx(UIFont(), Loc(label), UI_TEXT_SIZE, 1).x
+	barX := panel.x+UI_PAD+max(164, labelWidth+12)
+	barRight := panel.x+panel.width-UI_PAD
 	bar := rl.Rectangle{
-		panel.x+UI_PAD+164,
+		barX,
 		y+6,
-		panel.width-2*UI_PAD-164,
+		max(barRight-barX, 1),
 		9,
 	}
 	progress: f32 = 0
@@ -2862,18 +3032,29 @@ UIDrawConversionRow :: proc(w: ^World, renderer: ^WorldRenderer, ui: ^UIState, p
 
 	available := TownUnitAvailable(w, kingdom, town, kind)
 	missingBuilding := TownUnitUnlocked(w, kingdom, town, kind) && !available
+	labelX := panel.x+UI_PAD+38
+	minus, plus := UIButtonRects(panel, index)
+	labelMaxWidth := max(minus.x-112-labelX-8, 20)
 	labelY := missingBuilding ? rowY+1 : rowY+8
-	UIText(UIUnitName(kind), panel.x+UI_PAD+38, labelY, available ? UI_COLOR_TEXT : UI_COLOR_DIM)
+	UITextFitLeft(
+		UIFont(),
+		UIUnitName(kind),
+		labelX,
+		labelY,
+		labelMaxWidth,
+		UI_TEXT_SIZE,
+		9,
+		available ? UI_COLOR_TEXT : UI_COLOR_DIM,
+	)
 	if missingBuilding {
 		buildingKind := UnitTrainingBuildingKind(kind)
 		hint := fmt.ctprintf("Needs %s", UIBuildingName(buildingKind))
 		if TownConstructionKindCount(w, kingdom, town, buildingKind) > 0 {
 			hint = fmt.ctprintf("Building %s", UIBuildingName(buildingKind))
 		}
-		UIDrawTextLocalized(UIFont(), hint, rl.Vector2{panel.x+UI_PAD+38, rowY+22}, 12, 1, UI_COLOR_DIM)
+		UITextFitLeft(UIFont(), hint, labelX, rowY+22, max(minus.x-8-labelX, 40), 12, 9, UI_COLOR_DIM)
 	}
 
-	minus, plus := UIButtonRects(panel, index)
 	remaining, hasJob := UIConversionProgress(w, kingdom, town, kind)
 	if hasJob && remaining > 0 {
 		UIText(fmt.ctprintf("%d/%d", training, remaining), minus.x-112, rowY+8, UI_COLOR_DIM)
@@ -2910,13 +3091,15 @@ UIDrawOrdersTab :: proc(w: ^World, renderer: ^WorldRenderer, panel: rl.Rectangle
 	top := panel.y+UI_ROWS_TOP
 	orders := UITownOrderCount(w, kingdom, town)
 
-	UIText("STANDING ORDERS", panel.x+UI_PAD, top, UI_COLOR_DIM)
 	garrison := KingdomTechGarrisonRatio(w, kingdom)
 	garrisonPercent := int((i64(d32.Raw(garrison))*100+d32.SCALE/2)/d32.SCALE)
-	UITextRight(
+	UIDrawHeaderPair(
+		"STANDING ORDERS",
 		fmt.ctprintf("%d orders  -  garrison %d%%", orders, garrisonPercent),
+		panel.x+UI_PAD,
 		panel.x+panel.width-UI_PAD,
 		top,
+		UI_COLOR_DIM,
 		UI_COLOR_DIM,
 	)
 
@@ -2940,8 +3123,10 @@ UIDrawOrdersTab :: proc(w: ^World, renderer: ^WorldRenderer, panel: rl.Rectangle
 
 		label := attack ? fmt.ctprintf("Attack  %s", NameTownCString(w, targetKingdom, targetTown)) : fmt.ctprintf("Defend  %s", NameTownCString(w, targetKingdom, targetTown))
 		labelColor := attack ? UI_COLOR_ATTACK : UI_COLOR_DEFEND
-		UIText(label, panel.x+UI_PAD+38, rowY+8, labelColor)
-		UIButton(UIOrderCancelRect(panel, index), "Cancel", true)
+		cancel := UIOrderCancelRect(panel, index)
+		labelX := panel.x+UI_PAD+38
+		UITextFitLeft(UIFont(), label, labelX, rowY+8, cancel.x-8-labelX, UI_TEXT_SIZE, 10, labelColor)
+		UIButton(cancel, "Cancel", true)
 	}
 }
 
@@ -2951,8 +3136,15 @@ UIDrawConstructionsTab :: proc(w: ^World, renderer: ^WorldRenderer, panel: rl.Re
 	top := panel.y+UI_ROWS_TOP
 	count := TownConstructionCount(w, kingdom, town)
 
-	UIText("CONSTRUCTION SITES", panel.x+UI_PAD, top, UI_COLOR_DIM)
-	UITextRight(fmt.ctprintf("%d sites", count), panel.x+panel.width-UI_PAD, top, UI_COLOR_DIM)
+	UIDrawHeaderPair(
+		"CONSTRUCTION SITES",
+		fmt.ctprintf("%d sites", count),
+		panel.x+UI_PAD,
+		panel.x+panel.width-UI_PAD,
+		top,
+		UI_COLOR_DIM,
+		UI_COLOR_DIM,
+	)
 
 	if count == 0 {
 		UIText("No construction sites.", panel.x+UI_PAD, top+UI_SECTION_HEADER+8, UI_COLOR_DIM)
@@ -2972,7 +3164,9 @@ UIDrawConstructionsTab :: proc(w: ^World, renderer: ^WorldRenderer, panel: rl.Re
 		}
 
 		labelX := panel.x+UI_PAD+30
-		UIDrawTextLocalized(UIFont(), UIBuildingName(site.kind), rl.Vector2{labelX, rowY}, 16, 1, UI_COLOR_TEXT)
+		bar := rl.Rectangle{panel.x+panel.width-UI_PAD-90, rowY+11, 90, 6}
+		labelMaxWidth := bar.x-8-labelX
+		UITextFitLeft(UIFont(), UIBuildingName(site.kind), labelX, rowY, labelMaxWidth, 16, 10, UI_COLOR_TEXT)
 
 		progress: f32 = 0
 		status: cstring
@@ -2986,9 +3180,7 @@ UIDrawConstructionsTab :: proc(w: ^World, renderer: ^WorldRenderer, panel: rl.Re
 			if seconds > d32.ZERO do progress = clamp(PositionToF32(site.buildWork)/PositionToF32(seconds), 0, 1)
 			status = fmt.ctprintf("Building  %d%%", int(progress*100))
 		}
-		UIDrawTextLocalized(UIFont(), status, rl.Vector2{labelX, rowY+14}, 12, 1, UI_COLOR_DIM)
-
-		bar := rl.Rectangle{panel.x+panel.width-UI_PAD-90, rowY+11, 90, 6}
+		UITextFitLeft(UIFont(), status, labelX, rowY+14, labelMaxWidth, 12, 9, UI_COLOR_DIM)
 		rl.DrawRectangleRec(bar, UI_COLOR_BUTTON_OFF)
 		if progress > 0 {
 			rl.DrawRectangleRec(
@@ -3065,7 +3257,7 @@ UIDrawEraRewards :: proc(renderer: ^WorldRenderer, row: rl.Rectangle, faction: i
 	right := row.x+row.width-8
 	y := row.y+22
 	for i in 0..<count {
-		nameWidth := rl.MeasureTextEx(UISmallFont(), items[i].name, 12, 1).x
+		nameWidth := rl.MeasureTextEx(UISmallFont(), Loc(items[i].name), 12, 1).x
 		itemWidth := 14+4+nameWidth
 		if x+itemWidth > right {
 			more := fmt.ctprintf("+%d", count-i)
@@ -3111,6 +3303,9 @@ UIDrawErasTab :: proc(w: ^World, renderer: ^WorldRenderer, panel: rl.Rectangle, 
 		}
 		chosen := tier < t.milestonesChosen
 		pending := tier < t.milestonesEarned && !chosen
+		eraText := fmt.ctprintf("ERA %s", UIEraNumeral(tier))
+		eraWidth := rl.MeasureTextEx(UISmallFont(), Loc(eraText), 12, 1).x
+		titleMaxWidth := max(row.width-64-eraWidth, 40)
 
 		rl.DrawRectangleRec(row, chosen ? UI_COLOR_BUTTON : UI_COLOR_BUTTON_OFF)
 		rl.DrawRectangleLinesEx(row, 1, chosen ? UI_COLOR_BORDER_INNER : UI_COLOR_DIVIDER)
@@ -3129,12 +3324,14 @@ UIDrawErasTab :: proc(w: ^World, renderer: ^WorldRenderer, panel: rl.Rectangle, 
 				source := rl.Rectangle{0, 0, f32(texture.width), f32(texture.height)}
 				rl.DrawTexturePro(texture, source, iconBox, rl.Vector2{0, 0}, 0, rl.WHITE)
 			}
-			UIDrawTextLocalized(
+			UITextFitLeft(
 				UITitleFont(),
 				UITownPathName(option.path),
-				rl.Vector2{row.x+48, row.y+3},
+				row.x+48,
+				row.y+3,
+				titleMaxWidth,
 				16,
-				1,
+				10,
 				UI_COLOR_GOLD,
 			)
 			UIDrawEraRewards(renderer, row, faction, option)
@@ -3171,26 +3368,28 @@ UIDrawErasTab :: proc(w: ^World, renderer: ^WorldRenderer, panel: rl.Rectangle, 
 			} else {
 				description = fmt.ctprintf("Reach %d citizens to unlock.", TOWN_ERAS[tier+1].threshold)
 			}
-			UIDrawTextLocalized(
+			UITextFitLeft(
 				UITitleFont(),
 				title,
-				rl.Vector2{row.x+48, row.y+3},
+				row.x+48,
+				row.y+3,
+				titleMaxWidth,
 				16,
-				1,
+				10,
 				pending ? UI_COLOR_GOLD : UI_COLOR_DISABLED_TEXT,
 			)
-			UIDrawTextLocalized(
+			UITextFitLeft(
 				UISmallFont(),
 				description,
-				rl.Vector2{row.x+48, row.y+20},
+				row.x+48,
+				row.y+20,
+				titleMaxWidth,
 				12,
-				1,
+				9,
 				pending ? UI_COLOR_TEXT : UI_COLOR_DIM,
 			)
 		}
 
-		eraText := fmt.ctprintf("ERA %s", UIEraNumeral(tier))
-		eraWidth := rl.MeasureTextEx(UISmallFont(), eraText, 12, 1).x
 		UIDrawTextLocalized(
 			UISmallFont(),
 			eraText,
@@ -3280,7 +3479,7 @@ UIDrawFoundHint :: proc(w: ^World, renderer: ^WorldRenderer, rect: rl.Rectangle,
 	faction := FactionSpriteIndex(kingdom)
 
 	title: cstring = "FOUND TOWN"
-	titleWidth := rl.MeasureTextEx(UIFont(), title, UI_TEXT_SIZE, 1).x
+	titleWidth := UITextWidthLocalized(title, UI_TEXT_SIZE, 1)
 	chips: [3]f32
 	chipsWidth: f32 = 0
 	allMet := true
@@ -3331,7 +3530,7 @@ UIDrawFuseHint :: proc(w: ^World, rect: rl.Rectangle, kingdom, town: int) {
 		"Fuse era 5 towns  -  costs %d wood  -  shared frontier required",
 		int(d32.ToInt(cost)),
 	)
-	width := rl.MeasureTextEx(UIFont(), text, UI_TEXT_SIZE, 1).x+2*UI_PAD
+	width := UITextWidthLocalized(text, UI_TEXT_SIZE, 1)+2*UI_PAD
 	height := UI_TEXT_SIZE+2*UI_PAD
 	screenWidth := f32(rl.GetScreenWidth())
 	x := clamp(rect.x+rect.width*0.5-width*0.5, 8, screenWidth-width-8)
@@ -3441,22 +3640,17 @@ UIDrawCommandIcon :: proc(rect: rl.Rectangle, command: UICommand, enabled, activ
 	case .Inspect:
 	}
 
-	label: cstring = "BUILD"
-	switch command {
-	case .Attack:
-		label = "ATTACK"
-	case .Defend:
-		label = "DEFEND"
-	case .Found:
-		label = "FOUND"
-	case .Fuse:
-		label = "FUSE"
-	case .OrderAim:
-		label = "ORDER"
-	case .Build, .Place, .Inspect:
-	}
+	label := UICommandLabel(command)
 	labelColor := enabled ? UI_COLOR_TEXT : UI_COLOR_DISABLED_TEXT
-	UITextCenter(label, rect.x+rect.width*0.5, rect.y+46, labelColor)
+	UITextCenterFit(
+		label,
+		rect.x+rect.width*0.5,
+		rect.y+rect.height-2,
+		rect.width-8,
+		UI_TEXT_SIZE,
+		11,
+		labelColor,
+	)
 }
 
 UIDrawOrderIcon :: proc(centerX, centerY: f32, color: rl.Color) {
@@ -3902,8 +4096,7 @@ UIDrawCommandHint :: proc(w: ^World, ui: ^UIState, camera: rl.Camera2D) {
 		return
 	}
 
-	font := UIFont()
-	textWidth := rl.MeasureTextEx(font, label, UI_TEXT_SIZE, 1).x
+	textWidth := UITextWidthLocalized(label, UI_TEXT_SIZE, 1)
 	box := rl.Rectangle{
 		clamp(mouse.x+18, 0, f32(rl.GetScreenWidth())-textWidth-2*UI_PAD),
 		clamp(mouse.y+18, 0, f32(rl.GetScreenHeight())-UI_TEXT_SIZE-2*UI_PAD),
@@ -3945,7 +4138,8 @@ UIOrderRailLayout :: proc(screenWidth, hudBottom, buttonTop: f32, count: int) ->
 	gap = min(UI_ORDER_GAP, available/f32(max(count*2, 1)))
 	buttonSize = max(1, min(UI_ORDER_BUTTON_SIZE, (available-f32(count-1)*gap)/f32(count)))
 	height := f32(count)*buttonSize+f32(count-1)*gap+UI_ORDER_TITLE_H+16
-	width := buttonSize+16
+	titleWidth := rl.MeasureTextEx(UIFont(), Loc("ORDERS"), UI_TEXT_SIZE, 1).x
+	width := max(buttonSize+16, titleWidth+2*UI_PAD)
 	panel = rl.Rectangle{screenWidth-UI_MARGIN-width, y, width, height}
 	return
 }
@@ -3966,7 +4160,7 @@ UIOrderPanelRects :: proc(w: ^World, kingdom: int) -> (rects: [len(ALL_ORDER_KIN
 	panel, _, buttonSize, gap := UIOrderPanelLayout(w, count)
 	for index in 0..<count {
 		rects[index] = rl.Rectangle{
-			panel.x+8,
+			panel.x+(panel.width-buttonSize)*0.5,
 			panel.y+UI_ORDER_TITLE_H+8+f32(index)*(buttonSize+gap),
 			buttonSize,
 			buttonSize,
@@ -4214,12 +4408,13 @@ UIDrawHoveredOrderTooltip :: proc(w: ^World) {
 }
 
 UIOrderTooltipLine :: proc(text: cstring, x, y, maxWidth: f32, color: rl.Color) {
+	localized := Loc(text)
 	size := UI_TEXT_SIZE
-	for size > UI_DESC_TEXT_MIN_SIZE && rl.MeasureTextEx(UIFont(), text, size, 1).x > maxWidth {
+	for size > UI_DESC_TEXT_MIN_SIZE && rl.MeasureTextEx(UIFont(), localized, size, 1).x > maxWidth {
 		size -= 1
 	}
 	rl.BeginScissorMode(i32(x), i32(y), i32(maxWidth), i32(UIHudLineHeight()))
-	UIDrawTextLocalized(UIFont(), text, rl.Vector2{x, y}, size, 1, color)
+	UIDrawTextEx(UIFont(), localized, rl.Vector2{x, y}, size, 1, color)
 	rl.EndScissorMode()
 }
 
@@ -4617,21 +4812,35 @@ UICrownCardRect :: proc(panel: rl.Rectangle, branchIndex, tierIndex: int) -> rl.
 	}
 }
 
+UICrownCloseWidth :: proc() -> f32 {
+	return max(72, rl.MeasureTextEx(UIFont(), Loc("CLOSE"), UI_TEXT_SIZE, 1).x+20)
+}
+
+UICrownSurveyWidth :: proc() -> f32 {
+	buttonWidth := max(UIButtonLabelWidth("SURVEY ON"), UIButtonLabelWidth("SURVEY OFF"))
+	return max(150, buttonWidth+20)
+}
+
+UICrownCloseRect :: proc(panel: rl.Rectangle) -> rl.Rectangle {
+	width := UICrownCloseWidth()
+	return rl.Rectangle{panel.x+panel.width-UI_PAD-width, panel.y+14, width, 28}
+}
+
+UICrownSurveyRect :: proc(panel: rl.Rectangle) -> rl.Rectangle {
+	close := UICrownCloseRect(panel)
+	width := UICrownSurveyWidth()
+	return rl.Rectangle{close.x-8-width, panel.y+14, width, 28}
+}
+
 UICrownUpdate :: proc(w: ^World, ui: ^UIState, mouse: rl.Vector2) {
 	panel := UICrownPanelRect()
-	if rl.CheckCollisionPointRec(
-		mouse,
-		rl.Rectangle{panel.x+panel.width-UI_PAD-72, panel.y+14, 72, 28},
-	) && InputMousePressed(.LEFT) {
+	if rl.CheckCollisionPointRec(mouse, UICrownCloseRect(panel)) && InputMousePressed(.LEFT) {
 		ui.panel = .None
 		return
 	}
 	local := WorldLocalKingdom(w)
 	if local >= 0 && KingdomHasTech(w, local, .Surveyors) &&
-		rl.CheckCollisionPointRec(
-			mouse,
-			rl.Rectangle{panel.x+panel.width-UI_PAD-72-8-150, panel.y+14, 150, 28},
-		) &&
+		rl.CheckCollisionPointRec(mouse, UICrownSurveyRect(panel)) &&
 		InputMousePressed(.LEFT) {
 		ui.survey = !ui.survey
 		ui.panel = .None
@@ -4696,10 +4905,25 @@ UIDrawCrownPanel :: proc(w: ^World, renderer: ^WorldRenderer, ui: ^UIState) {
 		rl.WHITE,
 	)
 	titleX := iconX+UI_CROWN_ICON_SIZE+12
-	UITitle("CROWN TECHNOLOGY", titleX, panel.y+10, UI_COLOR_GOLD)
-
-	titleWidth := rl.MeasureTextEx(UITitleFont(), "CROWN TECHNOLOGY", UI_TITLE_SIZE, 1).x
-	insightRect := rl.Rectangle{titleX+titleWidth+18, panel.y+14, 118, 28}
+	closeRect := UICrownCloseRect(panel)
+	hasSurvey := KingdomHasTech(w, local, .Surveyors)
+	surveyRect := UICrownSurveyRect(panel)
+	buttonsLeft := hasSurvey ? surveyRect.x : closeRect.x
+	insightLabel := Loc("INSIGHT")
+	insightLabelWidth := rl.MeasureTextEx(UIFont(), insightLabel, 13, 1).x
+	insightText := fmt.ctprintf("%d", insight)
+	insightCountWidth := rl.MeasureTextEx(UIFont(), insightText, 17, 1).x
+	insightWidth := max(118, 28+insightLabelWidth+12+insightCountWidth+10)
+	titleText := Loc("CROWN TECHNOLOGY")
+	titleSize := UI_TITLE_SIZE
+	titleAvailable := buttonsLeft-18-insightWidth-18-titleX
+	titleWidth := rl.MeasureTextEx(UITitleFont(), titleText, titleSize, 1).x
+	if titleAvailable > 0 && titleWidth > titleAvailable && titleWidth > 0 {
+		titleSize = max(16, titleSize*titleAvailable/titleWidth)
+		titleWidth = rl.MeasureTextEx(UITitleFont(), titleText, titleSize, 1).x
+	}
+	UIDrawTextEx(UITitleFont(), titleText, rl.Vector2{titleX, panel.y+10}, titleSize, 1, UI_COLOR_GOLD)
+	insightRect := rl.Rectangle{titleX+titleWidth+18, panel.y+14, insightWidth, 28}
 	rl.DrawRectangleRec(insightRect, UI_COLOR_BG)
 	rl.DrawRectangleLinesEx(insightRect, 1, UI_COLOR_BORDER_INNER)
 	UIDrawTexture(
@@ -4707,36 +4931,19 @@ UIDrawCrownPanel :: proc(w: ^World, renderer: ^WorldRenderer, ui: ^UIState) {
 		rl.Rectangle{insightRect.x+8, insightRect.y+6, 16, 16},
 		rl.WHITE,
 	)
-	UIDrawTextLocalized(
-		UIFont(),
-		"INSIGHT",
-		rl.Vector2{insightRect.x+28, insightRect.y+8},
-		13,
-		1,
-		UI_COLOR_DIM,
-	)
-	insightText := fmt.ctprintf("%d", insight)
-	insightWidth := rl.MeasureTextEx(UIFont(), insightText, 17, 1).x
-	UIDrawTextLocalized(
+	UIDrawTextEx(UIFont(), insightLabel, rl.Vector2{insightRect.x+28, insightRect.y+8}, 13, 1, UI_COLOR_DIM)
+	UIDrawTextEx(
 		UIFont(),
 		insightText,
-		rl.Vector2{insightRect.x+insightRect.width-10-insightWidth, insightRect.y+5},
+		rl.Vector2{insightRect.x+insightRect.width-10-insightCountWidth, insightRect.y+5},
 		17,
 		1,
 		UI_COLOR_GOLD,
 	)
 
-	UIButton(
-		rl.Rectangle{panel.x+panel.width-UI_PAD-72, panel.y+14, 72, 28},
-		"CLOSE",
-		true,
-	)
-	if KingdomHasTech(w, local, .Surveyors) {
-		UIButton(
-			rl.Rectangle{panel.x+panel.width-UI_PAD-72-8-150, panel.y+14, 150, 28},
-			ui.survey ? "SURVEY ON" : "SURVEY OFF",
-			true,
-		)
+	UIButton(closeRect, "CLOSE", true)
+	if hasSurvey {
+		UIButton(surveyRect, ui.survey ? "SURVEY ON" : "SURVEY OFF", true)
 	}
 
 	mouse := InputMousePosition()
@@ -4767,16 +4974,23 @@ UIDrawCrownPanel :: proc(w: ^World, renderer: ^WorldRenderer, ui: ^UIState) {
 				UI_COLOR_GOLD,
 			)
 		}
-		UIDrawTextLocalized(
+		progressText := fmt.ctprintf("%d/%d", researchedCount, branchTotal)
+		progressWidth := rl.MeasureTextEx(UIFont(), progressText, 13, 1).x
+		branchName := Loc(CrownBranchName(branch))
+		branchNameSize: f32 = 15
+		branchNameSpace := branchRect.width-10-10-progressWidth-8
+		branchNameWidth := rl.MeasureTextEx(UITitleFont(), branchName, branchNameSize, 1).x
+		if branchNameSpace > 0 && branchNameWidth > branchNameSpace && branchNameWidth > 0 {
+			branchNameSize = max(10, branchNameSize*branchNameSpace/branchNameWidth)
+		}
+		UIDrawTextEx(
 			UITitleFont(),
-			CrownBranchName(branch),
+			branchName,
 			rl.Vector2{branchRect.x+10, branchRect.y+4},
-			15,
+			branchNameSize,
 			1,
 			UI_COLOR_GOLD,
 		)
-		progressText := fmt.ctprintf("%d/%d", researchedCount, branchTotal)
-		progressWidth := rl.MeasureTextEx(UIFont(), progressText, 13, 1).x
 		UIDrawTextLocalized(
 			UIFont(),
 			progressText,
@@ -4856,14 +5070,14 @@ UIDrawCrownPanel :: proc(w: ^World, renderer: ^WorldRenderer, ui: ^UIState) {
 				iconTint,
 			)
 
-			name := CrownTechName(tech)
+			name := Loc(CrownTechName(tech))
 			nameSize := UI_CROWN_NAME_SIZE
 			nameSpace := rect.width-52
 			nameWidth := rl.MeasureTextEx(UIFont(), name, nameSize, 1).x
 			if nameWidth > nameSpace {
 				nameSize = max(11, nameSize*nameSpace/nameWidth)
 			}
-			UIDrawTextLocalized(
+			UIDrawTextEx(
 				UIFont(),
 				name,
 				rl.Vector2{rect.x+46, rect.y+7},
@@ -5152,23 +5366,31 @@ UIDrawMilestone :: proc(w: ^World, renderer: ^WorldRenderer, kingdom, town: int)
 	)
 
 	UITitle("Town Milestone", modal.x+UI_PAD, modal.y+10, UI_COLOR_GOLD)
-	UIText(
-		fmt.ctprintf(
-			"%s  -  %s  -  %d citizens  -  reward %d of %d",
-			NameKingdomCString(w, kingdom),
-			NameTownCString(w, kingdom, town),
-			t.citizens,
-			t.milestonesChosen+1,
-			TOWN_MILESTONE_LIMIT,
-		),
-		modal.x+UI_PAD,
-		modal.y+46,
-		UI_COLOR_DIM,
-	)
-	UITextRight(
-		fmt.ctprintf("Crown Insight: %d", KingdomInsight(w, kingdom)),
-		modal.x+modal.width-UI_PAD,
-		modal.y+46,
+	subtitleText := Loc(fmt.ctprintf(
+		"%s  -  %s  -  %d citizens  -  reward %d of %d",
+		NameKingdomCString(w, kingdom),
+		NameTownCString(w, kingdom, town),
+		t.citizens,
+		t.milestonesChosen+1,
+		TOWN_MILESTONE_LIMIT,
+	))
+	insightText := Loc(fmt.ctprintf("Crown Insight: %d", KingdomInsight(w, kingdom)))
+	metaSize := UI_TEXT_SIZE
+	metaAvailable := modal.width-2*UI_PAD-12
+	subtitleWidth := rl.MeasureTextEx(UIFont(), subtitleText, metaSize, 1).x
+	insightWidth := rl.MeasureTextEx(UIFont(), insightText, metaSize, 1).x
+	if subtitleWidth+insightWidth > metaAvailable && subtitleWidth+insightWidth > 0 {
+		metaSize = max(12, UI_TEXT_SIZE*metaAvailable/(subtitleWidth+insightWidth))
+		subtitleWidth = rl.MeasureTextEx(UIFont(), subtitleText, metaSize, 1).x
+		insightWidth = rl.MeasureTextEx(UIFont(), insightText, metaSize, 1).x
+	}
+	UIDrawTextEx(UIFont(), subtitleText, rl.Vector2{modal.x+UI_PAD, modal.y+46}, metaSize, 1, UI_COLOR_DIM)
+	UIDrawTextEx(
+		UIFont(),
+		insightText,
+		rl.Vector2{modal.x+modal.width-UI_PAD-insightWidth, modal.y+46},
+		metaSize,
+		1,
 		UI_COLOR_GOLD,
 	)
 
@@ -5189,16 +5411,24 @@ UIDrawMilestone :: proc(w: ^World, renderer: ^WorldRenderer, kingdom, town: int)
 		titleWidth := UIHudTextWidth(title)
 		UIText(title, modal.x+(modal.width-titleWidth)*0.5, band.y+5, UI_COLOR_GOLD)
 
+		available := band.width-16
+		itemSize: f32 = UI_TEXT_SIZE
 		totalWidth: f32 = 0
-		for kind in UnitKind {
-			if !(kind in sharedUnits) do continue
-			if totalWidth > 0 do totalWidth += 16
-			totalWidth += 24+8+UIHudTextWidth(UIUnitName(kind))
-		}
-		for kind in BuildingKind {
-			if !(kind in sharedUnlocks) do continue
-			if totalWidth > 0 do totalWidth += 16
-			totalWidth += 24+8+UIHudTextWidth(UIBuildingName(kind))
+		for pass in 0..<2 {
+			totalWidth = 0
+			for kind in UnitKind {
+				if !(kind in sharedUnits) do continue
+				if totalWidth > 0 do totalWidth += 16
+				totalWidth += 24+8+UITextWidthLocalized(UIUnitName(kind), itemSize, 1)
+			}
+			for kind in BuildingKind {
+				if !(kind in sharedUnlocks) do continue
+				if totalWidth > 0 do totalWidth += 16
+				totalWidth += 24+8+UITextWidthLocalized(UIBuildingName(kind), itemSize, 1)
+			}
+			if pass == 0 && totalWidth > available && totalWidth > 0 {
+				itemSize = max(10, itemSize*available/totalWidth)
+			}
 		}
 
 		itemX := modal.x+(modal.width-totalWidth)*0.5
@@ -5210,8 +5440,8 @@ UIDrawMilestone :: proc(w: ^World, renderer: ^WorldRenderer, kingdom, town: int)
 				source := rl.Rectangle{0, 0, f32(texture.width), f32(texture.height)}
 				rl.DrawTexturePro(texture, source, rl.Rectangle{itemX, itemY, 24, 24}, rl.Vector2{0, 0}, 0, rl.WHITE)
 			}
-			UIText(UIUnitName(kind), itemX+32, itemY+2, UI_COLOR_TEXT)
-			itemX += 24+8+UIHudTextWidth(UIUnitName(kind))+16
+			UIDrawTextEx(UIFont(), Loc(UIUnitName(kind)), rl.Vector2{itemX+32, itemY+2}, itemSize, 1, UI_COLOR_TEXT)
+			itemX += 24+8+UITextWidthLocalized(UIUnitName(kind), itemSize, 1)+16
 		}
 		for kind in BuildingKind {
 			if !(kind in sharedUnlocks) do continue
@@ -5220,8 +5450,8 @@ UIDrawMilestone :: proc(w: ^World, renderer: ^WorldRenderer, kingdom, town: int)
 				source := rl.Rectangle{0, 0, f32(texture.width), f32(texture.height)}
 				rl.DrawTexturePro(texture, source, rl.Rectangle{itemX, itemY, 24, 24}, rl.Vector2{0, 0}, 0, rl.WHITE)
 			}
-			UIText(UIBuildingName(kind), itemX+32, itemY+2, UI_COLOR_TEXT)
-			itemX += 24+8+UIHudTextWidth(UIBuildingName(kind))+16
+			UIDrawTextEx(UIFont(), Loc(UIBuildingName(kind)), rl.Vector2{itemX+32, itemY+2}, itemSize, 1, UI_COLOR_TEXT)
+			itemX += 24+8+UITextWidthLocalized(UIBuildingName(kind), itemSize, 1)+16
 		}
 	}
 
@@ -5247,7 +5477,16 @@ UIDrawMilestone :: proc(w: ^World, renderer: ^WorldRenderer, kingdom, town: int)
 				rl.WHITE,
 			)
 		}
-		UITitle(UITownPathName(option.path), card.x+UI_PAD+40, card.y+8, UI_COLOR_GOLD)
+		UITextFitLeft(
+			UITitleFont(),
+			UITownPathName(option.path),
+			card.x+UI_PAD+40,
+			card.y+8,
+			card.width-2*UI_PAD-40,
+			UI_TITLE_SIZE,
+			12,
+			UI_COLOR_GOLD,
+		)
 		row := 0
 		for kind in UnitKind {
 			if !(kind in option.units) || (kind in sharedUnits) do continue
@@ -5258,7 +5497,16 @@ UIDrawMilestone :: proc(w: ^World, renderer: ^WorldRenderer, kingdom, town: int)
 				source := rl.Rectangle{0, 0, f32(texture.width), f32(texture.height)}
 				rl.DrawTexturePro(texture, source, icon, rl.Vector2{0, 0}, 0, rl.WHITE)
 			}
-			UIText(UIUnitName(kind), card.x+UI_PAD+32, rowY+2, UI_COLOR_TEXT)
+			UITextFitLeft(
+				UIFont(),
+				UIUnitName(kind),
+				card.x+UI_PAD+32,
+				rowY+2,
+				card.width-2*UI_PAD-32,
+				UI_TEXT_SIZE,
+				11,
+				UI_COLOR_TEXT,
+			)
 			row += 1
 		}
 		for kind in BuildingKind {
@@ -5270,10 +5518,28 @@ UIDrawMilestone :: proc(w: ^World, renderer: ^WorldRenderer, kingdom, town: int)
 				source := rl.Rectangle{0, 0, f32(texture.width), f32(texture.height)}
 				rl.DrawTexturePro(texture, source, icon, rl.Vector2{0, 0}, 0, rl.WHITE)
 			}
-			UIText(UIBuildingName(kind), card.x+UI_PAD+32, rowY+2, UI_COLOR_TEXT)
+			UITextFitLeft(
+				UIFont(),
+				UIBuildingName(kind),
+				card.x+UI_PAD+32,
+				rowY+2,
+				card.width-2*UI_PAD-32,
+				UI_TEXT_SIZE,
+				11,
+				UI_COLOR_TEXT,
+			)
 			row += 1
 		}
-		UIText("Click to choose", card.x+UI_PAD, card.y+card.height-26, UI_COLOR_DIM)
+		UITextFitLeft(
+			UIFont(),
+			"Click to choose",
+			card.x+UI_PAD,
+			card.y+card.height-26,
+			card.width-2*UI_PAD,
+			UI_TEXT_SIZE,
+			11,
+			UI_COLOR_DIM,
+		)
 	}
 }
 
@@ -5290,12 +5556,19 @@ UIButton :: proc(rect: rl.Rectangle, label: cstring, enabled: bool) {
 
 	color := UI_COLOR_TEXT
 	if !enabled do color = UI_COLOR_DISABLED_TEXT
-	width := rl.MeasureTextEx(UIFont(), label, UI_TEXT_SIZE, 1).x
-	UIDrawTextLocalized(
+	localized := Loc(label)
+	size := UI_TEXT_SIZE
+	width := rl.MeasureTextEx(UIFont(), localized, size, 1).x
+	maxWidth := rect.width-8
+	if maxWidth > 0 && width > maxWidth && width > 0 {
+		size = max(11, size*maxWidth/width)
+		width = rl.MeasureTextEx(UIFont(), localized, size, 1).x
+	}
+	UIDrawTextEx(
 		UIFont(),
-		label,
-		rl.Vector2{rect.x+(rect.width-width)*0.5, rect.y+(rect.height-UI_TEXT_SIZE)*0.5+1},
-		UI_TEXT_SIZE,
+		localized,
+		rl.Vector2{rect.x+(rect.width-width)*0.5, rect.y+(rect.height-size)*0.5+1},
+		size,
 		1,
 		color,
 	)
@@ -5322,7 +5595,7 @@ UI_ALERT_W :: UI_ALERT_ICON+UI_ALERT_PAD*2
 UI_ALERT_MAX_ROWS :: 6
 
 UIHudTextWidth :: proc(text: cstring) -> f32 {
-	return rl.MeasureTextEx(UIFont(), text, UI_TEXT_SIZE, 1).x
+	return rl.MeasureTextEx(UIFont(), Loc(text), UI_TEXT_SIZE, 1).x
 }
 
 UISeasonName :: proc(season: Season) -> cstring {
@@ -5343,18 +5616,45 @@ UISeasonName :: proc(season: Season) -> cstring {
 UI_ENVIRONMENT_BANNER_W : f32 : 380
 UI_ENVIRONMENT_BANNER_H : f32 : 58
 
+UIEnvironmentBannerTitle :: proc(w: ^World) -> cstring {
+	e := &w.environment
+	return fmt.ctprintf(
+		"%s  -  %s",
+		EnvironmentEventName(e.kind),
+		EnvironmentSeverityName(e.severity),
+	)
+}
+
+UIEnvironmentBannerSubtitle :: proc(w: ^World) -> cstring {
+	e := &w.environment
+	target: cstring = "Unknown"
+	if WorldTownExists(w, e.kingdom, e.town) {
+		target = NameTownCString(w, e.kingdom, e.town)
+	}
+	remaining := PositionToF32(e.remaining)
+	if e.phase == .Telegraph do return fmt.ctprintf("%s  -  impact in %.1fs", target, remaining)
+	return fmt.ctprintf("%s  -  active %.0fs", target, remaining)
+}
+
 UIEnvironmentBannerRect :: proc(w: ^World) -> rl.Rectangle {
 	if w.environment.phase == .None || !EnvironmentEventRevealed(w) do return {}
 	hud := UIHudRect(w)
+	title := UIEnvironmentBannerTitle(w)
+	subtitle := UIEnvironmentBannerSubtitle(w)
+	contentWidth := max(
+		UITextWidthLocalized(title, UI_TEXT_SIZE, 1),
+		UITextWidthLocalized(subtitle, UI_TEXT_SIZE, 1),
+	)
+	width := max(UI_ENVIRONMENT_BANNER_W, 52+contentWidth+12)
 	left := UI_MARGIN+max(UI_PANEL_WIDTH, f32(UI_SIDE_PANEL_W))+8
 	right := hud.x-8
-	if right-left >= UI_ENVIRONMENT_BANNER_W {
-		return rl.Rectangle{left+(right-left-UI_ENVIRONMENT_BANNER_W)*0.5, UI_MARGIN, UI_ENVIRONMENT_BANNER_W, UI_ENVIRONMENT_BANNER_H}
+	if right-left >= width {
+		return rl.Rectangle{left+(right-left-width)*0.5, UI_MARGIN, width, UI_ENVIRONMENT_BANNER_H}
 	}
 	return rl.Rectangle{
-		(f32(rl.GetScreenWidth())-UI_ENVIRONMENT_BANNER_W)*0.5,
+		(f32(rl.GetScreenWidth())-width)*0.5,
 		hud.y+hud.height+8,
-		UI_ENVIRONMENT_BANNER_W,
+		width,
 		UI_ENVIRONMENT_BANNER_H,
 	}
 }
@@ -5496,25 +5796,12 @@ UIDrawEnvironmentBanner :: proc(w: ^World) {
 	)
 	UIDrawEnvironmentIcon(e.kind, rect.x+12, rect.y+12, 30, eventColor)
 
-	title := fmt.ctprintf(
-		"%s  -  %s",
-		EnvironmentEventName(e.kind),
-		EnvironmentSeverityName(e.severity),
-	)
+	title := UIEnvironmentBannerTitle(w)
 	UIText(title, rect.x+52, rect.y+7, eventColor)
 
-	target: cstring = "Unknown"
-	if WorldTownExists(w, e.kingdom, e.town) {
-		target = NameTownCString(w, e.kingdom, e.town)
-	}
-	remaining := PositionToF32(e.remaining)
-	subtitle: cstring
-	if e.phase == .Telegraph {
-		subtitle = fmt.ctprintf("%s  -  impact in %.1fs", target, remaining)
-	} else {
-		subtitle = fmt.ctprintf("%s  -  active %.0fs", target, remaining)
-	}
+	subtitle := UIEnvironmentBannerSubtitle(w)
 	UIText(subtitle, rect.x+52, rect.y+26, UI_COLOR_DIM)
+	remaining := PositionToF32(e.remaining)
 
 	bar := rl.Rectangle{rect.x+52, rect.y+44, rect.width-64, 4}
 	rl.DrawRectangleRec(bar, UI_COLOR_BUTTON_OFF)
@@ -5771,7 +6058,8 @@ UIDrawHudCrownButton :: proc(w: ^World, rect: rl.Rectangle) {
 	local := WorldLocalKingdom(w)
 	insight := local >= 0 ? w.kingdoms[local].insight : 0
 	label: cstring = "CROWN"
-	labelWidth := rl.MeasureTextEx(UIFont(), label, UI_TEXT_SIZE, 1).x
+	labelLocalized := Loc(label)
+	labelWidth := rl.MeasureTextEx(UIFont(), labelLocalized, UI_TEXT_SIZE, 1).x
 	count: cstring = ""
 	countWidth: f32 = 0
 	spaceWidth: f32 = 0
@@ -5782,7 +6070,7 @@ UIDrawHudCrownButton :: proc(w: ^World, rect: rl.Rectangle) {
 	}
 	x := rect.x+(rect.width-labelWidth-spaceWidth-countWidth)*0.5
 	y := rect.y+(rect.height-UI_TEXT_SIZE)*0.5+1
-	UIDrawTextLocalized(UIFont(), label, rl.Vector2{x, y}, UI_TEXT_SIZE, 1, UI_COLOR_TEXT)
+	UIDrawTextEx(UIFont(), labelLocalized, rl.Vector2{x, y}, UI_TEXT_SIZE, 1, UI_COLOR_TEXT)
 	if insight > 0 {
 		UIDrawTextLocalized(
 			UIFont(),
@@ -5889,16 +6177,19 @@ UIAlertIconRect :: proc(panel: rl.Rectangle, row: int) -> rl.Rectangle {
 
 UITownPageButtonRects :: proc(panel: rl.Rectangle) -> (prev, next: rl.Rectangle) {
 	y := panel.y+panel.height-27
-	prev = rl.Rectangle{panel.x+UI_PAD, y, 64, 22}
-	next = rl.Rectangle{panel.x+panel.width-UI_PAD-64, y, 64, 22}
+	prevWidth := max(64, UIButtonLabelWidth("PREV")+16)
+	nextWidth := max(64, UIButtonLabelWidth("NEXT")+16)
+	prev = rl.Rectangle{panel.x+UI_PAD, y, prevWidth, 22}
+	next = rl.Rectangle{panel.x+panel.width-UI_PAD-nextWidth, y, nextWidth, 22}
 	return
 }
 
 UIDiplomacyActionRect :: proc(panel: rl.Rectangle, row: int) -> rl.Rectangle {
+	actionWidth := max(128, max(UIButtonLabelWidth("Make Peace"), UIButtonLabelWidth("Declare War"))+20)
 	return rl.Rectangle{
-		panel.x+panel.width-UI_PAD-128,
+		panel.x+panel.width-UI_PAD-actionWidth,
 		panel.y+UI_SIDE_HEADER_H+f32(row)*UI_DIPLO_ROW_H+11,
-		128,
+		actionWidth,
 		26,
 	}
 }
@@ -6190,12 +6481,13 @@ UIDrawHud :: proc(w: ^World, ui: ^UIState) {
 		titleY := hud.y+UI_HUD_PAD
 		detailY := titleY+lineHeight
 		UIText("SPECTATING", textX, titleY, UI_COLOR_GOLD)
-		UIText("ESC  PAUSE", textX, detailY, UI_COLOR_DIM)
+		pauseLabel := cstring("ESC  PAUSE")
+		UIText(pauseLabel, textX, detailY, UI_COLOR_DIM)
 		winner := w.winnerKingdom
 		if winner >= 0 && w.kingdomUsed[winner] {
 			UIText(
 				NameKingdomCString(w, winner),
-				textX+120,
+				textX+UITextWidthLocalized(pauseLabel, UI_TEXT_SIZE, 1)+12,
 				detailY,
 				FactionColor(w, winner),
 			)
@@ -6341,8 +6633,9 @@ UIDrawAlertTooltip :: proc(w: ^World, alert: ^Alert, panel, icon: rl.Rectangle) 
 	width: f32 = 330
 	lineHeight := UIHudLineHeight()
 	bodyLayout := UIFitWrappedText(body, width-2*padding, 4, 16, 12)
-	hint := cstring("Left click to focus, right click to dismiss.")
-	hintHeight: f32 = 14
+	hint := Loc("Left click to focus, right click to dismiss.")
+	hintLayout := UIWrapTextFont(hint, UISmallFont(), 12, 1, width-2*padding)
+	hintHeight := max(hintLayout.height, 14)
 	height := padding+lineHeight+UI_DESC_GAP+bodyLayout.height+UI_DESC_GAP+hintHeight+padding
 	x := panel.x-width-12
 	if x < UI_MARGIN do x = UI_MARGIN
@@ -6358,12 +6651,12 @@ UIDrawAlertTooltip :: proc(w: ^World, alert: ^Alert, panel, icon: rl.Rectangle) 
 	UIOrderTooltipLine(title, box.x+padding, box.y+padding, width-2*padding, UI_COLOR_GOLD)
 	bodyY := box.y+padding+lineHeight+UI_DESC_GAP
 	UIDrawWrappedText(body, bodyLayout, box.x+padding, bodyY, UI_COLOR_TEXT)
-	UIDrawTextLocalized(
-		UISmallFont(),
+	UIDrawWrappedTextFont(
 		hint,
-		rl.Vector2{box.x+padding, bodyY+bodyLayout.height+UI_DESC_GAP},
-		12,
-		1,
+		hintLayout,
+		UISmallFont(),
+		box.x+padding,
+		bodyY+bodyLayout.height+UI_DESC_GAP,
 		UI_COLOR_DIM,
 	)
 }

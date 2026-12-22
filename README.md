@@ -1,5 +1,4 @@
 # Things to do
-- Tutorial/hints to learn how to play
 - SFX and Music
 - Deploy server and set IP
 
@@ -12,23 +11,6 @@
 # Corrections
 
 # Things to check
-
-## Build script
-
-From the repository root:
-
-```
-./build.sh  <release|demo> [options]
-./build.ps1 <release|demo> [options]
-```
-
-Running a script with no arguments prints the short flag guide.
-
-- `release` builds the full game and `demo` builds the Steam demo (singleplayer only, era 2 content cap). Both compile with `-o:aggressive` unless `-fast_comp` is passed, which switches to `-o:minimal` for faster iteration.
-- Platform is optional: `build.sh` defaults to `-linux` and `build.ps1` defaults to `-windows`. The chosen platform must match the host; Odin cannot cross-link the game executable. `build.ps1` loads `C:\BuildTools\devcmd.ps1` when it exists.
-- Options (single dash): `-multiplayer` / `-no-multiplayer` (default on for release, off for demo), `-steam` / `-no-steam` (default on; copies `steam_api64.dll` or `libsteam_api.so` beside the executable), `-profiler` (default off; release only), `-fast_comp` (use `-o:minimal` instead of `-o:aggressive`), `-ip_address <host|url>` (bakes default server addresses into a multiplayer build), `-models <dir>` (release policy folder, default `models/release`), `-demo_policies <dir>` (demo policy folder, default `models/demo`), `-help`.
-- `-ip_address` accepts a bare host (`http://host:8080`, `ws://host:7777`) or an `http(s)://` URL (master URL plus its `ws(s)://` relay). Runtime `--master`, `--relay` and `--advertise` still override the baked defaults.
-- Outputs: `companiaReal.exe` / `companiaReal` for release and `companiaReal_demo.exe` / `companiaReal_demo` for demo.
 
 ## Clarifications and reminders
 - Weather is tuned to hurt a settlement, not delete it. Environment damage is a share of each body's maximum health, so one wildfire no longer executes the labour force and spares the army; fire does the same; and a realm only receives the severity its own era can survive (Minor in era 0, Moderate from era 1, Major from era 2, Cataclysm from era 3), falling back to the strongest weather somebody is ready for. That is why an early town can be hurt by a drought or a flood but is never erased by a cataclysm it had no way to prepare for.
@@ -48,6 +30,7 @@ Running a script with no arguments prints the short flag guide.
 - Demo builds are enabled at compile time with `odin build . -define:DEMO=true` (default false). See the Demo content register below for what is included, what is reserved for the full game, and how demo policies and saves behave.
 - Achievements are local-first and saved in `achievements.cfg` by stable plan key, independent of match saves. The main-menu Achievements screen shows all planned achievements with locked/unlocked state, title and description, and unlocks slide up from the bottom-right as a toast. The menu and local achievements are available in every build, including when `MULTIPLAYER` is enabled and during online matches; only the online-specific achievements are gated by `MULTIPLAYER`.
 - Steam integration is enabled by default and can be opted out at compile time: `odin build . -define:STEAM=false` compiles out the Steamworks dependency. When `STEAM` is on and Steam is running, local achievements mirror to Steam (Steam achievement API names match the plan keys) and merge back when stats arrive; the platform Steam library (`steam_api64.dll` on Windows, `libsteam_api.so` on Linux) must sit next to the executable. On Linux the loader only finds it when the build sets an `$ORIGIN` rpath or `LD_LIBRARY_PATH` includes the executable directory; the Steamworks package links the x86-64 `redistributable_bin/linux64/libsteam_api.so` (SONAME `libsteam_api.so`). The host lobby lists online Steam friends and can invite them directly or through the Steam invite overlay; invites use the connect string `compania-real:join:<matchId>:<relayUrl>`, which is also published as the `connect` rich presence, and accepting one from a menu joins that match. Steam avatars are shown in the HUD (the local player in singleplayer, every human kingdom in multiplayer), the host lobby and player rows; seat Steam IDs travel in the session config and roster (session protocol version 9). Steam Deck is Linux x86-64: build the Linux executable on a Linux machine and ship `libsteam_api.so` beside it with an `$ORIGIN` rpath or a launch wrapper, built against a glibc compatible with the Steam Linux Runtime; launches through Steam supply the app id, while `steam_appid.txt` is only needed for local runs outside Steam.
+- Hints are local-first and saved in `hints.cfg` by stable hint key, like achievements. They are short prompts that pulse-highlight the control, panel or building they refer to, appear one at a time in their own corner box, never touch the simulation or state hash, and can be toggled in Options → Gameplay. A default install retires them automatically after 45 minutes of active play with hints enabled; toggling the option by hand disables that automatic retirement so a player who turns them back on keeps them.
 - Save files are versioned at three levels: the save header (`SAVE_VERSION`, now 3), the snapshot format (`SNAPSHOT_FORMAT_VERSION`, 3), and the world state (`WORLD_STATE_VERSION`, now 9). Save v1 and v2 headers are migrated on load; format-3 snapshots with state versions 7 or 8 (which share the layout before the state-9 combat counters) are accepted and have those counters zeroed. Saves from newer versions or unsupported snapshot versions are rejected and labelled `NEWER VERSION`, `INCOMPATIBLE`, or `DAMAGED` in the load menu.
 
 ## Demo content register

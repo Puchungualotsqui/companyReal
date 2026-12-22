@@ -14,6 +14,7 @@ shot64.png
 *.pdb
 options.cfg
 achievements.cfg
+hints.cfg
 base_test.exe
 run_test.exe
 run_out.txt

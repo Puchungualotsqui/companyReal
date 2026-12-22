@@ -14,6 +14,7 @@ Options :: struct {
 	gamepadCursorSpeed: f32, // 0.4..2.0 multiplier
 	gamepadCameraSpeed: f32, // 0.4..2.0 multiplier
 	gamepadDeadzone:    f32, // 0.05..0.6
+	hintsEnabled:       bool, // Show contextual hints during early play
 	language:           [LANG_CODE_MAX]u8,
 	languageLen:        int,
 }
@@ -39,6 +40,7 @@ OptionsDefault :: proc() -> Options {
 		gamepadCursorSpeed = 1,
 		gamepadCameraSpeed = 1,
 		gamepadDeadzone = 0.25,
+		hintsEnabled = true,
 	}
 }
 
@@ -88,6 +90,8 @@ OptionsParse :: proc(text: string) -> Options {
 			options.vsync = value == "1"
 		case "ui_sounds":
 			options.uiSounds = value == "1"
+		case "hints":
+			options.hintsEnabled = value == "1"
 		case "master_volume":
 			if parsed, ok := strconv.parse_f32(value); ok {
 				options.masterVolume = clamp(parsed, 0, 1)
@@ -137,14 +141,15 @@ OptionsLoad :: proc() -> Options {
 
 OptionsSave :: proc(options: Options) {
 	opts := options
-	buffer: [320]u8
+	buffer: [384]u8
 	text := fmt.bprintf(
 		buffer[:],
-		"fullscreen=%d\nvsync=%d\nmaster_volume=%.2f\nui_sounds=%d\ngamepad=%d\ngamepad_cursor_speed=%.2f\ngamepad_camera_speed=%.2f\ngamepad_deadzone=%.2f\nlanguage=%s\n",
+		"fullscreen=%d\nvsync=%d\nmaster_volume=%.2f\nui_sounds=%d\nhints=%d\ngamepad=%d\ngamepad_cursor_speed=%.2f\ngamepad_camera_speed=%.2f\ngamepad_deadzone=%.2f\nlanguage=%s\n",
 		opts.fullscreen ? 1 : 0,
 		opts.vsync ? 1 : 0,
 		opts.masterVolume,
 		opts.uiSounds ? 1 : 0,
+		opts.hintsEnabled ? 1 : 0,
 		opts.gamepadEnabled ? 1 : 0,
 		opts.gamepadCursorSpeed,
 		opts.gamepadCameraSpeed,
