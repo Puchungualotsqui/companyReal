@@ -19,6 +19,7 @@ AppState :: enum {
 	Options,
 	OptionsGraphics,
 	OptionsAudio,
+	OptionsControls,
 	OptionsLanguage,
 	HostStarting,
 	HostLobby,
@@ -1159,7 +1160,7 @@ AppUpdate :: proc(app: ^App, deltaTime: f32) {
 
 	switch app.state {
 	case .LanguageSelect, .MainMenu, .Singleplayer, .Multiplayer, .HostGame, .NewGame, .LoadGame,
-		.JoinGame, .Options, .OptionsGraphics, .OptionsAudio, .OptionsLanguage:
+		.JoinGame, .Options, .OptionsGraphics, .OptionsAudio, .OptionsControls, .OptionsLanguage:
 		AttractEnsure(&app.attract)
 		AttractUpdate(&app.attract, deltaTime)
 		MenuUpdate(app)
@@ -1254,7 +1255,7 @@ AppUpdate :: proc(app: ^App, deltaTime: f32) {
 			}
 		}
 
-		if rl.IsKeyPressed(.ESCAPE) && !wasSaveSlots && !overlayConsumedBack {
+		if InputKeyPressed(.ESCAPE) && !wasSaveSlots && !overlayConsumedBack {
 			if app.overlay == .None {
 				if app.world.networkActive {
 					// Online ESC first cancels open orders/panels through WorldUIUpdate.
@@ -1392,7 +1393,7 @@ AppUpdate :: proc(app: ^App, deltaTime: f32) {
 AppDraw :: proc(app: ^App) {
 	switch app.state {
 	case .LanguageSelect, .MainMenu, .Singleplayer, .Multiplayer, .HostGame, .NewGame, .LoadGame,
-		.JoinGame, .Options, .OptionsGraphics, .OptionsAudio, .OptionsLanguage:
+		.JoinGame, .Options, .OptionsGraphics, .OptionsAudio, .OptionsControls, .OptionsLanguage:
 		MenuDraw(app)
 	case .HostStarting:
 		when ONLINE_ENABLED {
@@ -2041,10 +2042,10 @@ when ONLINE_ENABLED {
 		layout := AppLobbyLayout()
 		panel := layout.panel
 		players, playerCount := AppLobbyPlayers(app)
-		mouse := rl.GetMousePosition()
+		mouse := InputMousePosition()
 
 		if app.lobbyDragPeer >= 0 {
-			if rl.IsMouseButtonDown(.LEFT) do return
+			if InputMouseDown(.LEFT) do return
 			peerIndex := app.lobbyDragPeer
 			app.lobbyDragPeer = -1
 			target := AppLobbySeatUnderMouseAt(app, layout, mouse, peerIndex)
@@ -2063,7 +2064,7 @@ when ONLINE_ENABLED {
 			return
 		}
 
-		if rl.IsMouseButtonPressed(.LEFT) {
+		if InputMousePressed(.LEFT) {
 			for ordinal in 0..<playerCount {
 				peerIndex := players[ordinal]
 				peer := app.net.peers[peerIndex]
@@ -2087,12 +2088,12 @@ when ONLINE_ENABLED {
 		}
 
 		if AppMenuClicked(AppLobbyStartRect(panel), AppLobbyCanStart(app)) ||
-			(AppLobbyCanStart(app) && rl.IsKeyPressed(.ENTER)) {
+			(AppLobbyCanStart(app) && InputKeyPressedRaw(.ENTER)) {
 			AudioPlayClick()
 			AppLobbyRequestStart(app)
 			return
 		}
-		if AppMenuClicked(AppLobbyCancelRect(panel), true) || rl.IsKeyPressed(.ESCAPE) {
+		if AppMenuClicked(AppLobbyCancelRect(panel), true) || InputKeyPressed(.ESCAPE) {
 			if app.matchId > 0 && !app.matchReported && app.hostKeyLen == wsserver.RELAY_TOKEN_BYTES {
 				app.matchReported = true
 				_ = RestWorkerEnqueueReport(
@@ -2119,7 +2120,7 @@ when ONLINE_ENABLED {
 			app.net.clientPhase = .Failed
 		}
 		panel := AppDialogPanelRect()
-		if AppMenuClicked(AppJoinBackRect(panel), true) || rl.IsKeyPressed(.ESCAPE) {
+		if AppMenuClicked(AppJoinBackRect(panel), true) || InputKeyPressed(.ESCAPE) {
 			NetworkStop(&app.net)
 			app.state = .JoinGame
 		}
@@ -2200,8 +2201,8 @@ when ONLINE_ENABLED {
 
 AppMenuClicked :: proc(rect: rl.Rectangle, enabled: bool) -> bool {
 	if !enabled do return false
-	if !rl.CheckCollisionPointRec(rl.GetMousePosition(), rect) do return false
-	return rl.IsMouseButtonPressed(.LEFT)
+	if !rl.CheckCollisionPointRec(InputMousePosition(), rect) do return false
+	return InputMousePressed(.LEFT)
 }
 
 // --- result / spectator overlays -------------------------------------------
@@ -2350,8 +2351,8 @@ when ONLINE_ENABLED {
 			choice = app.menu.focus
 			if choice == 0 && !canReconnect do choice = -1
 		}
-		if choice < 0 && canReconnect && rl.IsKeyPressed(.R) do choice = 0
-		if choice < 0 && rl.IsKeyPressed(.ESCAPE) do choice = 1
+		if choice < 0 && canReconnect && InputKeyPressed(.R) do choice = 0
+		if choice < 0 && InputKeyPressed(.ESCAPE) do choice = 1
 		if choice < 0 do return
 		AudioPlayClick()
 		switch choice {
@@ -2422,7 +2423,7 @@ when ONLINE_ENABLED {
 		}
 		MenuDrawCenteredOverlay(panel, "MOVE PLAYER", peerName, UI_COLOR_GOLD)
 		s := MenuScale()
-		mouse := rl.GetMousePosition()
+		mouse := InputMousePosition()
 		currentKingdom := -1
 		if app.lobbySeatPeer >= 0 && app.lobbySeatPeer < len(app.net.peers) {
 			currentKingdom = app.net.peers[app.lobbySeatPeer].kingdom
@@ -2488,7 +2489,7 @@ when ONLINE_ENABLED {
 
 		hostKingdom := AppLobbyHostSeat(app)
 		seatCount := AppLobbySeatCount(app)
-		mouse := rl.GetMousePosition()
+		mouse := InputMousePosition()
 		for ordinal in 0..<seatCount {
 			kingdom := AppLobbySeatKingdom(app, ordinal)
 			row := AppLobbySeatRect(layout, ordinal)
@@ -2564,7 +2565,7 @@ when ONLINE_ENABLED {
 			peerIndex := players[ordinal]
 			peer := &app.net.peers[peerIndex]
 			row := AppLobbyPlayerRect(layout, ordinal)
-			dragging := app.lobbyDragPeer == peerIndex && rl.IsMouseButtonDown(.LEFT)
+			dragging := app.lobbyDragPeer == peerIndex && InputMouseDown(.LEFT)
 			hovered := !peer.spectator && app.lobbySeatPeer < 0 &&
 				rl.CheckCollisionPointRec(mouse, row)
 			MenuRowBackground(row, dragging || hovered)
@@ -2586,7 +2587,7 @@ when ONLINE_ENABLED {
 		}
 
 		if app.lobbyDragPeer >= 0 && app.lobbyDragPeer < len(app.net.peers) &&
-			rl.IsMouseButtonDown(.LEFT) {
+			InputMouseDown(.LEFT) {
 			peer := &app.net.peers[app.lobbyDragPeer]
 			name := fmt.ctprintf("%s", string(peer.name[:int(peer.nameLen)]))
 			MenuText(name, mouse.x+12*s, mouse.y-12*s, 18*s, UI_COLOR_GOLD)
@@ -2646,7 +2647,7 @@ when ONLINE_ENABLED {
 		selected: bool,
 		primary: bool,
 	) {
-		mouse := rl.GetMousePosition()
+		mouse := InputMousePosition()
 		hovered := enabled && rl.CheckCollisionPointRec(mouse, rect)
 		background := UI_COLOR_BUTTON
 		if hovered do background = UI_COLOR_BUTTON_HOVER

@@ -6,16 +6,28 @@ import "core:os"
 import "core:strconv"
 
 Options :: struct {
-	fullscreen:   bool,
-	vsync:        bool,
-	masterVolume: f32, // 0..1
-	uiSounds:     bool,
-	language:     [LANG_CODE_MAX]u8,
-	languageLen:  int,
+	fullscreen:         bool,
+	vsync:              bool,
+	masterVolume:       f32, // 0..1
+	uiSounds:           bool,
+	gamepadEnabled:     bool,
+	gamepadCursorSpeed: f32, // 0.4..2.0 multiplier
+	gamepadCameraSpeed: f32, // 0.4..2.0 multiplier
+	gamepadDeadzone:    f32, // 0.05..0.6
+	language:           [LANG_CODE_MAX]u8,
+	languageLen:        int,
 }
 
 OPTIONS_PATH :: "options.cfg"
 OPTIONS_VOLUME_STEP :: f32(0.1)
+OPTIONS_CURSOR_SPEED_MIN :: f32(0.4)
+OPTIONS_CURSOR_SPEED_MAX :: f32(2.0)
+OPTIONS_CAMERA_SPEED_MIN :: f32(0.4)
+OPTIONS_CAMERA_SPEED_MAX :: f32(2.0)
+OPTIONS_DEADZONE_MIN :: f32(0.05)
+OPTIONS_DEADZONE_MAX :: f32(0.6)
+OPTIONS_SPEED_STEP :: f32(0.1)
+OPTIONS_DEADZONE_STEP :: f32(0.05)
 
 OptionsDefault :: proc() -> Options {
 	return Options {
@@ -23,6 +35,10 @@ OptionsDefault :: proc() -> Options {
 		vsync = true,
 		masterVolume = 0.8,
 		uiSounds = true,
+		gamepadEnabled = true,
+		gamepadCursorSpeed = 1,
+		gamepadCameraSpeed = 1,
+		gamepadDeadzone = 0.25,
 	}
 }
 
@@ -76,6 +92,32 @@ OptionsParse :: proc(text: string) -> Options {
 			if parsed, ok := strconv.parse_f32(value); ok {
 				options.masterVolume = clamp(parsed, 0, 1)
 			}
+		case "gamepad":
+			options.gamepadEnabled = value == "1"
+		case "gamepad_cursor_speed":
+			if parsed, ok := strconv.parse_f32(value); ok {
+				options.gamepadCursorSpeed = clamp(
+					parsed,
+					OPTIONS_CURSOR_SPEED_MIN,
+					OPTIONS_CURSOR_SPEED_MAX,
+				)
+			}
+		case "gamepad_camera_speed":
+			if parsed, ok := strconv.parse_f32(value); ok {
+				options.gamepadCameraSpeed = clamp(
+					parsed,
+					OPTIONS_CAMERA_SPEED_MIN,
+					OPTIONS_CAMERA_SPEED_MAX,
+				)
+			}
+		case "gamepad_deadzone":
+			if parsed, ok := strconv.parse_f32(value); ok {
+				options.gamepadDeadzone = clamp(
+					parsed,
+					OPTIONS_DEADZONE_MIN,
+					OPTIONS_DEADZONE_MAX,
+				)
+			}
 		case "language":
 			length := clamp(len(value), 0, LANG_CODE_MAX)
 			options.language = {}
@@ -95,14 +137,18 @@ OptionsLoad :: proc() -> Options {
 
 OptionsSave :: proc(options: Options) {
 	opts := options
-	buffer: [256]u8
+	buffer: [320]u8
 	text := fmt.bprintf(
 		buffer[:],
-		"fullscreen=%d\nvsync=%d\nmaster_volume=%.2f\nui_sounds=%d\nlanguage=%s\n",
+		"fullscreen=%d\nvsync=%d\nmaster_volume=%.2f\nui_sounds=%d\ngamepad=%d\ngamepad_cursor_speed=%.2f\ngamepad_camera_speed=%.2f\ngamepad_deadzone=%.2f\nlanguage=%s\n",
 		opts.fullscreen ? 1 : 0,
 		opts.vsync ? 1 : 0,
 		opts.masterVolume,
 		opts.uiSounds ? 1 : 0,
+		opts.gamepadEnabled ? 1 : 0,
+		opts.gamepadCursorSpeed,
+		opts.gamepadCameraSpeed,
+		opts.gamepadDeadzone,
 		OptionsLanguageCode(&opts),
 	)
 	_ = os.write_entire_file(OPTIONS_PATH, text)

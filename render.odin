@@ -178,25 +178,20 @@ WorldCameraUpdate :: proc(w: ^World, camera: ^rl.Camera2D, deltaTime: f32, allow
 	camera.offset = rl.Vector2{screenWidth*0.5, screenHeight*0.5}
 	if !allowInput do return
 
-	panX: f32 = 0
-	panY: f32 = 0
-	if rl.IsKeyDown(.A) do panX -= 1
-	if rl.IsKeyDown(.D) do panX += 1
-	if rl.IsKeyDown(.W) do panY -= 1
-	if rl.IsKeyDown(.S) do panY += 1
+	pan := InputCameraPan()
 	panDistance := 220 * deltaTime / camera.zoom
-	camera.target.x += panX * panDistance
-	camera.target.y += panY * panDistance
+	camera.target.x += pan.x * panDistance
+	camera.target.y += pan.y * panDistance
 
-	if rl.IsMouseButtonDown(.MIDDLE) {
-		mouseDelta := rl.GetMouseDelta()
+	if InputMouseDown(.MIDDLE) {
+		mouseDelta := InputMouseDelta()
 		camera.target.x -= mouseDelta.x / camera.zoom
 		camera.target.y -= mouseDelta.y / camera.zoom
 	}
 
-	wheel := rl.GetMouseWheelMove()
+	wheel := InputMouseWheel()
 	if wheel != 0 {
-		mouseScreen := rl.GetMousePosition()
+		mouseScreen := InputMousePosition()
 		mouseWorldBefore := rl.Vector2{
 			(mouseScreen.x-camera.offset.x)/camera.zoom + camera.target.x,
 			(mouseScreen.y-camera.offset.y)/camera.zoom + camera.target.y,

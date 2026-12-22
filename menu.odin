@@ -15,16 +15,18 @@ MenuOverlayPage :: enum {
 	Options,
 	Graphics,
 	Audio,
+	Controls,
 }
 
 MenuState :: struct {
-	focus:          int,
-	confirm:        MenuConfirm,
-	pausePage:      MenuOverlayPage,
-	volumeDragging: bool,
-	lobbyFilter:    int, // 0 all, otherwise APP_MAP_SIZES index+1
-	lobbyHideFull:  bool,
-	selectedLobby:  int,
+	focus:           int,
+	confirm:         MenuConfirm,
+	pausePage:       MenuOverlayPage,
+	volumeDragging:  bool,
+	controlDragging: int, // 0 none, otherwise focused control row
+	lobbyFilter:     int, // 0 all, otherwise APP_MAP_SIZES index+1
+	lobbyHideFull:   bool,
+	selectedLobby:   int,
 }
 
 when ONLINE_ENABLED {
@@ -37,7 +39,10 @@ when ONLINE_ENABLED {
 	MENU_MULTI_LABELS := [3]cstring{"HOST GAME", "JOIN GAME", "BACK"}
 	MENU_HOST_LABELS := [3]cstring{"NEW GAME", "LOAD GAME", "BACK"}
 }
-MENU_OPTIONS_LABELS := [4]cstring{"GRAPHICS", "AUDIO", "LANGUAGE", "BACK"}
+MENU_OPTIONS_LABELS := [5]cstring{"GRAPHICS", "AUDIO", "CONTROLS", "LANGUAGE", "BACK"}
+MENU_CONTROLS_COUNT :: 5
+MENU_CONTROLS_LEGEND_EXTRA :: f32(150)
+MENU_CONTROLS_LEGEND_Y :: f32(456)
 
 // --- shared layout -----------------------------------------------------------
 
@@ -222,7 +227,7 @@ MenuSmallButton :: proc(rect: rl.Rectangle, label: cstring, selected: bool, enab
 	fill := selected ? rl.Color{58, 48, 34, 238} : rl.Color{26, 23, 28, 225}
 	border := selected ? UI_COLOR_GOLD : rl.Color{UI_COLOR_BORDER_INNER.r, UI_COLOR_BORDER_INNER.g, UI_COLOR_BORDER_INNER.b, 110}
 	color := selected ? UI_COLOR_GOLD : UI_COLOR_TEXT
-	if enabled && rl.CheckCollisionPointRec(rl.GetMousePosition(), rect) {
+	if enabled && rl.CheckCollisionPointRec(InputMousePosition(), rect) {
 		fill = selected ? rl.Color{74, 60, 38, 245} : rl.Color{42, 37, 44, 240}
 		if !selected {
 			border = rl.Color{UI_COLOR_GOLD.r, UI_COLOR_GOLD.g, UI_COLOR_GOLD.b, 140}
@@ -250,7 +255,7 @@ MenuSmallButton :: proc(rect: rl.Rectangle, label: cstring, selected: bool, enab
 }
 
 MenuActionButton :: proc(rect: rl.Rectangle, label: cstring, primary: bool, enabled := true) {
-	hovered := enabled && rl.CheckCollisionPointRec(rl.GetMousePosition(), rect)
+	hovered := enabled && rl.CheckCollisionPointRec(InputMousePosition(), rect)
 	fill := primary ? rl.Color{86, 66, 30, 245} : rl.Color{34, 30, 36, 235}
 	border := primary ? UI_COLOR_GOLD : rl.Color{UI_COLOR_BORDER_INNER.r, UI_COLOR_BORDER_INNER.g, UI_COLOR_BORDER_INNER.b, 130}
 	color := primary ? rl.Color{246, 218, 144, 255} : UI_COLOR_TEXT
@@ -314,10 +319,10 @@ MenuDrawPanelTitle :: proc(title: cstring, panel: rl.Rectangle) {
 
 MenuNavVertical :: proc(focus: ^int, count: int) {
 	if count <= 0 do return
-	if rl.IsKeyPressed(.UP) || rl.IsKeyPressed(.W) {
+	if InputKeyPressed(.UP) || InputKeyPressed(.W) {
 		focus^ = (focus^+count-1)%count
 		AudioPlayHover()
-	} else if rl.IsKeyPressed(.DOWN) || rl.IsKeyPressed(.S) {
+	} else if InputKeyPressed(.DOWN) || InputKeyPressed(.S) {
 		focus^ = (focus^+1)%count
 		AudioPlayHover()
 	}
@@ -325,20 +330,20 @@ MenuNavVertical :: proc(focus: ^int, count: int) {
 
 MenuHoverFocus :: proc(rect: rl.Rectangle, index: int, focus: ^int) {
 	if focus^ == index do return
-	delta := rl.GetMouseDelta()
+	delta := InputMouseDelta()
 	if delta.x == 0 && delta.y == 0 do return
-	if rl.CheckCollisionPointRec(rl.GetMousePosition(), rect) {
+	if rl.CheckCollisionPointRec(InputMousePosition(), rect) {
 		focus^ = index
 		AudioPlayHover()
 	}
 }
 
 MenuConfirmPressed :: proc() -> bool {
-	return rl.IsKeyPressed(.ENTER) || rl.IsKeyPressed(.KP_ENTER) || rl.IsKeyPressed(.SPACE)
+	return InputKeyPressed(.ENTER) || InputKeyPressed(.KP_ENTER) || InputKeyPressed(.SPACE)
 }
 
 MenuBackPressed :: proc() -> bool {
-	return rl.IsKeyPressed(.ESCAPE) || rl.IsKeyPressed(.BACKSPACE)
+	return InputKeyPressed(.ESCAPE) || InputKeyPressed(.BACKSPACE)
 }
 
 MenuGo :: proc(app: ^App, state: AppState) {
@@ -347,6 +352,7 @@ MenuGo :: proc(app: ^App, state: AppState) {
 	app.menu.confirm = .None
 	app.menu.pausePage = .Root
 	app.menu.volumeDragging = false
+	app.menu.controlDragging = 0
 	AppSetStatus(app, "")
 }
 
@@ -356,7 +362,7 @@ MenuBack :: proc(app: ^App) {
 		MenuGo(app, .MainMenu)
 	case .HostGame, .JoinGame:
 		MenuGo(app, .Multiplayer)
-	case .OptionsGraphics, .OptionsAudio, .OptionsLanguage:
+	case .OptionsGraphics, .OptionsAudio, .OptionsControls, .OptionsLanguage:
 		MenuGo(app, .Options)
 	case .NewGame:
 		MenuGo(app, app.hostSetup ? .HostGame : .Singleplayer)
@@ -529,20 +535,20 @@ MenuOverlayUpdateRoot :: proc(app: ^App, showSave: bool) -> (action: MenuOverlay
 }
 
 MenuOverlayUpdateOptionsPage :: proc(app: ^App) -> (action: MenuOverlayAction, consumedBack: bool) {
-	panel := MenuOverlayPanelRect(3, MENU_OVERLAY_BACK_GAP)
+	panel := MenuOverlayPanelRect(4, MENU_OVERLAY_BACK_GAP)
 	if MenuBackPressed() {
 		app.menu.pausePage = .Root
 		app.menu.focus = 0
 		return .None, true
 	}
-	if app.menu.focus < 0 || app.menu.focus >= 3 do app.menu.focus = 0
-	MenuNavVertical(&app.menu.focus, 3)
-	for index in 0..<3 {
-		MenuHoverFocus(MenuOverlayItemRect(panel, index, index == 2), index, &app.menu.focus)
+	if app.menu.focus < 0 || app.menu.focus >= 4 do app.menu.focus = 0
+	MenuNavVertical(&app.menu.focus, 4)
+	for index in 0..<4 {
+		MenuHoverFocus(MenuOverlayItemRect(panel, index, index == 3), index, &app.menu.focus)
 	}
 	choice := -1
-	for index in 0..<3 {
-		if AppMenuClicked(MenuOverlayItemRect(panel, index, index == 2), true) do choice = index
+	for index in 0..<4 {
+		if AppMenuClicked(MenuOverlayItemRect(panel, index, index == 3), true) do choice = index
 	}
 	if choice < 0 && MenuConfirmPressed() do choice = app.menu.focus
 	if choice < 0 do return .None, false
@@ -555,6 +561,9 @@ MenuOverlayUpdateOptionsPage :: proc(app: ^App) -> (action: MenuOverlayAction, c
 		app.menu.pausePage = .Audio
 		app.menu.focus = 0
 	case 2:
+		app.menu.pausePage = .Controls
+		app.menu.focus = 0
+	case 3:
 		app.menu.pausePage = .Root
 		app.menu.focus = 0
 	}
@@ -629,6 +638,43 @@ MenuOverlayUpdateAudioPage :: proc(app: ^App) -> (action: MenuOverlayAction, con
 	return .None, false
 }
 
+MenuOverlayUpdateControlsPage :: proc(app: ^App) -> (action: MenuOverlayAction, consumedBack: bool) {
+	panel := MenuOverlayPanelRect(MENU_CONTROLS_COUNT, MENU_OVERLAY_BACK_GAP+MENU_CONTROLS_LEGEND_EXTRA)
+	if MenuBackPressed() {
+		AudioPlayClick()
+		app.menu.controlDragging = 0
+		app.menu.pausePage = .Options
+		app.menu.focus = 0
+		return .None, true
+	}
+	if app.menu.focus < 0 || app.menu.focus >= MENU_CONTROLS_COUNT do app.menu.focus = 0
+	MenuNavVertical(&app.menu.focus, MENU_CONTROLS_COUNT)
+	for index in 0..<MENU_CONTROLS_COUNT {
+		MenuHoverFocus(
+			MenuOverlayItemRect(panel, index, index == MENU_CONTROLS_COUNT-1),
+			index,
+			&app.menu.focus,
+		)
+	}
+	backRect := MenuOverlayItemRect(panel, MENU_CONTROLS_COUNT-1, true)
+	if AppMenuClicked(backRect, true) ||
+		(MenuConfirmPressed() && app.menu.focus == MENU_CONTROLS_COUNT-1) {
+		AudioPlayClick()
+		app.menu.controlDragging = 0
+		app.menu.pausePage = .Options
+		app.menu.focus = 0
+		return .None, false
+	}
+	MenuControlsRowsUpdate(
+		app,
+		MenuOverlayItemRect(panel, 0),
+		MenuOverlayItemRect(panel, 1),
+		MenuOverlayItemRect(panel, 2),
+		MenuOverlayItemRect(panel, 3),
+	)
+	return .None, false
+}
+
 MenuOverlayUpdate :: proc(app: ^App, showSave: bool) -> (action: MenuOverlayAction, consumedBack: bool) {
 	switch app.menu.pausePage {
 	case .Root:
@@ -639,6 +685,8 @@ MenuOverlayUpdate :: proc(app: ^App, showSave: bool) -> (action: MenuOverlayActi
 		return MenuOverlayUpdateGraphicsPage(app)
 	case .Audio:
 		return MenuOverlayUpdateAudioPage(app)
+	case .Controls:
+		return MenuOverlayUpdateControlsPage(app)
 	}
 	return .None, false
 }
@@ -664,17 +712,22 @@ MenuDrawOverlayRoot :: proc(app: ^App, title, subtitle, resumeLabel, leaveLabel:
 }
 
 MenuDrawOverlayOptionsPage :: proc(app: ^App) {
-	panel := MenuOverlayPanelRect(3, MENU_OVERLAY_BACK_GAP)
-	MenuDrawCenteredOverlay(panel, "OPTIONS", "Graphics and audio settings.", UI_COLOR_GOLD)
-	labels := [3]cstring{"GRAPHICS", "AUDIO", "BACK"}
-	MenuDrawOverlayBackDivider(panel, 3)
+	panel := MenuOverlayPanelRect(4, MENU_OVERLAY_BACK_GAP)
+	MenuDrawCenteredOverlay(
+		panel,
+		"OPTIONS",
+		"Graphics, audio and control settings.",
+		UI_COLOR_GOLD,
+	)
+	labels := [4]cstring{"GRAPHICS", "AUDIO", "CONTROLS", "BACK"}
+	MenuDrawOverlayBackDivider(panel, 4)
 	for label, index in labels {
 		MenuButton(
-			MenuOverlayItemRect(panel, index, index == 2),
+			MenuOverlayItemRect(panel, index, index == 3),
 			label,
 			app.menu.focus == index,
 			true,
-			index == 2,
+			index == 3,
 		)
 	}
 }
@@ -708,6 +761,37 @@ MenuDrawOverlayAudioPage :: proc(app: ^App) {
 	MenuButton(MenuOverlayItemRect(panel, 2, true), "BACK", app.menu.focus == 2, true, true)
 }
 
+MenuDrawOverlayControlsPage :: proc(app: ^App) {
+	s := MenuScale()
+	panel := MenuOverlayPanelRect(MENU_CONTROLS_COUNT, MENU_OVERLAY_BACK_GAP+MENU_CONTROLS_LEGEND_EXTRA)
+	MenuDrawCenteredOverlay(
+		panel,
+		"CONTROLS",
+		"Gamepad and control settings.",
+		UI_COLOR_GOLD,
+	)
+	MenuControlsRowsDraw(
+		app,
+		MenuOverlayItemRect(panel, 0),
+		MenuOverlayItemRect(panel, 1),
+		MenuOverlayItemRect(panel, 2),
+		MenuOverlayItemRect(panel, 3),
+	)
+	MenuDrawOverlayBackDivider(panel, MENU_CONTROLS_COUNT)
+	MenuButton(
+		MenuOverlayItemRect(panel, MENU_CONTROLS_COUNT-1, true),
+		"BACK",
+		app.menu.focus == MENU_CONTROLS_COUNT-1,
+		true,
+		true,
+	)
+	MenuControlsLegendDraw(
+		panel.x+44*s,
+		panel.y+MENU_CONTROLS_LEGEND_Y*s,
+		panel.width-88*s,
+		12*s,
+	)
+}
 
 MenuOverlayDraw :: proc(app: ^App, title, subtitle, resumeLabel, leaveLabel: cstring, showSave: bool) {
 	switch app.menu.pausePage {
@@ -719,6 +803,8 @@ MenuOverlayDraw :: proc(app: ^App, title, subtitle, resumeLabel, leaveLabel: cst
 		MenuDrawOverlayGraphicsPage(app)
 	case .Audio:
 		MenuDrawOverlayAudioPage(app)
+	case .Controls:
+		MenuDrawOverlayControlsPage(app)
 	}
 }
 
@@ -859,8 +945,10 @@ MenuUpdateOptions :: proc(app: ^App) {
 	case 1:
 		MenuGo(app, .OptionsAudio)
 	case 2:
-		MenuGo(app, .OptionsLanguage)
+		MenuGo(app, .OptionsControls)
 	case 3:
+		MenuGo(app, .OptionsLanguage)
+	case 4:
 		MenuBack(app)
 	case -1:
 	}
@@ -973,12 +1061,12 @@ MenuAudioRowsUpdate :: proc(app: ^App, volumeRow, soundsRow: rl.Rectangle) {
 	s := MenuScale()
 	track := MenuVolumeTrackRect(volumeRow)
 	area := rl.Rectangle{track.x-14*s, volumeRow.y, track.width+28*s, volumeRow.height}
-	if rl.IsMouseButtonPressed(.LEFT) && rl.CheckCollisionPointRec(rl.GetMousePosition(), area) {
+	if InputMousePressed(.LEFT) && rl.CheckCollisionPointRec(InputMousePosition(), area) {
 		app.menu.volumeDragging = true
 	}
 	if app.menu.volumeDragging {
-		if rl.IsMouseButtonDown(.LEFT) {
-			value := clamp((rl.GetMousePosition().x-track.x)/track.width, 0, 1)
+		if InputMouseDown(.LEFT) {
+			value := clamp((InputMousePosition().x-track.x)/track.width, 0, 1)
 			if value != app.options.masterVolume {
 				app.options.masterVolume = value
 				AudioApplyOptions(app.options)
@@ -990,8 +1078,8 @@ MenuAudioRowsUpdate :: proc(app: ^App, volumeRow, soundsRow: rl.Rectangle) {
 	}
 	if app.menu.focus == 0 {
 		step: f32 = 0
-		if rl.IsKeyPressed(.LEFT) do step = -OPTIONS_VOLUME_STEP
-		if rl.IsKeyPressed(.RIGHT) do step = OPTIONS_VOLUME_STEP
+		if InputKeyPressed(.LEFT) do step = -OPTIONS_VOLUME_STEP
+		if InputKeyPressed(.RIGHT) do step = OPTIONS_VOLUME_STEP
 		if step != 0 {
 			app.options.masterVolume = clamp(app.options.masterVolume+step, 0, 1)
 			AudioApplyOptions(app.options)
@@ -1025,6 +1113,217 @@ MenuUpdateAudio :: proc(app: ^App) {
 	MenuHoverFocus(MenuSubItemRect(0, 3), 0, &app.menu.focus)
 	MenuHoverFocus(MenuSubItemRect(1, 3), 1, &app.menu.focus)
 	MenuAudioRowsUpdate(app, MenuSubItemRect(0, 3), MenuSubItemRect(1, 3))
+}
+
+MenuControlSliderRowDraw :: proc(
+	app: ^App,
+	row: rl.Rectangle,
+	focusIndex: int,
+	label: cstring,
+	value, minValue, maxValue: f32,
+) {
+	s := MenuScale()
+	focused := app.menu.focus == focusIndex
+	MenuRowBackground(row, focused)
+	MenuRowLabel(row, label, focused ? UI_COLOR_GOLD : UI_COLOR_TEXT, 18*s)
+	track := MenuVolumeTrackRect(row)
+	fraction := clamp((value-minValue)/(maxValue-minValue), 0, 1)
+	rl.DrawRectangleRec(track, UI_COLOR_BUTTON_OFF)
+	rl.DrawRectangleRec(
+		rl.Rectangle{track.x, track.y, track.width*fraction, track.height},
+		UI_COLOR_GOLD,
+	)
+	knobX := track.x+track.width*fraction-4*s
+	rl.DrawRectangleRec(
+		rl.Rectangle{knobX, track.y-4*s, 8*s, track.height+8*s},
+		rl.Color{255, 226, 150, 255},
+	)
+	percent := fmt.ctprintf("%d%%", int(math.round(value*100)))
+	MenuTextRight(
+		percent,
+		row.x+row.width-18*s,
+		row.y+(row.height-20*s)*0.5,
+		20*s,
+		UI_COLOR_TEXT,
+	)
+}
+
+MenuControlsRowsDraw :: proc(app: ^App, gamepadRow, cursorRow, cameraRow, deadzoneRow: rl.Rectangle) {
+	s := MenuScale()
+	MenuRowBackground(gamepadRow, app.menu.focus == 0)
+	MenuRowLabel(
+		gamepadRow,
+		"GAMEPAD",
+		app.menu.focus == 0 ? UI_COLOR_GOLD : UI_COLOR_TEXT,
+		18*s,
+	)
+	MenuToggleControl(MenuToggleRect(gamepadRow), app.options.gamepadEnabled)
+	MenuControlSliderRowDraw(
+		app,
+		cursorRow,
+		1,
+		"CURSOR SPEED",
+		app.options.gamepadCursorSpeed,
+		OPTIONS_CURSOR_SPEED_MIN,
+		OPTIONS_CURSOR_SPEED_MAX,
+	)
+	MenuControlSliderRowDraw(
+		app,
+		cameraRow,
+		2,
+		"CAMERA SPEED",
+		app.options.gamepadCameraSpeed,
+		OPTIONS_CAMERA_SPEED_MIN,
+		OPTIONS_CAMERA_SPEED_MAX,
+	)
+	MenuControlSliderRowDraw(
+		app,
+		deadzoneRow,
+		3,
+		"STICK DEADZONE",
+		app.options.gamepadDeadzone,
+		OPTIONS_DEADZONE_MIN,
+		OPTIONS_DEADZONE_MAX,
+	)
+}
+
+MenuControlSliderUpdate :: proc(
+	app: ^App,
+	focusIndex: int,
+	row: rl.Rectangle,
+	value: ^f32,
+	minValue, maxValue, step: f32,
+) {
+	s := MenuScale()
+	track := MenuVolumeTrackRect(row)
+	area := rl.Rectangle{track.x-14*s, row.y, track.width+28*s, row.height}
+	if InputMousePressed(.LEFT) && rl.CheckCollisionPointRec(InputMousePosition(), area) {
+		app.menu.controlDragging = focusIndex
+	}
+	if app.menu.controlDragging == focusIndex {
+		if InputMouseDown(.LEFT) {
+			fraction := clamp((InputMousePosition().x-track.x)/track.width, 0, 1)
+			value^ = minValue+(maxValue-minValue)*fraction
+		} else {
+			app.menu.controlDragging = 0
+			OptionsSave(app.options)
+		}
+	}
+	if app.menu.focus == focusIndex {
+		direction: f32 = 0
+		if InputKeyPressed(.LEFT) do direction = -1
+		if InputKeyPressed(.RIGHT) do direction = 1
+		if direction != 0 {
+			value^ = clamp(value^+direction*step, minValue, maxValue)
+			AudioPlayClick()
+			OptionsSave(app.options)
+		}
+	}
+}
+
+MenuControlsRowsUpdate :: proc(app: ^App, gamepadRow, cursorRow, cameraRow, deadzoneRow: rl.Rectangle) {
+	if AppMenuClicked(gamepadRow, true) || (MenuConfirmPressed() && app.menu.focus == 0) {
+		app.options.gamepadEnabled = !app.options.gamepadEnabled
+		AudioPlayClick()
+		OptionsSave(app.options)
+	}
+	MenuControlSliderUpdate(
+		app,
+		1,
+		cursorRow,
+		&app.options.gamepadCursorSpeed,
+		OPTIONS_CURSOR_SPEED_MIN,
+		OPTIONS_CURSOR_SPEED_MAX,
+		OPTIONS_SPEED_STEP,
+	)
+	MenuControlSliderUpdate(
+		app,
+		2,
+		cameraRow,
+		&app.options.gamepadCameraSpeed,
+		OPTIONS_CAMERA_SPEED_MIN,
+		OPTIONS_CAMERA_SPEED_MAX,
+		OPTIONS_SPEED_STEP,
+	)
+	MenuControlSliderUpdate(
+		app,
+		3,
+		deadzoneRow,
+		&app.options.gamepadDeadzone,
+		OPTIONS_DEADZONE_MIN,
+		OPTIONS_DEADZONE_MAX,
+		OPTIONS_DEADZONE_STEP,
+	)
+}
+
+MenuControlsLegendDraw :: proc(x, y, width, size: f32) {
+	s := MenuScale()
+	columnGap := 14*s
+	columnWidth := (width-columnGap)*0.5
+	rightX := x+columnWidth+columnGap
+	lineHeight := size+4*s
+	MenuText("GAMEPAD CONTROLS", x, y, size, UI_COLOR_GOLD)
+	MenuText("KEYBOARD & MOUSE", rightX, y, size, UI_COLOR_GOLD)
+	gamepadLines := [7]cstring{
+		"LEFT STICK  Camera",
+		"RIGHT STICK  Cursor",
+		"TRIGGERS  Zoom",
+		"A  Select / confirm",
+		"B  Back / cancel",
+		"Y  Inspect tile",
+		"START  Pause / menu",
+	}
+	mouseLines := [7]cstring{
+		"WASD  Move camera",
+		"WHEEL  Zoom",
+		"LEFT CLICK  Select",
+		"RIGHT CLICK  Inspect",
+		"MIDDLE DRAG  Pan",
+		"ENTER/ESC  Confirm/Back",
+		"SHIFT  x10 conversion",
+	}
+	for index in 0..<len(gamepadLines) {
+		lineY := y+lineHeight*f32(index+1)
+		MenuText(gamepadLines[index], x, lineY, size, UI_COLOR_DIM)
+		MenuText(mouseLines[index], rightX, lineY, size, UI_COLOR_DIM)
+	}
+}
+
+MenuDrawControls :: proc(app: ^App) {
+	s := MenuScale()
+	count := MENU_CONTROLS_COUNT
+	MenuDrawSubmenuHeader("CONTROLS")
+	MenuControlsRowsDraw(
+		app,
+		MenuSubItemRect(0, count),
+		MenuSubItemRect(1, count),
+		MenuSubItemRect(2, count),
+		MenuSubItemRect(3, count),
+	)
+	MenuDrawBackDivider(count)
+	MenuButton(MenuSubItemRect(count-1, count), "BACK", app.menu.focus == count-1, true, true)
+	MenuControlsLegendDraw(MenuLeft(), 592*s, 640*s, 14*s)
+}
+
+MenuUpdateControls :: proc(app: ^App) {
+	if MenuBackPressed() || AppMenuClicked(MenuSubItemRect(MENU_CONTROLS_COUNT-1, MENU_CONTROLS_COUNT), true) ||
+		(MenuConfirmPressed() && app.menu.focus == MENU_CONTROLS_COUNT-1) {
+		AudioPlayClick()
+		app.menu.controlDragging = 0
+		MenuBack(app)
+		return
+	}
+	MenuNavVertical(&app.menu.focus, MENU_CONTROLS_COUNT)
+	for index in 0..<MENU_CONTROLS_COUNT {
+		MenuHoverFocus(MenuSubItemRect(index, MENU_CONTROLS_COUNT), index, &app.menu.focus)
+	}
+	MenuControlsRowsUpdate(
+		app,
+		MenuSubItemRect(0, MENU_CONTROLS_COUNT),
+		MenuSubItemRect(1, MENU_CONTROLS_COUNT),
+		MenuSubItemRect(2, MENU_CONTROLS_COUNT),
+		MenuSubItemRect(3, MENU_CONTROLS_COUNT),
+	)
 }
 
 MenuChooseLanguage :: proc(app: ^App, code: string) {
@@ -1267,7 +1566,7 @@ MenuDrawSetup :: proc(app: ^App) {
 	} else {
 		for color, index in KINGDOM_COLOR_PALETTE {
 			rect := MenuSetupColorRect(layout, index)
-			hovered := rl.CheckCollisionPointRec(rl.GetMousePosition(), rect)
+			hovered := rl.CheckCollisionPointRec(InputMousePosition(), rect)
 			rl.DrawRectangleRec(rect, color)
 			rl.DrawRectangleLinesEx(
 				rect,
@@ -1356,6 +1655,15 @@ MenuDrawSetup :: proc(app: ^App) {
 		}
 	}
 
+	if InputUsingGamepad() {
+		MenuText(
+			"Right stick  Cursor   A  Select   B  Back",
+			layout.leftX,
+			top+382*s,
+			16*s,
+			UI_COLOR_DIM,
+		)
+	}
 	MenuActionButton(MenuSetupStartRect(layout), "START GAME", true, MenuSetupCanStart(app))
 	MenuActionButton(MenuSetupBackRect(layout), "BACK", false, true)
 	if app.statusLen > 0 {
@@ -1439,7 +1747,7 @@ MenuUpdateSetup :: proc(app: ^App) {
 	}
 	startReady := MenuSetupCanStart(app)
 	if AppMenuClicked(MenuSetupStartRect(layout), startReady) ||
-		(startReady && rl.IsKeyPressed(.ENTER)) {
+		(startReady && InputKeyPressedRaw(.ENTER)) {
 		AudioPlayClick()
 		_ = AppStartGame(app)
 		return
@@ -1662,7 +1970,7 @@ MenuUpdateLoadGame :: proc(app: ^App) {
 		}
 		return
 	}
-	if (AppMenuClicked(MenuSaveDeleteRect(panel), valid) || (valid && rl.IsKeyPressed(.DELETE))) &&
+	if (AppMenuClicked(MenuSaveDeleteRect(panel), valid) || (valid && InputKeyPressed(.DELETE))) &&
 		valid {
 		if app.menu.confirm == .Delete {
 			if autosave {
@@ -2002,8 +2310,8 @@ when ONLINE_ENABLED {
 			lobbyIndex := filtered.indices[position]
 			row := MenuJoinRowRect(panel, position)
 			if selected != lobbyIndex {
-				delta := rl.GetMouseDelta()
-				if (delta.x != 0 || delta.y != 0) && rl.CheckCollisionPointRec(rl.GetMousePosition(), row) {
+				delta := InputMouseDelta()
+				if (delta.x != 0 || delta.y != 0) && rl.CheckCollisionPointRec(InputMousePosition(), row) {
 					app.menu.selectedLobby = lobbyIndex
 					selected = lobbyIndex
 					AudioPlayHover()
@@ -2016,8 +2324,8 @@ when ONLINE_ENABLED {
 				return
 			}
 		}
-		if filtered.count > 0 && (rl.IsKeyPressed(.UP) || rl.IsKeyPressed(.DOWN) ||
-			rl.IsKeyPressed(.W) || rl.IsKeyPressed(.S)) {
+		if filtered.count > 0 && (InputKeyPressed(.UP) || InputKeyPressed(.DOWN) ||
+			InputKeyPressed(.W) || InputKeyPressed(.S)) {
 			position := 0
 			for index in 0..<filtered.count {
 				if filtered.indices[index] == selected {
@@ -2025,8 +2333,8 @@ when ONLINE_ENABLED {
 					break
 				}
 			}
-			if rl.IsKeyPressed(.UP) || rl.IsKeyPressed(.W) do position = (position+filtered.count-1)%filtered.count
-			if rl.IsKeyPressed(.DOWN) || rl.IsKeyPressed(.S) do position = (position+1)%filtered.count
+			if InputKeyPressed(.UP) || InputKeyPressed(.W) do position = (position+filtered.count-1)%filtered.count
+			if InputKeyPressed(.DOWN) || InputKeyPressed(.S) do position = (position+1)%filtered.count
 			app.menu.selectedLobby = filtered.indices[position]
 			AudioPlayHover()
 		}
@@ -2076,6 +2384,8 @@ MenuUpdate :: proc(app: ^App) {
 		MenuUpdateGraphics(app)
 	case .OptionsAudio:
 		MenuUpdateAudio(app)
+	case .OptionsControls:
+		MenuUpdateControls(app)
 	case .OptionsLanguage:
 		MenuUpdateLanguage(app)
 	case .HostStarting, .HostLobby, .Connecting, .Playing:
@@ -2132,6 +2442,10 @@ MenuDraw :: proc(app: ^App) {
 		MenuDrawBackdrop(app)
 		MenuDrawSideScrim()
 		MenuDrawAudio(app)
+	case .OptionsControls:
+		MenuDrawBackdrop(app)
+		MenuDrawSideScrim()
+		MenuDrawControls(app)
 	case .OptionsLanguage:
 		MenuDrawBackdrop(app)
 		MenuDrawSideScrim()

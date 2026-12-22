@@ -1368,13 +1368,13 @@ WorldUIUpdate :: proc(w: ^World, view: ^WorldView, camera: rl.Camera2D) {
 		}
 	}
 
-	mouse := rl.GetMousePosition()
+	mouse := InputMousePosition()
 
 	// An unresolved milestone takes over input until the player picks a path.
 	if milestoneKingdom, milestoneTown, pending := UIMilestoneTown(w); pending {
 		ui.hover = {}
 		ui.command = .Inspect
-		if rl.IsMouseButtonPressed(.LEFT) {
+		if InputMousePressed(.LEFT) {
 			UIMilestoneClick(w, milestoneKingdom, milestoneTown, mouse)
 		}
 		return
@@ -1398,7 +1398,7 @@ WorldUIUpdate :: proc(w: ^World, view: ^WorldView, camera: rl.Camera2D) {
 	if buildVisible && rl.CheckCollisionPointRec(mouse, buildRect) {
 		overUi = true
 		ui.hover = {}
-		if rl.IsMouseButtonPressed(.LEFT) {
+		if InputMousePressed(.LEFT) {
 			UIBuildButtonPress(w, ui)
 			return
 		}
@@ -1409,7 +1409,7 @@ WorldUIUpdate :: proc(w: ^World, view: ^WorldView, camera: rl.Camera2D) {
 			if !rl.CheckCollisionPointRec(mouse, palette[index]) do continue
 			overUi = true
 			ui.hover = {}
-			if rl.IsMouseButtonPressed(.LEFT) {
+			if InputMousePressed(.LEFT) {
 				UIBuildPalettePress(w, ui, mouse)
 				return
 			}
@@ -1424,7 +1424,7 @@ WorldUIUpdate :: proc(w: ^World, view: ^WorldView, camera: rl.Camera2D) {
 			rl.CheckCollisionPointRec(mouse, fuseRect) {
 			overUi = true
 			ui.hover = {}
-			if rl.IsMouseButtonPressed(.LEFT) {
+			if InputMousePressed(.LEFT) {
 				UICommandBarPress(w, ui, mouse)
 				return
 			}
@@ -1432,7 +1432,7 @@ WorldUIUpdate :: proc(w: ^World, view: ^WorldView, camera: rl.Camera2D) {
 	}
 
 	if ui.command != .Inspect {
-		if rl.IsKeyPressed(.ESCAPE) || rl.IsMouseButtonPressed(.RIGHT) {
+		if InputKeyPressed(.ESCAPE) || InputMousePressed(.RIGHT) {
 			ui.command = .Inspect
 			ui.hover = {}
 			return
@@ -1446,7 +1446,7 @@ WorldUIUpdate :: proc(w: ^World, view: ^WorldView, camera: rl.Camera2D) {
 		}
 	}
 
-	if rl.IsKeyPressed(.ESCAPE) {
+	if InputKeyPressed(.ESCAPE) {
 		ui.selection = {}
 		ui.command = .Inspect
 		return
@@ -1468,7 +1468,7 @@ WorldUIUpdate :: proc(w: ^World, view: ^WorldView, camera: rl.Camera2D) {
 	}
 
 	// Holding right-click inspects the tile under the cursor wherever it moves.
-	if rl.IsMouseButtonDown(.RIGHT) && !overUi &&
+	if InputMouseDown(.RIGHT) && !overUi &&
 		!(ui.selection.kind != .None && rl.CheckCollisionPointRec(mouse, panel)) {
 		if tileX, tileY, ok := UITileAtMouse(w, camera, mouse); ok {
 			if FogTileExplored(w, tileX, tileY) {
@@ -1479,7 +1479,7 @@ WorldUIUpdate :: proc(w: ^World, view: ^WorldView, camera: rl.Camera2D) {
 		}
 	}
 
-	if !rl.IsMouseButtonPressed(.LEFT) do return
+	if !InputMousePressed(.LEFT) do return
 	if ui.selection.kind != .None && rl.CheckCollisionPointRec(mouse, panel) {
 		UIPanelClick(w, view, panel, mouse)
 		return
@@ -1502,7 +1502,7 @@ UICommandUpdate :: proc(w: ^World, ui: ^UIState, camera: rl.Camera2D, mouse: rl.
 		if TownCombatConstructionFailure(w, ui.buildKingdom, ui.buildTown, ui.buildKind, tileX, tileY) != .None {
 			return
 		}
-		if !rl.IsMouseButtonPressed(.LEFT) do return
+		if !InputMousePressed(.LEFT) do return
 		WorldQueueCommand(
 			w,
 			ui.buildKingdom,
@@ -1526,7 +1526,7 @@ UICommandUpdate :: proc(w: ^World, ui: ^UIState, camera: rl.Camera2D, mouse: rl.
 		tileX, tileY, ok := UITileAtMouse(w, camera, mouse)
 		if !ok do return
 		if TownFoundingFailure(w, kingdom, town, tileX, tileY) != .None do return
-		if !rl.IsMouseButtonPressed(.LEFT) do return
+		if !InputMousePressed(.LEFT) do return
 		if WorldQueueCommand(w, kingdom, CommandFoundTown{town = town, x = tileX, y = tileY}) {
 			ui.command = .Inspect
 		}
@@ -1547,7 +1547,7 @@ UICommandUpdate :: proc(w: ^World, ui: ^UIState, camera: rl.Camera2D, mouse: rl.
 		if ui.command == .Attack {
 			valid = UIAttackOrderValid(w, kingdom, town, targetKingdom, targetTown)
 		}
-		if !valid || !rl.IsMouseButtonPressed(.LEFT) do return
+		if !valid || !InputMousePressed(.LEFT) do return
 		if ui.command == .Attack {
 			WorldQueueCommand(
 				w,
@@ -1567,7 +1567,7 @@ UICommandUpdate :: proc(w: ^World, ui: ^UIState, camera: rl.Camera2D, mouse: rl.
 		targetKingdom, targetTown, _, found := UIFindTownAt(w, camera, mouse)
 		if !found do return
 		if TownFusionFailure(w, kingdom, town, targetKingdom, targetTown) != .None do return
-		if !rl.IsMouseButtonPressed(.LEFT) do return
+		if !InputMousePressed(.LEFT) do return
 		if WorldQueueCommand(
 			w,
 			kingdom,
@@ -1795,7 +1795,7 @@ UIConversionClick :: proc(w: ^World, view: ^WorldView, panel: rl.Rectangle, mous
 	kinds: [len(UnitKind)]UnitKind
 	count := UIConversionRows(w, ui.selection, &kinds)
 	step := 1
-	if rl.IsKeyDown(.LEFT_SHIFT) || rl.IsKeyDown(.RIGHT_SHIFT) do step = 10
+	if InputKeyDown(.LEFT_SHIFT) || InputKeyDown(.RIGHT_SHIFT) do step = 10
 	for i in 0..<count {
 		kind := kinds[i]
 		if rl.CheckCollisionPointRec(mouse, UIUnitIconRect(panel, i)) {
@@ -2349,7 +2349,7 @@ UIDrawTownTabs :: proc(w: ^World, ui: ^UIState, panel: rl.Rectangle) {
 		UI_COLOR_DIVIDER,
 	)
 
-	mouse := rl.GetMousePosition()
+	mouse := InputMousePosition()
 	tabs := UITabRects(panel)
 	for label, index in UI_TOWN_TABS {
 		rect := tabs[index]
@@ -2585,7 +2585,7 @@ UIDrawUnitEffects :: proc(
 	y := panel.y+UI_STAT_Y+2*UI_STAT_H+3
 	UIText("Effects", panel.x+UI_PAD, y+3, UI_COLOR_DIM)
 
-	mouse := rl.GetMousePosition()
+	mouse := InputMousePosition()
 	x := panel.x+UI_PAD+78
 	hovered := UnitEffects.NoHome
 	anyHovered := false
@@ -2782,7 +2782,7 @@ UIDrawConversionRow :: proc(w: ^World, renderer: ^WorldRenderer, ui: ^UIState, p
 	faction := FactionSpriteIndex(kingdom)
 	icon := UIUnitIconRect(panel, index)
 	interactive := unitCount > 0
-	iconHovered := interactive && rl.CheckCollisionPointRec(rl.GetMousePosition(), icon)
+	iconHovered := interactive && rl.CheckCollisionPointRec(InputMousePosition(), icon)
 	background := interactive ? UI_COLOR_BUTTON : UI_COLOR_BUTTON_OFF
 	if iconHovered do background = UI_COLOR_BUTTON_HOVER
 	rl.DrawRectangleRec(icon, background)
@@ -2992,7 +2992,7 @@ UIDrawEraRewards :: proc(renderer: ^WorldRenderer, row: rl.Rectangle, faction: i
 		count += 1
 	}
 
-	mouse := rl.GetMousePosition()
+	mouse := InputMousePosition()
 	hovered := -1
 	x := row.x+48
 	right := row.x+row.width-8
@@ -3162,11 +3162,11 @@ UIDrawCommandBar :: proc(w: ^World, renderer: ^WorldRenderer, ui: ^UIState) {
 			UIFusionTargetExists(w, kingdom, town),
 			ui.command == .Fuse,
 		)
-		if rl.CheckCollisionPointRec(rl.GetMousePosition(), fuseRect) {
+		if rl.CheckCollisionPointRec(InputMousePosition(), fuseRect) {
 			UIDrawFuseHint(w, fuseRect, kingdom, town)
 		}
 	}
-	if rl.CheckCollisionPointRec(rl.GetMousePosition(), foundRect) {
+	if rl.CheckCollisionPointRec(InputMousePosition(), foundRect) {
 		UIDrawFoundHint(w, renderer, foundRect, kingdom, town)
 	}
 }
@@ -3308,7 +3308,7 @@ TownFusionFailureText :: proc(failure: FusionFailure) -> cstring {
 }
 
 UIDrawCommandIcon :: proc(rect: rl.Rectangle, command: UICommand, enabled, active: bool) {
-	hovered := enabled && rl.CheckCollisionPointRec(rl.GetMousePosition(), rect)
+	hovered := enabled && rl.CheckCollisionPointRec(InputMousePosition(), rect)
 	background := UI_COLOR_BUTTON
 	if !enabled {
 		background = UI_COLOR_BUTTON_OFF
@@ -3556,7 +3556,7 @@ UIDrawCommandTargets :: proc(w: ^World, camera: rl.Camera2D, ui: ^UIState) {
 		}
 	}
 
-	hoverKingdom, hoverTown, _, found := UIFindTownAt(w, camera, rl.GetMousePosition())
+	hoverKingdom, hoverTown, _, found := UIFindTownAt(w, camera, InputMousePosition())
 	if !found do return
 	valid := false
 	switch ui.command {
@@ -3740,7 +3740,7 @@ UIPlacementFailureText :: proc(failure: PlacementFailure) -> cstring {
 UIDrawCommandHint :: proc(w: ^World, ui: ^UIState, camera: rl.Camera2D) {
 	if ui.command == .Inspect do return
 
-	mouse := rl.GetMousePosition()
+	mouse := InputMousePosition()
 	attackRect, defendRect, foundRect, fuseRect := UICommandBarRects()
 	buildRect := UIBuildButtonRect()
 	if rl.CheckCollisionPointRec(mouse, attackRect) ||
@@ -3915,7 +3915,7 @@ UIOrderPanelUpdate :: proc(w: ^World, view: ^WorldView, mouse: rl.Vector2) -> bo
 		panel, _, _, _ := UIOrderPanelLayout(w, count)
 		if rl.CheckCollisionPointRec(mouse, panel) {
 			ui.hover = {}
-			if rl.IsMouseButtonPressed(.LEFT) {
+			if InputMousePressed(.LEFT) {
 				for index in 0..<count {
 					if !rl.CheckCollisionPointRec(mouse, rects[index]) do continue
 					if ui.command == .OrderAim && ui.orderKind == kinds[index] {
@@ -3933,7 +3933,7 @@ UIOrderPanelUpdate :: proc(w: ^World, view: ^WorldView, mouse: rl.Vector2) -> bo
 	for index in 0..<count {
 		if !rl.CheckCollisionPointRec(mouse, rects[index]) do continue
 		ui.hover = {}
-		if rl.IsMouseButtonPressed(.LEFT) {
+		if InputMousePressed(.LEFT) {
 			if ui.command == .OrderAim && ui.orderKind == kinds[index] {
 				ui.command = .Inspect
 			} else if OrderSourceCount(w, local, kinds[index]) > 0 {
@@ -3953,7 +3953,7 @@ UIOrderTargetingUpdate :: proc(w: ^World, ui: ^UIState, camera: rl.Camera2D, mou
 		return
 	}
 	if OrderSourceCount(w, local, ui.orderKind) <= 0 ||
-		rl.IsKeyPressed(.ESCAPE) || rl.IsMouseButtonPressed(.RIGHT) {
+		InputKeyPressed(.ESCAPE) || InputMousePressed(.RIGHT) {
 		ui.command = .Inspect
 		ui.hover = {}
 		return
@@ -3981,7 +3981,7 @@ UIOrderTargetingUpdate :: proc(w: ^World, ui: ^UIState, camera: rl.Camera2D, mou
 	targetX := PositionFromF32(f32(tileX)+0.5)
 	targetY := PositionFromF32(f32(tileY)+0.5)
 	if !OrderTargetValid(w, local, ui.orderKind, targetX, targetY) do return
-	if !rl.IsMouseButtonPressed(.LEFT) do return
+	if !InputMousePressed(.LEFT) do return
 	if OrderSourceReadyCount(w, local, ui.orderKind) <= 0 do return
 	if WorldQueueCommand(
 		w,
@@ -4031,7 +4031,7 @@ UIDrawOrderPanel :: proc(w: ^World, renderer: ^WorldRenderer, ui: ^UIState) {
 	)
 	UIText("ORDERS", panel.x+UI_PAD, panel.y+4, UI_COLOR_GOLD)
 
-	mouse := rl.GetMousePosition()
+	mouse := InputMousePosition()
 	for index in 0..<count {
 		kind := kinds[index]
 		rect := rects[index]
@@ -4134,7 +4134,7 @@ UIDrawHoveredOrderTooltip :: proc(w: ^World) {
 	rects, kinds, count := UIOrderPanelRects(w, local)
 	if count <= 0 do return
 	panel, _, _, _ := UIOrderPanelLayout(w, count)
-	mouse := rl.GetMousePosition()
+	mouse := InputMousePosition()
 	for index in 0..<count {
 		if !rl.CheckCollisionPointRec(mouse, rects[index]) do continue
 		anchor := rects[index]
@@ -4241,7 +4241,7 @@ UIDrawOrderPreview :: proc(w: ^World, camera: rl.Camera2D, ui: ^UIState) {
 	if ui.command != .OrderAim do return
 	local := WorldLocalKingdom(w)
 	if local < 0 do return
-	tileX, tileY, ok := UITileAtMouse(w, camera, rl.GetMousePosition())
+	tileX, tileY, ok := UITileAtMouse(w, camera, InputMousePosition())
 	if !ok do return
 	centerPositionX := PositionFromF32(f32(tileX)+0.5)
 	centerPositionY := PositionFromF32(f32(tileY)+0.5)
@@ -4553,7 +4553,7 @@ UICrownUpdate :: proc(w: ^World, ui: ^UIState, mouse: rl.Vector2) {
 	if rl.CheckCollisionPointRec(
 		mouse,
 		rl.Rectangle{panel.x+panel.width-UI_PAD-72, panel.y+14, 72, 28},
-	) && rl.IsMouseButtonPressed(.LEFT) {
+	) && InputMousePressed(.LEFT) {
 		ui.panel = .None
 		return
 	}
@@ -4563,13 +4563,13 @@ UICrownUpdate :: proc(w: ^World, ui: ^UIState, mouse: rl.Vector2) {
 			mouse,
 			rl.Rectangle{panel.x+panel.width-UI_PAD-72-8-150, panel.y+14, 150, 28},
 		) &&
-		rl.IsMouseButtonPressed(.LEFT) {
+		InputMousePressed(.LEFT) {
 		ui.survey = !ui.survey
 		ui.panel = .None
 		return
 	}
 	if !rl.CheckCollisionPointRec(mouse, panel) do return
-	if !rl.IsMouseButtonPressed(.LEFT) do return
+	if !InputMousePressed(.LEFT) do return
 
 	if local < 0 do return
 	for branch, branchIndex in UI_CROWN_BRANCH_ORDER {
@@ -4670,7 +4670,7 @@ UIDrawCrownPanel :: proc(w: ^World, renderer: ^WorldRenderer, ui: ^UIState) {
 		)
 	}
 
-	mouse := rl.GetMousePosition()
+	mouse := InputMousePosition()
 	hoveredTech: CrownTech
 	tooltipActive := false
 	for branch, branchIndex in UI_CROWN_BRANCH_ORDER {
@@ -4951,7 +4951,7 @@ UIDrawBuildPalette :: proc(w: ^World, renderer: ^WorldRenderer, ui: ^UIState) {
 	rects, kinds, count := UIBuildPaletteRects(w, ui.buildKingdom, ui.buildTown)
 	if count == 0 do return
 
-	mouse := rl.GetMousePosition()
+	mouse := InputMousePosition()
 	for index in 0..<count {
 		rect := rects[index]
 		kind := kinds[index]
@@ -4972,7 +4972,7 @@ UIDrawBuildPalette :: proc(w: ^World, renderer: ^WorldRenderer, ui: ^UIState) {
 
 UIDrawBuildPreview :: proc(w: ^World, renderer: ^WorldRenderer, camera: rl.Camera2D, ui: ^UIState) {
 	if ui.command != .Place do return
-	tileX, tileY, ok := UITileAtMouse(w, camera, rl.GetMousePosition())
+	tileX, tileY, ok := UITileAtMouse(w, camera, InputMousePosition())
 	if !ok do return
 
 	kingdom := ui.buildKingdom
@@ -5002,7 +5002,7 @@ UIDrawFoundPreview :: proc(w: ^World, renderer: ^WorldRenderer, camera: rl.Camer
 	kingdom, town := UISelectionTown(w, ui.selection)
 	if !WorldTownExists(w, kingdom, town) do return
 
-	tileX, tileY, ok := UITileAtMouse(w, camera, rl.GetMousePosition())
+	tileX, tileY, ok := UITileAtMouse(w, camera, InputMousePosition())
 	if !ok do return
 	width, height := BuildingTileSize(TownHall{})
 	valid := TownFoundingFailure(w, kingdom, town, tileX, tileY) == .None
@@ -5070,7 +5070,7 @@ UIDrawMilestone :: proc(w: ^World, renderer: ^WorldRenderer, kingdom, town: int)
 		UI_COLOR_GOLD,
 	)
 
-	mouse := rl.GetMousePosition()
+	mouse := InputMousePosition()
 
 	sharedUnits, sharedUnlocks, hasShared := UIMilestoneSharedRewards(w, kingdom, town)
 	if hasShared {
@@ -5176,7 +5176,7 @@ UIDrawMilestone :: proc(w: ^World, renderer: ^WorldRenderer, kingdom, town: int)
 }
 
 UIButton :: proc(rect: rl.Rectangle, label: cstring, enabled: bool) {
-	hovered := enabled && rl.CheckCollisionPointRec(rl.GetMousePosition(), rect)
+	hovered := enabled && rl.CheckCollisionPointRec(InputMousePosition(), rect)
 	background := UI_COLOR_BUTTON
 	if !enabled {
 		background = UI_COLOR_BUTTON_OFF
@@ -5625,7 +5625,7 @@ UIHudDiplomacyButtonRect :: proc(w: ^World) -> rl.Rectangle {
 }
 
 UIDrawHudCrownButton :: proc(w: ^World, rect: rl.Rectangle) {
-	hovered := rl.CheckCollisionPointRec(rl.GetMousePosition(), rect)
+	hovered := rl.CheckCollisionPointRec(InputMousePosition(), rect)
 	rl.DrawRectangleRec(rect, hovered ? UI_COLOR_BUTTON_HOVER : UI_COLOR_BUTTON)
 	rl.DrawRectangleLinesEx(rect, 1, UI_COLOR_BORDER_INNER)
 
@@ -5911,13 +5911,13 @@ UIHudUpdate :: proc(w: ^World, view: ^WorldView, mouse: rl.Vector2) -> bool {
 	local := WorldLocalKingdom(w)
 	if local < 0 do return false
 
-	if rl.IsKeyPressed(.ESCAPE) && ui.panel != .None {
+	if InputKeyPressed(.ESCAPE) && ui.panel != .None {
 		ui.panel = .None
 		return true
 	}
 
 	if rl.CheckCollisionPointRec(mouse, UIHudRect(w)) {
-		if rl.IsMouseButtonPressed(.LEFT) {
+		if InputMousePressed(.LEFT) {
 			if rl.CheckCollisionPointRec(mouse, UIHudTownsButtonRect(w)) {
 				if ui.panel == .Towns { ui.panel = .None } else { ui.panel = .Towns }
 				ui.townScroll = 0
@@ -5942,7 +5942,7 @@ UIHudUpdate :: proc(w: ^World, view: ^WorldView, mouse: rl.Vector2) -> bool {
 				maxScroll := max(count-UI_SIDE_MAX_TOWN_ROWS, 0)
 				ui.townScroll = clamp(ui.townScroll, 0, maxScroll)
 
-				if rl.IsMouseButtonPressed(.LEFT) && count > UI_SIDE_MAX_TOWN_ROWS {
+				if InputMousePressed(.LEFT) && count > UI_SIDE_MAX_TOWN_ROWS {
 					prev, next := UITownPageButtonRects(panel)
 					if rl.CheckCollisionPointRec(mouse, prev) && ui.townScroll > 0 {
 						ui.townScroll = max(ui.townScroll-UI_SIDE_MAX_TOWN_ROWS, 0)
@@ -5954,7 +5954,7 @@ UIHudUpdate :: proc(w: ^World, view: ^WorldView, mouse: rl.Vector2) -> bool {
 					}
 				}
 
-				if rl.IsMouseButtonPressed(.LEFT) {
+				if InputMousePressed(.LEFT) {
 					row := int((mouse.y-(panel.y+UI_SIDE_HEADER_H))/UI_SIDE_ROW_H)
 					if row >= 0 && row < min(count, UI_SIDE_MAX_TOWN_ROWS) {
 						if townSlot, found := UIPlayerTownAt(w, ui.townScroll+row); found {
@@ -5965,7 +5965,7 @@ UIHudUpdate :: proc(w: ^World, view: ^WorldView, mouse: rl.Vector2) -> bool {
 			case .Crown:
 				return true
 			case .Diplomacy:
-				if rl.IsMouseButtonPressed(.LEFT) {
+				if InputMousePressed(.LEFT) {
 					row := int((mouse.y-(panel.y+UI_SIDE_HEADER_H))/UI_DIPLO_ROW_H)
 					if row >= 0 && row < UIDiplomacyCount(w) {
 						if kingdomSlot, found := UIDiplomacyAt(w, row); found {
@@ -6003,11 +6003,11 @@ UIHudUpdate :: proc(w: ^World, view: ^WorldView, mouse: rl.Vector2) -> bool {
 					break
 				}
 			}
-			if rl.IsMouseButtonPressed(.RIGHT) {
+			if InputMousePressed(.RIGHT) {
 				if hoveredRow >= 0 do WorldAlertDismiss(w, hoveredRow)
 				return true
 			}
-			if rl.IsMouseButtonPressed(.LEFT) && hoveredRow >= 0 {
+			if InputMousePressed(.LEFT) && hoveredRow >= 0 {
 				if alert, found := WorldAlertNewest(w, hoveredRow); found {
 					UIFocusAlert(w, view, alert)
 				}
@@ -6112,7 +6112,7 @@ UIDrawSidePanel :: proc(w: ^World, ui: ^UIState) {
 				panel.width-16,
 				UI_SIDE_ROW_H-2,
 			}
-			hovered := rl.CheckCollisionPointRec(rl.GetMousePosition(), rowRect)
+			hovered := rl.CheckCollisionPointRec(InputMousePosition(), rowRect)
 			if hovered do rl.DrawRectangleRec(rowRect, UI_COLOR_BUTTON_HOVER)
 			UIText(NameTownCString(w, local, townSlot), rowRect.x+6, rowRect.y+4, UI_COLOR_TEXT)
 			if UITownUnderAttack(w, local, townSlot) {
@@ -6142,7 +6142,7 @@ UIDrawSidePanel :: proc(w: ^World, ui: ^UIState) {
 				panel.width-16,
 				UI_DIPLO_ROW_H-2,
 			}
-			hovered := rl.CheckCollisionPointRec(rl.GetMousePosition(), rowRect)
+			hovered := rl.CheckCollisionPointRec(InputMousePosition(), rowRect)
 			if hovered do rl.DrawRectangleRec(rowRect, UI_COLOR_BUTTON_HOVER)
 			rl.DrawRectangleRec(
 				rl.Rectangle{rowRect.x+6, rowRect.y+8, 10, 24},
@@ -6225,7 +6225,7 @@ UIDrawAlerts :: proc(w: ^World, renderer: ^WorldRenderer) {
 		UI_COLOR_BORDER_INNER,
 	)
 	rows := min(w.alerts.count, UI_ALERT_MAX_ROWS)
-	mouse := rl.GetMousePosition()
+	mouse := InputMousePosition()
 	hovered := -1
 	for row in 0..<rows {
 		alert, found := WorldAlertNewest(w, row)

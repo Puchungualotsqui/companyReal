@@ -26,6 +26,8 @@ main :: proc() {
 	defer ProfilerDeinit()
 
 	app := AppInit()
+	InputInit()
+	defer InputDeinit()
 	crazyWorld := CommandLineFlagPresent(CRAZY_WORLD_FLAG)
 	if crazyWorld {
 		app.crazyWorld = true
@@ -38,8 +40,10 @@ main :: proc() {
 	}
 
 	for !rl.WindowShouldClose() && !app.quitRequested {
-		updateStamp := ProfilerBegin("Update")
 		deltaTime := rl.GetFrameTime()
+		menuInput := app.state != .Playing || app.overlay != .None
+		InputUpdate(app.options, deltaTime, menuInput)
+		updateStamp := ProfilerBegin("Update")
 		AppUpdate(&app, deltaTime)
 		ProfilerEnd(updateStamp)
 
@@ -47,6 +51,7 @@ main :: proc() {
 		rl.BeginDrawing()
 		rl.ClearBackground(rl.Color{20, 22, 28, 255})
 		AppDraw(&app)
+		InputDrawCursor()
 		ProfilerEnd(drawStamp)
 
 		presentStamp := ProfilerBegin("Present")

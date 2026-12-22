@@ -525,3 +525,27 @@ Walls learn patience: walls, towers and cannons gain +25% health.	Los muros apre
 Water Bomber	Bombardero de agua
 Wet	Mojado
 Where greenwood children learn to breathe, draw, and let the world go quiet.	Donde los niños del bosque aprenden a respirar, tensar el arco y dejar que el mundo calle.
+CONTROLS	CONTROLES
+GAMEPAD	MANDO
+CURSOR SPEED	VEL. CURSOR
+CAMERA SPEED	VEL. CÁMARA
+STICK DEADZONE	ZONA MUERTA
+Gamepad and control settings.	Ajustes de mando y controles.
+Graphics, audio and control settings.	Ajustes de gráficos, audio y controles.
+GAMEPAD CONTROLS	CONTROLES DEL MANDO
+KEYBOARD & MOUSE	TECLADO Y RATÓN
+LEFT STICK  Camera	STICK IZQ.  Cámara
+RIGHT STICK  Cursor	STICK DER.  Cursor
+TRIGGERS  Zoom	GATILLOS  Zoom
+A  Select / confirm	A  Seleccionar / confirmar
+B  Back / cancel	B  Volver / cancelar
+Y  Inspect tile	Y  Inspeccionar casilla
+START  Pause / menu	START  Pausa / menú
+WASD  Move camera	WASD  Mover cámara
+WHEEL  Zoom	RUEDA  Zoom
+LEFT CLICK  Select	CLIC IZQ.  Seleccionar
+RIGHT CLICK  Inspect	CLIC DER.  Inspeccionar
+MIDDLE DRAG  Pan	ARRASTRAR CENTRAL  Mover
+ENTER/ESC  Confirm/Back	ENTER/ESC  Aceptar/Volver
+SHIFT  x10 conversion	MAYÚS  conversión x10
+Right stick  Cursor   A  Select   B  Back	Stick der.  Cursor   A  Seleccionar   B  Volver
