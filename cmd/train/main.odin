@@ -5,6 +5,7 @@ import "core:os"
 import "core:strings"
 import nn "../../poseidon/nn"
 import game "../.."
+import d32 "../../d32"
 
 
 TRAIN_HIDDEN_WIDTH :: game.RL_HIDDEN_WIDTH
@@ -44,6 +45,11 @@ TrainerConfig :: struct {
 	leaguePolicy: string, // Optional policy driving kingdom 1 instead of the scripted AI.
 	envs: int, // Parallel collection worlds; 1 keeps the single-world loop.
 	startMix: int, // Percent of worlds that start developed; 0 means none.
+	traceEvery: int, // Print a world snapshot every N ticks during --eval; 0 disables.
+	cloneMode: bool, // Behavior-clone the scripted capital instead of training PPO.
+	cloneEpisodes: int, // Scripted episodes collected for --clone.
+	cloneEpochs: int, // Supervised epochs fitted for --clone.
+	cloneMix: int, // Percent of --clone episodes that use the developed start.
 }
 
 TrainerUsage :: proc() {
@@ -72,9 +78,14 @@ TrainerUsage :: proc() {
   --eval-episodes N Episodes per evaluation run (1..100000; default 10)
   --duel            Run a two-policy headless duel instead of training
   --opponent-policy PATH Second policy for --duel
-  --benchmark       Evaluate every .policy in --benchmark-dir plus a scripted baseline
-  --benchmark-dir PATH Directory scanned by --benchmark (default models/release)
-  --developed-start Start episodes with developed towns and all units unlocked
+	  --benchmark       Evaluate every .policy in --benchmark-dir plus a scripted baseline
+	  --benchmark-dir PATH Directory scanned by --benchmark (default models/release)
+	  --trace N         Print a world snapshot every N ticks during --eval (0 disables; default 0)
+	  --developed-start Start episodes with developed towns and all units unlocked
+	  --clone           Behavior-clone the scripted capital into --policy/--checkpoint
+	  --clone-episodes N Scripted episodes collected for --clone (default 32)
+	  --clone-epochs N  Supervised epochs fitted for --clone (default 120)
+	  --clone-mix N     Percent of --clone episodes started developed (default 0)
   -h, --help        Show this help
 
 Options also accept --name=value. Paths are relative to the current directory.`)
@@ -127,6 +138,7 @@ TrainerParseArgs :: proc(args: []string) -> (config: TrainerConfig, run, ok: boo
 		updates = 1, rollout = 8, maxTicks = 128, mapSize = 128,
 		seed = 1, policyPath = "training.policy", profile = TRAINING_PROFILES[0],
 		evalEpisodes = 10, benchmarkDir = "models/release", envs = 1, kingdoms = TRAIN_KINGDOM_COUNT,
+		cloneEpisodes = 32, cloneEpochs = 120,
 	}
 	index := 0
 	for index < len(args) {
@@ -155,6 +167,11 @@ TrainerParseArgs :: proc(args: []string) -> (config: TrainerConfig, run, ok: boo
 			index += 1
 			continue
 		}
+		if argument == "--clone" {
+			config.cloneMode = true
+			index += 1
+			continue
+		}
 		name := argument
 		value: string
 		separator := strings.index(argument, "=")
@@ -173,7 +190,7 @@ TrainerParseArgs :: proc(args: []string) -> (config: TrainerConfig, run, ok: boo
 			return config, false, false
 		}
 		switch name {
-		case "--updates", "--rollout", "--max-ticks", "--map-size", "--seed", "--steps", "--eval-episodes", "--envs", "--start-mix", "--kingdoms", "--multi-mix":
+		case "--updates", "--rollout", "--max-ticks", "--map-size", "--seed", "--steps", "--eval-episodes", "--envs", "--start-mix", "--kingdoms", "--multi-mix", "--trace", "--clone-episodes", "--clone-epochs", "--clone-mix":
 			limit := max(u64)
 			minimum: u64 = 1
 			switch name {
@@ -187,6 +204,10 @@ TrainerParseArgs :: proc(args: []string) -> (config: TrainerConfig, run, ok: boo
 			case "--envs":          limit = TRAIN_VECTOR_ENVS_MAX
 			case "--start-mix", "--multi-mix": minimum, limit = 0, 100
 			case "--kingdoms":      minimum, limit = TRAIN_KINGDOMS_MIN, TRAIN_KINGDOMS_MAX
+			case "--trace":         minimum, limit = 0, 1_000_000
+			case "--clone-episodes": limit = 100_000
+			case "--clone-epochs":  limit = 100_000
+			case "--clone-mix":     minimum, limit = 0, 100
 			}
 			number, valid := TrainerParseUnsigned(value, limit)
 			if !valid || number < minimum {
@@ -205,6 +226,10 @@ TrainerParseArgs :: proc(args: []string) -> (config: TrainerConfig, run, ok: boo
 			case "--start-mix":     config.startMix = int(number)
 			case "--multi-mix":     config.multiMix = int(number)
 			case "--kingdoms":      config.kingdoms = int(number)
+			case "--trace":         config.traceEvery = int(number)
+			case "--clone-episodes": config.cloneEpisodes = int(number)
+			case "--clone-epochs":  config.cloneEpochs = int(number)
+			case "--clone-mix":     config.cloneMix = int(number)
 			}
 		case "--policy":
 			config.policyPath = value
@@ -240,6 +265,10 @@ TrainerParseArgs :: proc(args: []string) -> (config: TrainerConfig, run, ok: boo
 	}
 	if config.benchmarkMode && (config.duelMode || config.evalMode) {
 		fmt.eprintln("error: --benchmark is mutually exclusive with --duel and --eval")
+		return config, false, false
+	}
+	if config.cloneMode && (config.benchmarkMode || config.duelMode || config.evalMode) {
+		fmt.eprintln("error: --clone is mutually exclusive with --benchmark, --duel and --eval")
 		return config, false, false
 	}
 	if config.duelMode && config.opponentPolicyPath == "" {
@@ -519,6 +548,101 @@ TrainerPrintEvalSummary :: proc(stats: ^TrainerEvalStats) {
 	fmt.println()
 }
 
+// Compact world snapshot for --trace: one line per living kingdom every N ticks,
+// so a learned match can be compared directly against a scripted one.
+TrainerTraceWorld :: proc(w: ^game.World, tick: int) {
+	fmt.printf("  trace tick=%d\n", tick)
+	for kingdom in 0..<game.KINGDOMS_CAPACITY {
+		if !w.kingdomUsed[kingdom] do continue
+		towns := game.KingdomTownCount(w, kingdom)
+		counts: [game.UnitKind]int
+		for slot in 0..<w.unitHighWater {
+			if !w.unitUsed[slot] || w.units.type[slot] == nil do continue
+			if w.units.kingdome[slot] != kingdom do continue
+			counts[game.UnitKindOf(w.units.type[slot])] += 1
+		}
+		town := &w.kingdoms[kingdom].towns[w.kingdoms[kingdom].capitalSlot]
+		walls, bridges, works, techs := 0, 0, 0, 0
+		for tech in game.CrownTech {
+			if tech in w.kingdoms[kingdom].techs do techs += 1
+		}
+		for townSlot in 0..<game.TOWN_CAPACITY {
+			if !w.kingdoms[kingdom].townUsed[townSlot] do continue
+			held := &w.kingdoms[kingdom].towns[townSlot]
+			walls += held.buildingCounts[.Wall]
+			bridges += held.buildingCounts[.Bridge]
+			works += held.buildingCounts[.Watchtower]+held.buildingCounts[.Cannon]+
+				held.buildingCounts[.GiantMortar]+held.buildingCounts[.FireworksGuild]+
+				held.buildingCounts[.StarfallSpire]
+		}
+		hallHealth := 100
+		if hall := game.TownHallSlot(w, kingdom, w.kingdoms[kingdom].capitalSlot); hall >= 0 {
+			if maximum := d32.ToInt(game.BuildingMaxHealth(w, hall)); maximum > 0 {
+				hallHealth = int(d32.ToInt(w.buildings.health[hall]))*100/int(maximum)
+			}
+		}
+		wars := 0
+		for other in 0..<game.KINGDOMS_CAPACITY {
+			if other != kingdom && w.kingdomUsed[other] && game.KingdomAtWar(w, kingdom, other) do wars += 1
+		}
+		fmt.printf(
+			"    k%d towns=%d pop=%d wood=%d food=%d%% water=%d%% homes=%d fields=%d era=%d "+
+			"mil=%d/%d hall=%d%% walls=%d bridges=%d works=%d insight=%d techs=%d wars=%d",
+			kingdom, towns, town.citizens, d32.ToInt(town.wood),
+			d32.ToInt(d32.Mul(town.foodShortage, d32.FromInt(100))),
+			d32.ToInt(d32.Mul(town.waterShortage, d32.FromInt(100))),
+			town.homes, town.farmlands, game.TownEra(w, kingdom, w.kingdoms[kingdom].capitalSlot),
+			town.milestonesChosen, town.milestonesEarned, hallHealth, walls, bridges, works,
+			game.KingdomInsight(w, kingdom), techs, wars,
+		)
+		for kind in game.UnitKind {
+			if counts[kind] > 0 do fmt.printf(" %v=%d", kind, counts[kind])
+		}
+		fmt.println()
+	}
+}
+
+// Accepted-command breakdown per kingdom, so a policy match shows whether it
+// built an economy or only converted and cancelled units.
+TrainerTraceTallies :: proc(w: ^game.World) {
+	for kingdom in 0..<game.KINGDOMS_CAPACITY {
+		tally := &w.commandTally[kingdom]
+		if tally.conversions+tally.removals+tally.builds+tally.orders+tally.research+
+			tally.wars+tally.peaces+tally.attacks == 0 {
+			continue
+		}
+		fmt.printf(
+			"  tally k%d: conv=%d removals=%d found=%d milestones=%d wars=%d peaces=%d "+
+			"attacks=%d stops=%d builds=%d orders=%d research=%d\n",
+			kingdom, tally.conversions, tally.removals, tally.founded, tally.milestones,
+			tally.wars, tally.peaces, tally.attacks, tally.stopAttacks+tally.stopDefends,
+			tally.builds, tally.orders, tally.research,
+		)
+		fmt.printf("    train:")
+		for kind in game.UnitKind {
+			if tally.trainTargets[kind] > 0 do fmt.printf(" %v=%d", kind, tally.trainTargets[kind])
+		}
+		fmt.printf(" | recall:")
+		for kind in game.UnitKind {
+			if tally.recallSources[kind] > 0 do fmt.printf(" %v=%d", kind, tally.recallSources[kind])
+		}
+		fmt.println()
+		fmt.printf("    build:")
+		for kind in game.BuildingKind {
+			if tally.buildsByKind[kind] > 0 do fmt.printf(" %v=%d", kind, tally.buildsByKind[kind])
+		}
+		fmt.printf(" | orders:")
+		for kind in game.OrderKind {
+			if tally.ordersByKind[kind] > 0 do fmt.printf(" %v=%d", kind, tally.ordersByKind[kind])
+		}
+		fmt.printf(" | research:")
+		for branch in game.CrownBranch {
+			if tally.researchBranches[branch] > 0 do fmt.printf(" %v=%d", branch, tally.researchBranches[branch])
+		}
+		fmt.println()
+	}
+}
+
 // Runs seeded episodes against the scripted opponent. With a runtime, kingdom 0
 // is policy-driven; without one both kingdoms are scripted, which is the
 // benchmark baseline. Evaluation is greedy and uses fresh worlds per episode.
@@ -541,6 +665,10 @@ TrainerEvaluateEpisodes :: proc(config: TrainerConfig, environment: ^TrainingEnv
 		}
 		episodeReturn: f64
 		episodeSteps := 0
+		nextTrace := config.traceEvery
+		if config.traceEvery > 0 && verbose {
+			TrainerTraceWorld(environment.world, int(game.WorldCurrentTick(environment.world)))
+		}
 		terminated, truncated := false, false
 		for !terminated && !truncated {
 			if runtime == nil {
@@ -548,6 +676,12 @@ TrainerEvaluateEpisodes :: proc(config: TrainerConfig, environment: ^TrainingEnv
 				episodeReturn += f64(reward)
 				episodeSteps += 1
 				terminated, truncated = stepTerminated, stepTruncated
+				if config.traceEvery > 0 && verbose {
+					for int(game.WorldCurrentTick(environment.world)) >= nextTrace {
+						TrainerTraceWorld(environment.world, nextTrace)
+						nextTrace += config.traceEvery
+					}
+				}
 				continue
 			}
 			observation: [TRAIN_OBSERVATION_WIDTH]f32
@@ -566,6 +700,12 @@ TrainerEvaluateEpisodes :: proc(config: TrainerConfig, environment: ^TrainingEnv
 			episodeSteps += 1
 			stats.actionCounts[action] += 1
 			terminated, truncated = stepTerminated, stepTruncated
+			if config.traceEvery > 0 && verbose {
+				for int(game.WorldCurrentTick(environment.world)) >= nextTrace {
+					TrainerTraceWorld(environment.world, nextTrace)
+					nextTrace += config.traceEvery
+				}
+			}
 		}
 		stats.episodes += 1
 		outcome := "truncated"
@@ -587,6 +727,10 @@ TrainerEvaluateEpisodes :: proc(config: TrainerConfig, environment: ^TrainingEnv
 			fmt.printf("Episode %d/%d: outcome=%s return=%.5f steps=%d tick=%d\n",
 				episode+1, config.evalEpisodes, outcome, episodeReturn, episodeSteps,
 				game.WorldCurrentTick(environment.world))
+			if config.traceEvery > 0 {
+				TrainerTraceWorld(environment.world, int(game.WorldCurrentTick(environment.world)))
+				TrainerTraceTallies(environment.world)
+			}
 		}
 	}
 	return
@@ -851,6 +995,8 @@ main :: proc() {
 		status = TrainerDuel(config)
 	} else if config.evalMode {
 		status = TrainerEvaluate(config)
+	} else if config.cloneMode {
+		status = TrainerClone(config)
 	} else {
 		status = TrainerRun(config)
 	}

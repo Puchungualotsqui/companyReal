@@ -174,6 +174,8 @@ RLProfile :: struct {
 	population, military, food, water, hall, milestones: f32,
 	opponent: f32, // Weight for denying enemy potential.
 	towns: f32, // Weight for controlled town count.
+	growth: f32, // Weight for the town's current growth speed (food/water coverage).
+	builders: f32, // Weight for builders, who gather wood and raise the town's buildings.
 	war, attack: f32, // Signed shaping for AtWar and active attacks.
 	// Terminal shaping: a win pays 1 + winSpeed*(time left fraction), a loss
 	// pays -1, and running out of time keeps no winner and pays -truncation.
@@ -185,8 +187,9 @@ RLProfile :: struct {
 RL_PROFILES :: [?]RLProfile{
 	{
 		name = "balanced",
-		population = 0.25, military = 0.10, food = 0.05, water = 0.05,
-		hall = 0.05, milestones = 0.05, opponent = 0.5, towns = 0.05, war = 0, attack = 0,
+		population = 0.30, military = 0.0, food = 0.10, water = 0.10,
+		hall = 0.05, milestones = 0.08, opponent = 0.5, towns = 0.15,
+		growth = 0.30, builders = 0.05, war = 0, attack = 0,
 		winSpeed = 0.5, truncation = 0.5, stepCost = 0.0005,
 		// A real undeveloped match runs ~500-750 decisions; gamma 0.99 made the
 		// terminal win invisible there while developed episodes (100-150 steps)
@@ -195,22 +198,25 @@ RL_PROFILES :: [?]RLProfile{
 	},
 	{
 		name = "aggressive",
-		population = 0.15, military = 0.25, food = 0.02, water = 0.02,
-		hall = 0.03, milestones = 0.03, opponent = 1.5, towns = 0.10, war = 0.05, attack = 0.10,
+		population = 0.15, military = 0.15, food = 0.04, water = 0.04,
+		hall = 0.03, milestones = 0.03, opponent = 1.5, towns = 0.10,
+		growth = 0.10, builders = 0.02, war = 0.05, attack = 0.10,
 		winSpeed = 1.0, truncation = 1.0, stepCost = 0.001,
 		gamma = 0.97, lambda = 0.92, learningRate = 0.001, entropy = 0.02,
 	},
 	{
 		name = "economic",
-		population = 0.35, military = 0.05, food = 0.12, water = 0.12,
-		hall = 0.03, milestones = 0.10, opponent = 0.60, towns = 0.20, war = 0, attack = 0,
+		population = 0.35, military = 0.0, food = 0.12, water = 0.12,
+		hall = 0.03, milestones = 0.12, opponent = 0.5, towns = 0.25,
+		growth = 0.35, builders = 0.05, war = 0, attack = 0,
 		winSpeed = 0.5, truncation = 0.5, stepCost = 0.0005,
 		gamma = 0.998, lambda = 0.97, learningRate = 0.001, entropy = 0.01,
 	},
 	{
 		name = "defensive",
-		population = 0.20, military = 0.15, food = 0.10, water = 0.10,
-		hall = 0.15, milestones = 0.05, opponent = 1.0, towns = 0.10, war = -0.02, attack = 0,
+		population = 0.20, military = 0.08, food = 0.10, water = 0.10,
+		hall = 0.15, milestones = 0.05, opponent = 1.0, towns = 0.10,
+		growth = 0.25, builders = 0.05, war = -0.02, attack = 0,
 		winSpeed = 0.5, truncation = 0.75, stepCost = 0.0005,
 		gamma = 0.998, lambda = 0.97, learningRate = 0.001, entropy = 0.01,
 	},
@@ -792,6 +798,11 @@ RLLegalActions :: proc(w: ^World, kingdom, opponentKingdom: int, legal: ^[RL_ACT
 RLPotential :: proc(observation: ^[RL_OBSERVATION_WIDTH]f32, profile: RLProfile) -> f32 {
 	if observation[int(RLFeature.CapitalAlive)] == 0 do return 0
 	military := min(1, observation[int(RLFeature.Knights)]+observation[int(RLFeature.OtherWarriors)])
+	// A builder measures the town's capacity to gather wood and raise homes,
+	// farms and training buildings. Farmers and water collectors only pay off
+	// once a builder exists to build the fields they work and the growth speed
+	// term below measures that output directly.
+	builders := observation[int(RLFeature.Builders)]
 	war := observation[int(RLFeature.AtWar)]
 	attack := 0.5*(observation[int(RLFeature.AttackingOpponent)]+
 		observation[int(RLFeature.AttackingIndependent)])
@@ -799,6 +810,8 @@ RLPotential :: proc(observation: ^[RL_OBSERVATION_WIDTH]f32, profile: RLProfile)
 		profile.military*military+
 		profile.food*(1-observation[int(RLFeature.FoodShortage)])+
 		profile.water*(1-observation[int(RLFeature.WaterShortage)])+
+		profile.growth*observation[int(RLFeature.GrowthSpeed)]+
+		profile.builders*builders+
 		profile.hall*observation[int(RLFeature.HallHealth)]+
 		profile.milestones*observation[int(RLFeature.MilestonesChosen)]+
 		profile.towns*observation[int(RLFeature.TownCount)]+
